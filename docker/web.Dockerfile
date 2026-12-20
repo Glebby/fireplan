@@ -2,7 +2,7 @@
 # Build context: repository root. Builds the Expo web app and serves it with nginx,
 # which also proxies /api to the backend so the browser sees a single origin.
 
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 RUN npm install -g pnpm@12.30.1
 WORKDIR /app
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml .npmrc* ./
@@ -14,7 +14,8 @@ COPY packages/api-client packages/api-client
 COPY apps/mobile apps/mobile
 # Empty = same origin (nginx proxies /api).
 ENV EXPO_PUBLIC_API_URL=""
-RUN pnpm --filter @fireplan/mobile build:web
+# Few Metro workers: Docker Desktop VMs often have ~2 GB RAM.
+RUN pnpm --filter @fireplan/mobile build:web --max-workers 2
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf

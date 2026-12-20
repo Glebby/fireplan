@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - Python 3.12+ and [uv](https://docs.astral.sh/uv/)
-- Node 22+ and pnpm
+- Node 26 LTS (see `.node-version`; 22.13+ works) and pnpm
 - Docker (for Postgres)
 
 ## First run
