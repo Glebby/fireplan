@@ -4,22 +4,11 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Enum, ForeignKey, Index, String, UniqueConstraint, func, text, true
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint, func, text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from fireplan.models.base import Base, CreatedAt, UUIDPrimaryKey
-
-
-def _str_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
-    return Enum(
-        enum_cls,
-        name=name,
-        native_enum=False,
-        create_constraint=True,
-        length=16,
-        values_callable=lambda members: [m.value for m in members],
-        validate_strings=True,
-    )
+from fireplan.models.base import str_enum as _str_enum
 
 
 class Household(UUIDPrimaryKey, CreatedAt, Base):

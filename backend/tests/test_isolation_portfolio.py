@@ -1,0 +1,139 @@
+"""Portfolio data must never leak or be referenced across households (ADR 0005)."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fireplan.auth.deps import SESSION_COOKIE
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from .conftest import JobRunner, LoginAs, create_foreign_household, make_client
+from .portfolio_helpers import add_tx, make_account, make_instrument, post_ok
+
+DAY = "2025-01-02"
+
+
+async def test_portfolio_is_isolated_between_households(
+    app: FastAPI,
+    client: AsyncClient,
+    login_as: LoginAs,
+    db: async_sessionmaker[AsyncSession],
+    jobs: JobRunner,
+) -> None:
+    await login_as(client)
+    person = await post_ok(client, "/api/people", {"name": "Mine", "date_of_birth": "1980-01-01"})
+    tag = await post_ok(client, "/api/tags", {"name": "Mine"})
+    account = await make_account(client, owner_person_id=person["id"], tag_ids=[tag["id"]])
+    manual = await make_account(client, name="Pension", wrapper="workplace_dc")
+    instrument = await make_instrument(client)
+    tx = await add_tx(
+        client,
+        account["id"],
+        type="buy",
+        instrument_id=instrument["id"],
+        quantity="1",
+        amount="-100",
+    )
+    valuation = (
+        await client.put(
+            f"/api/accounts/{manual['id']}/valuations", json={"valuation_date": DAY, "value": "5"}
+        )
+    ).json()
+    await client.put(
+        f"/api/instruments/{instrument['id']}/prices", json={"price_date": DAY, "close": "101"}
+    )
+    await jobs.run_pending()  # my revaluation (job run + daily valuations)
+
+    _, _, token = await create_foreign_household(db)
+    async with make_client(app) as intruder:
+        intruder.cookies.set(SESSION_COOKIE, token)
+
+        # Lists show nothing of mine.
+        for url in ("/api/accounts", "/api/tags", "/api/instruments", "/api/jobs/runs"):
+            assert (await intruder.get(url)).json() == [], url
+        summary = (await intruder.get("/api/portfolio/summary")).json()
+        assert summary["accounts"] == [] and summary["total_base"] == "0"
+        assert (await intruder.get("/api/portfolio/series")).json()["points"] == []
+        series = await intruder.get("/api/portfolio/series", params={"account_id": account["id"]})
+        assert series.json()["points"] == []
+
+        # Direct access to my objects is 404.
+        a, i, m = account["id"], instrument["id"], manual["id"]
+        not_found = [
+            ("GET", f"/api/accounts/{a}", None),
+            ("PATCH", f"/api/accounts/{a}", {"name": "pwned"}),
+            ("DELETE", f"/api/accounts/{a}", None),
+            ("GET", f"/api/accounts/{a}/transactions", None),
+            (
+                "POST",
+                f"/api/accounts/{a}/transactions",
+                {"type": "deposit", "trade_date": DAY, "amount": "1"},
+            ),
+            ("GET", f"/api/accounts/{a}/holdings", None),
+            (
+                "POST",
+                f"/api/accounts/{a}/fx",
+                {
+                    "trade_date": DAY,
+                    "sell_currency": "GBP",
+                    "sell_amount": "1",
+                    "buy_currency": "USD",
+                    "buy_amount": "1",
+                },
+            ),
+            ("GET", f"/api/accounts/{m}/valuations", None),
+            ("PUT", f"/api/accounts/{m}/valuations", {"valuation_date": DAY, "value": "1"}),
+            ("DELETE", f"/api/valuations/{valuation['id']}", None),
+            (
+                "PUT",
+                f"/api/transactions/{tx['id']}",
+                {"type": "deposit", "trade_date": DAY, "amount": "1"},
+            ),
+            ("DELETE", f"/api/transactions/{tx['id']}", None),
+            ("PATCH", f"/api/tags/{tag['id']}", {"name": "pwned"}),
+            ("DELETE", f"/api/tags/{tag['id']}", None),
+            ("GET", f"/api/instruments/{i}", None),
+            ("PATCH", f"/api/instruments/{i}", {"name": "pwned"}),
+            ("DELETE", f"/api/instruments/{i}", None),
+            ("GET", f"/api/instruments/{i}/prices", None),
+            ("PUT", f"/api/instruments/{i}/prices", {"price_date": DAY, "close": "1"}),
+            ("DELETE", f"/api/instruments/{i}/prices/{DAY}", None),
+        ]
+        for method, url, body in not_found:
+            response = await intruder.request(method, url, json=body)
+            assert response.status_code == 404, (method, url, response.status_code)
+
+        # My ids can't be smuggled into their own objects either.
+        theirs = await make_account(intruder, name="Theirs")
+        smuggled = [
+            ("/api/accounts", {"name": "X", "wrapper": "gia", "owner_person_id": person["id"]}),
+            ("/api/accounts", {"name": "X", "wrapper": "gia", "tag_ids": [tag["id"]]}),
+            (
+                f"/api/accounts/{theirs['id']}/transactions",
+                {
+                    "type": "buy",
+                    "trade_date": DAY,
+                    "instrument_id": i,
+                    "quantity": "1",
+                    "amount": "-1",
+                },
+            ),
+        ]
+        for url, body in smuggled:
+            response = await intruder.post(url, json=body)
+            assert response.status_code == 422, (url, response.text)
+        transfer = await intruder.post(
+            f"/api/accounts/{theirs['id']}/transfers",
+            json={"trade_date": DAY, "to_account_id": a, "amount": "1"},
+        )
+        assert transfer.status_code == 404
+        # Same symbol/ISIN in another household is fine (instruments are per household).
+        await make_instrument(intruder)
+
+    # Nothing of mine changed.
+    mine = (await client.get(f"/api/accounts/{account['id']}")).json()
+    assert mine["name"] == "Test ISA" and [t["name"] for t in mine["tags"]] == ["Mine"]
+    assert (await client.get(f"/api/accounts/{account['id']}/transactions")).json()["total"] == 1
+    prices = (await client.get(f"/api/instruments/{instrument['id']}/prices")).json()
+    assert [p["close"] for p in prices] == ["101"]
+    assert len((await client.get("/api/jobs/runs")).json()) == 1

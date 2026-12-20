@@ -11,6 +11,7 @@ from fireplan.auth.deps import CurrentUserDep
 from fireplan.db import DbSession
 from fireplan.models import Person
 from fireplan.repositories.household import PeopleRepository
+from fireplan.repositories.portfolio import AccountsRepository
 from fireplan.schemas import PersonCreate, PersonOut, PersonUpdate
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -78,10 +79,17 @@ async def update_person(
     return PersonOut.model_validate(person)
 
 
-@router.delete("/{person_id}", status_code=status.HTTP_204_NO_CONTENT, responses=_NOT_FOUND)
+@router.delete(
+    "/{person_id}", status_code=status.HTTP_204_NO_CONTENT, responses={**_NOT_FOUND, 409: {}}
+)
 async def delete_person(person_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
     repo = PeopleRepository(db, user.household_id)
     person = await _get_or_404(repo, person_id)
+    if await AccountsRepository(db, user.household_id).count_owned_by(person.id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This person owns accounts. Change those accounts' owner first.",
+        )
     was_primary = person.is_primary
     await repo.delete(person)
 

@@ -1,0 +1,322 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable, Sequence
+from datetime import date
+from typing import Any, ClassVar
+
+from sqlalchemy import Select, delete, func, insert, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fireplan.models import (
+    Account,
+    AccountValuation,
+    DailyValuation,
+    ImportBatch,
+    ImportRow,
+    Instrument,
+    InstrumentSymbol,
+    JobRun,
+    Price,
+    SymbolSource,
+    Tag,
+    Transaction,
+)
+from fireplan.repositories.base import HouseholdScopedRepository
+
+
+class TagsRepository(HouseholdScopedRepository[Tag]):
+    model = Tag
+    default_order: ClassVar = (Tag.name,)
+
+    async def get_many(self, ids: Iterable[uuid.UUID]) -> list[Tag] | None:
+        """All requested tags, or None if any id is unknown (or belongs to another household)."""
+        wanted = set(ids)
+        if not wanted:
+            return []
+        tags = list(await self.db.scalars(self.select().where(Tag.id.in_(wanted))))
+        return tags if len(tags) == len(wanted) else None
+
+
+class AccountsRepository(HouseholdScopedRepository[Account]):
+    model = Account
+    default_order: ClassVar = (Account.name,)
+
+    async def count_owned_by(self, person_id: uuid.UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Account)
+            .where(Account.household_id == self.household_id, Account.owner_person_id == person_id)
+        )
+        return int(await self.db.scalar(stmt) or 0)
+
+
+class InstrumentsRepository(HouseholdScopedRepository[Instrument]):
+    model = Instrument
+    default_order: ClassVar = (Instrument.name,)
+
+    async def get_by_isin(self, isin: str, currency: str | None = None) -> Sequence[Instrument]:
+        stmt = self.select().where(Instrument.isin == isin)
+        if currency:
+            stmt = stmt.where(Instrument.currency == currency)
+        return (await self.db.scalars(stmt)).all()
+
+    async def get_by_symbol(self, source: SymbolSource, symbol: str) -> Instrument | None:
+        stmt = self.select().where(
+            Instrument.id.in_(
+                select(InstrumentSymbol.instrument_id).where(
+                    InstrumentSymbol.household_id == self.household_id,
+                    InstrumentSymbol.source == source,
+                    InstrumentSymbol.symbol == symbol,
+                )
+            )
+        )
+        obj: Instrument | None = await self.db.scalar(stmt)
+        return obj
+
+    async def is_used(self, instrument_id: uuid.UUID) -> bool:
+        stmt = select(
+            select(Transaction.id)
+            .where(
+                Transaction.household_id == self.household_id,
+                Transaction.instrument_id == instrument_id,
+            )
+            .exists()
+        )
+        return bool(await self.db.scalar(stmt))
+
+
+class TransactionsRepository(HouseholdScopedRepository[Transaction]):
+    model = Transaction
+    default_order: ClassVar = (Transaction.trade_date.desc(), Transaction.created_at.desc())
+
+    def for_account(self, account_id: uuid.UUID) -> Select[Transaction]:
+        return self.select().where(Transaction.account_id == account_id)
+
+    async def list_for_account(
+        self, account_id: uuid.UUID, *, limit: int | None = None, offset: int = 0
+    ) -> Sequence[Transaction]:
+        stmt = self.for_account(account_id).order_by(*self.default_order).offset(offset)
+        if limit is not None:
+            stmt = stmt.limit(limit)
+        return (await self.db.scalars(stmt)).all()
+
+    async def count_for_account(self, account_id: uuid.UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.household_id == self.household_id,
+                Transaction.account_id == account_id,
+            )
+        )
+        return int(await self.db.scalar(stmt) or 0)
+
+    async def all_for_accounts(self, account_ids: Iterable[uuid.UUID]) -> Sequence[Transaction]:
+        stmt = (
+            self.select()
+            .where(Transaction.account_id.in_(list(account_ids)))
+            .order_by(Transaction.trade_date, Transaction.created_at)
+        )
+        return (await self.db.scalars(stmt)).all()
+
+    async def linked(self, link_id: uuid.UUID) -> Sequence[Transaction]:
+        return (await self.db.scalars(self.select().where(Transaction.link_id == link_id))).all()
+
+    async def dedupe_counts(self, account_id: uuid.UUID) -> dict[str, int]:
+        stmt = (
+            select(Transaction.dedupe_hash, func.count())
+            .where(
+                Transaction.household_id == self.household_id,
+                Transaction.account_id == account_id,
+            )
+            .group_by(Transaction.dedupe_hash)
+        )
+        return {h: int(n) for h, n in (await self.db.execute(stmt)).all()}
+
+    async def external_ids(self, account_id: uuid.UUID) -> set[str]:
+        stmt = select(Transaction.external_id).where(
+            Transaction.household_id == self.household_id,
+            Transaction.account_id == account_id,
+            Transaction.external_id.is_not(None),
+        )
+        return {e for e in await self.db.scalars(stmt) if e is not None}
+
+    async def delete_batch(self, batch_id: uuid.UUID) -> int:
+        result = await self.db.execute(
+            delete(Transaction).where(
+                Transaction.household_id == self.household_id,
+                Transaction.import_batch_id == batch_id,
+            )
+        )
+        return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+class ValuationsRepository(HouseholdScopedRepository[AccountValuation]):
+    model = AccountValuation
+    default_order: ClassVar = (AccountValuation.valuation_date.desc(),)
+
+    async def list_for_account(self, account_id: uuid.UUID) -> Sequence[AccountValuation]:
+        stmt = (
+            self.select()
+            .where(AccountValuation.account_id == account_id)
+            .order_by(*self.default_order)
+        )
+        return (await self.db.scalars(stmt)).all()
+
+    async def all_for_accounts(
+        self, account_ids: Iterable[uuid.UUID]
+    ) -> Sequence[AccountValuation]:
+        stmt = (
+            self.select()
+            .where(AccountValuation.account_id.in_(list(account_ids)))
+            .order_by(AccountValuation.valuation_date)
+        )
+        return (await self.db.scalars(stmt)).all()
+
+    async def count_for_account(self, account_id: uuid.UUID) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(AccountValuation)
+            .where(
+                AccountValuation.household_id == self.household_id,
+                AccountValuation.account_id == account_id,
+            )
+        )
+        return int(await self.db.scalar(stmt) or 0)
+
+
+class PricesRepository:
+    """Prices are keyed by (instrument, date); scoped by household like everything else."""
+
+    def __init__(self, db: AsyncSession, household_id: uuid.UUID) -> None:
+        self.db = db
+        self.household_id = household_id
+
+    def select(self) -> Select[Price]:
+        return select(Price).where(Price.household_id == self.household_id)
+
+    async def list_for_instrument(
+        self, instrument_id: uuid.UUID, *, since: date | None = None, limit: int | None = None
+    ) -> Sequence[Price]:
+        stmt = (
+            self.select()
+            .where(Price.instrument_id == instrument_id)
+            .order_by(Price.price_date.desc())
+        )
+        if since:
+            stmt = stmt.where(Price.price_date >= since)
+        if limit:
+            stmt = stmt.limit(limit)
+        return (await self.db.scalars(stmt)).all()
+
+    async def all_for_instruments(
+        self, instrument_ids: Iterable[uuid.UUID], *, until: date | None = None
+    ) -> Sequence[Price]:
+        stmt = (
+            self.select()
+            .where(Price.instrument_id.in_(list(instrument_ids)))
+            .order_by(Price.instrument_id, Price.price_date)
+        )
+        if until:
+            stmt = stmt.where(Price.price_date <= until)
+        return (await self.db.scalars(stmt)).all()
+
+    async def latest_dates(self) -> dict[uuid.UUID, date]:
+        stmt = (
+            select(Price.instrument_id, func.max(Price.price_date))
+            .where(Price.household_id == self.household_id)
+            .group_by(Price.instrument_id)
+        )
+        return {i: d for i, d in (await self.db.execute(stmt)).all()}
+
+    async def get(self, instrument_id: uuid.UUID, price_date: date) -> Price | None:
+        obj: Price | None = await self.db.scalar(
+            self.select().where(
+                Price.instrument_id == instrument_id, Price.price_date == price_date
+            )
+        )
+        return obj
+
+    async def add(self, price: Price) -> Price:
+        price.household_id = self.household_id
+        self.db.add(price)
+        await self.db.flush()
+        return price
+
+    async def delete(self, price: Price) -> None:
+        if price.household_id != self.household_id:
+            raise PermissionError("object belongs to another household")
+        await self.db.delete(price)
+        await self.db.flush()
+
+
+class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
+    model = ImportBatch
+    default_order: ClassVar = (ImportBatch.created_at.desc(),)
+
+    async def rows(self, batch_id: uuid.UUID) -> Sequence[ImportRow]:
+        stmt = (
+            select(ImportRow)
+            .where(ImportRow.household_id == self.household_id, ImportRow.batch_id == batch_id)
+            .order_by(ImportRow.row_number)
+        )
+        return (await self.db.scalars(stmt)).all()
+
+    async def list_for_account(self, account_id: uuid.UUID | None) -> Sequence[ImportBatch]:
+        stmt = self.select().order_by(*self.default_order)
+        if account_id:
+            stmt = stmt.where(ImportBatch.account_id == account_id)
+        return (await self.db.scalars(stmt)).all()
+
+
+class JobRunsRepository:
+    """Job runs for this household, plus global ones (FX) which carry no household data."""
+
+    def __init__(self, db: AsyncSession, household_id: uuid.UUID) -> None:
+        self.db = db
+        self.household_id = household_id
+
+    async def recent(self, limit: int = 50) -> Sequence[JobRun]:
+        stmt = (
+            select(JobRun)
+            .where(or_(JobRun.household_id == self.household_id, JobRun.household_id.is_(None)))
+            .order_by(JobRun.started_at.desc())
+            .limit(limit)
+        )
+        return (await self.db.scalars(stmt)).all()
+
+
+class DailyValuationsRepository:
+    def __init__(self, db: AsyncSession, household_id: uuid.UUID) -> None:
+        self.db = db
+        self.household_id = household_id
+
+    def select(self) -> Select[DailyValuation]:
+        return select(DailyValuation).where(DailyValuation.household_id == self.household_id)
+
+    async def series(
+        self,
+        *,
+        account_ids: Sequence[uuid.UUID] | None = None,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> Sequence[DailyValuation]:
+        stmt = self.select().order_by(DailyValuation.valuation_date, DailyValuation.account_id)
+        if account_ids is not None:
+            stmt = stmt.where(DailyValuation.account_id.in_(account_ids))
+        if start:
+            stmt = stmt.where(DailyValuation.valuation_date >= start)
+        if end:
+            stmt = stmt.where(DailyValuation.valuation_date <= end)
+        return (await self.db.scalars(stmt)).all()
+
+    async def replace(self, rows: Sequence[dict[str, Any]]) -> None:
+        """Replaces all of the household's rows (bulk insert; rows are plain column dicts)."""
+        await self.db.execute(
+            delete(DailyValuation).where(DailyValuation.household_id == self.household_id)
+        )
+        chunk = 5000
+        for start in range(0, len(rows), chunk):
+            batch = [{**r, "household_id": self.household_id} for r in rows[start : start + chunk]]
+            await self.db.execute(insert(DailyValuation), batch)

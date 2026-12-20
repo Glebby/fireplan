@@ -1,4 +1,4 @@
-"""API request/response models."""
+"""API request/response models: auth, household, people."""
 
 from __future__ import annotations
 
@@ -6,17 +6,10 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints, field_validator
+from pydantic import EmailStr, Field, StringConstraints, field_validator
 
 from fireplan.models import TaxRegion, UserRole
-
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-CurrencyCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{3}$")]
-
-
-class ApiModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+from fireplan.schemas.types import ApiModel, CurrencyCode, Name
 
 # --- auth ---------------------------------------------------------------------------
 

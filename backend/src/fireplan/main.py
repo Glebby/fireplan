@@ -15,19 +15,23 @@ from fireplan.auth.csrf import CsrfHeaderMiddleware
 from fireplan.auth.oidc import build_oauth
 from fireplan.config import Settings, get_settings
 from fireplan.db import create_engine, create_sessionmaker
+from fireplan.jobs.queue import JobQueue, ProcrastinateQueue
 from fireplan.logging_config import RequestLogMiddleware, configure_logging
 from fireplan.security.crypto import derive_key
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
 
     engine = create_engine(settings.database_url)
+    queue: JobQueue = job_queue or ProcrastinateQueue(settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
+        if isinstance(queue, ProcrastinateQueue):
+            queue.close()
         await engine.dispose()
 
     app = FastAPI(
@@ -42,6 +46,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.engine = engine
     app.state.sessionmaker = create_sessionmaker(engine)
+    app.state.job_queue = queue
     app.state.oauth = oauth
     app.state.oidc_providers = providers
 

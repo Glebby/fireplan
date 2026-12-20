@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     local_admin_email: str | None = None
     local_admin_password_hash: SecretStr | None = None
 
+    # Optional EODHD price provider (instruments with price source "eodhd").
+    eodhd_api_key: SecretStr | None = None
+    # Daily FX + price refresh and revaluation (cron, Europe/London). Empty disables it.
+    daily_refresh_cron: str = "30 22 * * *"
+
     session_ttl_days: int = 30
     log_level: str = "INFO"
     log_json: bool = True

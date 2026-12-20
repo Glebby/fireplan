@@ -1,0 +1,211 @@
+"""Pure tests: ledger sign rules, FX conversion, price lookup, replay and daily series."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from fireplan.models import TransactionType as T
+from fireplan.portfolio import ledger
+from fireplan.portfolio.fx import FxTable
+from fireplan.portfolio.holdings import (
+    PriceBook,
+    TxRow,
+    Valuer,
+    ledger_series,
+    manual_series,
+    replay,
+    value_state,
+)
+from fireplan.schemas.types import format_decimal
+
+D = Decimal
+VWRL = uuid.uuid4()
+ISF = uuid.uuid4()
+
+
+def entry(t: T, inst: uuid.UUID | None, qty: str | None, amount: str) -> ledger.LedgerEntry:
+    return ledger.LedgerEntry(t, inst, D(qty) if qty else None, D(amount))
+
+
+@pytest.mark.parametrize(
+    ("e", "ok"),
+    [
+        (entry(T.BUY, VWRL, "10", "-1000"), True),
+        (entry(T.BUY, VWRL, "-10", "-1000"), False),
+        (entry(T.BUY, VWRL, "10", "1000"), False),
+        (entry(T.BUY, None, "10", "-1000"), False),
+        (entry(T.SELL, VWRL, "-5", "600"), True),
+        (entry(T.SELL, VWRL, "5", "600"), False),
+        (entry(T.DIVIDEND, VWRL, None, "12.5"), True),
+        (entry(T.DIVIDEND, VWRL, None, "-12.5"), False),
+        (entry(T.DEPOSIT, None, None, "500"), True),
+        (entry(T.DEPOSIT, VWRL, None, "500"), False),
+        (entry(T.WITHDRAWAL, None, None, "500"), False),
+        (entry(T.FEE, None, None, "-3"), True),
+        (entry(T.INTEREST, None, None, "-1"), True),
+        (entry(T.OPENING_POSITION, VWRL, "100", "0"), True),
+        (entry(T.OPENING_POSITION, None, None, "250"), True),
+        (entry(T.OPENING_POSITION, VWRL, "100", "-50"), False),
+        (entry(T.TRANSFER_OUT, VWRL, "-3", "0"), True),
+        (entry(T.TRANSFER_OUT, None, None, "-30"), True),
+        (entry(T.TRANSFER_IN, None, None, "-30"), False),
+        (entry(T.SPLIT, VWRL, "90", "0"), True),
+        (entry(T.SPLIT, VWRL, "90", "1"), False),
+        (entry(T.FX, None, None, "-100"), True),
+    ],
+)
+def test_sign_rules(e: ledger.LedgerEntry, ok: bool) -> None:
+    assert (ledger.validate(e) is None) is ok, ledger.validate(e)
+
+
+def test_book_cost_only_for_incoming_units() -> None:
+    e = ledger.LedgerEntry(T.OPENING_POSITION, VWRL, D(10), D(0), book_cost=D(900))
+    assert ledger.validate(e) is None
+    e = ledger.LedgerEntry(T.BUY, VWRL, D(10), D(-900), book_cost=D(900))
+    assert ledger.validate(e) is not None
+
+
+def test_normalise_signs_for_unsigned_broker_rows() -> None:
+    assert ledger.normalise_signs(T.BUY, D(10), D(1000)) == (D(10), D(-1000))
+    assert ledger.normalise_signs(T.SELL, D(10), D(1000)) == (D(-10), D(1000))
+    assert ledger.normalise_signs(T.WITHDRAWAL, None, D(50)) == (None, D(-50))
+    assert ledger.normalise_signs(T.FX, None, D(-50)) == (None, D(-50))
+
+
+def test_dedupe_hash_ignores_decimal_formatting() -> None:
+    account = uuid.uuid4()
+
+    def h(quantity: str, amount: str) -> str:
+        return ledger.dedupe_hash(
+            account_id=account,
+            trade_date=date(2025, 1, 2),
+            tx_type=T.BUY,
+            instrument_id=VWRL,
+            quantity=D(quantity),
+            amount=D(amount),
+            currency="GBP",
+        )
+
+    assert h("10.000000", "-1000.50") == h("10", "-1000.500000") != h("10", "-1000.49")
+
+
+def test_format_decimal() -> None:
+    assert format_decimal(D("1.500000")) == "1.5"
+    assert format_decimal(D("100")) == "100"
+    assert format_decimal(D("1E+2")) == "100"
+    assert format_decimal(D("-0.000000")) == "0"
+
+
+# --- FX ---------------------------------------------------------------------------------
+
+FX = FxTable(
+    {
+        "GBP": [(date(2025, 1, 2), D("0.8")), (date(2025, 1, 6), D("0.85"))],
+        "USD": [(date(2025, 1, 2), D("1.04"))],
+    }
+)
+
+
+def test_fx_cross_rates_and_carry_forward() -> None:
+    assert FX.rate("EUR", "GBP", date(2025, 1, 2)) == D("0.8")
+    # Weekend: last rate on or before.
+    assert FX.rate("EUR", "GBP", date(2025, 1, 4)) == D("0.8")
+    assert FX.rate("EUR", "GBP", date(2025, 1, 6)) == D("0.85")
+    assert FX.rate("USD", "GBP", date(2025, 1, 2)) == D("0.8") / D("1.04")
+    assert FX.rate("GBP", "USD", date(2025, 1, 1)) is None  # before the first rate
+
+
+def test_gbx_is_pence() -> None:
+    assert FX.convert(D(12345), "GBX", "GBP", date(2025, 1, 2)) == D("123.45")
+    assert FX.convert(D(1), "GBP", "GBX", date(2025, 1, 2)) == D(100)
+    assert FX.convert(D(100), "GBX", "EUR", date(2025, 1, 2)) == D(1) / D("0.8")
+
+
+# --- holdings ---------------------------------------------------------------------------
+
+
+def valuer(market: dict[uuid.UUID, list[tuple[date, Decimal]]] | None = None) -> Valuer:
+    return Valuer(
+        base="GBP",
+        fx=FX,
+        prices=PriceBook(market or {}),
+        instrument_currency={VWRL: "GBP", ISF: "GBX"},
+    )
+
+
+def tx(t: T, day: int, inst: uuid.UUID | None, qty: str | None, amount: str, **kw: object) -> TxRow:
+    return TxRow(
+        type=t,
+        trade_date=date(2025, 1, day),
+        instrument_id=inst,
+        quantity=D(qty) if qty else None,
+        amount=D(amount),
+        currency=str(kw.get("currency", "GBP")),
+        price=D(str(kw["price"])) if "price" in kw else None,
+        book_cost=D(str(kw["book_cost"])) if "book_cost" in kw else None,
+    )
+
+
+def test_replay_average_cost_and_cash() -> None:
+    rows = [
+        tx(T.DEPOSIT, 2, None, None, "10000"),
+        tx(T.BUY, 2, VWRL, "100", "-1000"),
+        tx(T.BUY, 3, VWRL, "100", "-3000"),
+        tx(T.SELL, 6, VWRL, "-50", "1500"),
+        tx(T.DIVIDEND, 6, VWRL, None, "25"),
+    ]
+    state = replay(rows, valuer())
+    pos = state.positions[VWRL]
+    assert pos.quantity == 150
+    assert pos.cost_base == D(3000)  # 4000 * 150/200
+    assert state.cash == {"GBP": D(7525)}
+    assert state.net_contributions == D(10000)
+
+
+def test_split_keeps_cost_and_gbx_values_in_pounds() -> None:
+    rows = [
+        tx(T.OPENING_POSITION, 2, ISF, "10", "0", book_cost="70"),
+        tx(T.SPLIT, 3, ISF, "90", "0"),
+    ]
+    v = valuer({ISF: [(date(2025, 1, 2), D(800)), (date(2025, 1, 3), D(80))]})
+    state = replay(rows, v)
+    assert state.positions[ISF].quantity == 100
+    assert state.positions[ISF].cost_base == D(70)
+    # 100 units at 80p = £80.
+    assert value_state(state, v, date(2025, 1, 3)).total == D(80)
+    # The opening position contributed its market value on the day: 10 x 800p.
+    assert state.net_contributions == D(80)
+
+
+def test_missing_price_falls_back_to_trade_price_then_book_cost() -> None:
+    v = Valuer("GBP", FX, PriceBook({}, {VWRL: [(date(2025, 1, 2), D(11))]}), {VWRL: "GBP"})
+    state = replay([tx(T.BUY, 2, VWRL, "10", "-100", price="10")], v)
+    value = value_state(state, v, date(2025, 1, 5))
+    assert value.total == D(110) - D(100)  # 10 x 11 (trade price) + (-100 cash)
+    assert value.estimated
+
+    v_none = valuer()
+    state = replay([tx(T.OPENING_POSITION, 2, VWRL, "10", "0", book_cost="95")], v_none)
+    value = value_state(state, v_none, date(2025, 1, 5))
+    assert value.total == D(95) and value.estimated
+    assert f"price:{VWRL}" in value.missing
+
+
+def test_ledger_series_is_daily_with_contributions() -> None:
+    v = valuer({VWRL: [(date(2025, 1, 2), D(10)), (date(2025, 1, 6), D(12))]})
+    rows = [tx(T.DEPOSIT, 2, None, None, "1000"), tx(T.BUY, 2, VWRL, "100", "-1000")]
+    series = ledger_series(rows, v, date(2025, 1, 6))
+    assert [p.day.day for p in series] == [2, 3, 4, 5, 6]
+    assert [p.value for p in series] == [D(1000)] * 4 + [D(1200)]
+    assert all(p.net_contributions == D(1000) for p in series)
+
+
+def test_manual_series_is_stepwise_in_base_currency() -> None:
+    series = manual_series(
+        [(date(2025, 1, 2), D(100)), (date(2025, 1, 4), D(200))], "EUR", valuer(), date(2025, 1, 5)
+    )
+    assert [p.value for p in series] == [D(80), D(80), D(160), D(160)]
+    assert all(p.net_contributions == D(80) for p in series)

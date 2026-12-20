@@ -1,0 +1,398 @@
+"""API request/response models: accounts, tags, instruments, ledger, valuations, prices."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import Field, StringConstraints, field_validator, model_validator
+
+from fireplan.models import (
+    AccountKind,
+    AssetClass,
+    InstrumentKind,
+    JobStatus,
+    PriceSource,
+    SymbolSource,
+    TransactionType,
+    Wrapper,
+)
+from fireplan.schemas.types import ApiModel, CurrencyCode, DecimalStr, Name
+
+TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Provider = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Isin = Annotated[
+    str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{2}[A-Z0-9]{9}\d$")
+]
+Symbol = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+
+# --- tags ---------------------------------------------------------------------------------
+
+
+class TagOut(ApiModel):
+    id: uuid.UUID
+    name: str
+
+
+class TagCreate(ApiModel):
+    name: TagName
+
+
+# --- accounts -----------------------------------------------------------------------------
+
+
+class AccountOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    wrapper: Wrapper
+    kind: AccountKind
+    provider: str | None
+    currency: str
+    owner_person_id: uuid.UUID | None = Field(description="null = held jointly")
+    include_in_planner: bool
+    tags: list[TagOut]
+    created_at: datetime
+
+
+class AccountCreate(ApiModel):
+    name: Name
+    wrapper: Wrapper
+    kind: AccountKind | None = Field(
+        default=None, description="Defaults to manual for workplace/DB pensions, cash, property."
+    )
+    provider: Provider | None = None
+    currency: CurrencyCode | None = Field(
+        default=None, description="Defaults to the base currency."
+    )
+    owner_person_id: uuid.UUID | None = None
+    include_in_planner: bool | None = Field(
+        default=None, description="Defaults to false for property and DB pensions."
+    )
+    tag_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class AccountUpdate(ApiModel):
+    name: Name | None = None
+    wrapper: Wrapper | None = None
+    kind: AccountKind | None = None
+    provider: Provider | None = None
+    currency: CurrencyCode | None = None
+    owner_person_id: uuid.UUID | None = None
+    include_in_planner: bool | None = None
+    tag_ids: list[uuid.UUID] | None = None
+
+
+# --- instruments --------------------------------------------------------------------------
+
+
+class SymbolIn(ApiModel):
+    source: SymbolSource
+    symbol: Symbol
+
+
+class SymbolOut(ApiModel):
+    source: SymbolSource
+    symbol: str
+
+
+class AllocationIn(ApiModel):
+    asset_class: AssetClass
+    weight: DecimalStr = Field(description="Fraction in (0, 1]; weights sum to 1.")
+
+
+class AllocationOut(ApiModel):
+    asset_class: AssetClass
+    weight: DecimalStr
+
+
+def _check_allocation(value: list[AllocationIn] | None) -> list[AllocationIn] | None:
+    if value is None:
+        return value
+    if not value:
+        raise ValueError("give at least one asset class")
+    classes = [a.asset_class for a in value]
+    if len(set(classes)) != len(classes):
+        raise ValueError("each asset class may appear once")
+    if any(not (0 < a.weight <= 1) for a in value):
+        raise ValueError("weights must be between 0 and 1")
+    if sum(a.weight for a in value) != 1:
+        raise ValueError("weights must sum to 1")
+    return value
+
+
+def _check_symbols(value: list[SymbolIn] | None) -> list[SymbolIn] | None:
+    if value is None:
+        return value
+    pairs = [(s.source, s.symbol) for s in value]
+    if len(set(pairs)) != len(pairs):
+        raise ValueError("duplicate symbol")
+    for source in (SymbolSource.YAHOO, SymbolSource.EODHD):
+        if sum(1 for s in value if s.source == source) > 1:
+            raise ValueError(f"at most one {source.value} symbol")
+    return value
+
+
+class InstrumentOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    isin: str | None
+    kind: InstrumentKind
+    currency: str
+    price_source: PriceSource
+    coupon_rate: DecimalStr | None
+    maturity_date: date | None
+    symbols: list[SymbolOut]
+    allocation: list[AllocationOut]
+
+
+class InstrumentCreate(ApiModel):
+    """Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
+    matches a catalogue entry."""
+
+    catalogue_ticker: Symbol | None = None
+    name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+        | None
+    ) = None
+    isin: Isin | None = None
+    kind: InstrumentKind | None = None
+    currency: CurrencyCode | None = None
+    price_source: PriceSource | None = None
+    coupon_rate: DecimalStr | None = None
+    maturity_date: date | None = None
+    symbols: list[SymbolIn] | None = None
+    allocation: list[AllocationIn] | None = None
+
+    _alloc = field_validator("allocation")(_check_allocation)
+    _symbols = field_validator("symbols")(_check_symbols)
+
+
+class InstrumentUpdate(ApiModel):
+    name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+        | None
+    ) = None
+    isin: Isin | None = None
+    kind: InstrumentKind | None = None
+    currency: CurrencyCode | None = None
+    price_source: PriceSource | None = None
+    coupon_rate: DecimalStr | None = None
+    maturity_date: date | None = None
+    symbols: list[SymbolIn] | None = None
+    allocation: list[AllocationIn] | None = None
+
+    _alloc = field_validator("allocation")(_check_allocation)
+    _symbols = field_validator("symbols")(_check_symbols)
+
+
+class CatalogueEntryOut(ApiModel):
+    ticker: str
+    name: str
+    isin: str
+    kind: InstrumentKind
+    currency: str
+    yahoo_symbol: str | None
+    allocation: list[AllocationOut]
+
+
+# --- prices -------------------------------------------------------------------------------
+
+
+class PriceOut(ApiModel):
+    price_date: date
+    close: DecimalStr
+    source: PriceSource
+
+
+class PriceIn(ApiModel):
+    price_date: date
+    close: DecimalStr
+
+    @field_validator("close")
+    @classmethod
+    def _positive(cls, value: DecimalStr) -> DecimalStr:
+        if value <= 0:
+            raise ValueError("price must be positive")
+        return value
+
+
+# --- ledger -------------------------------------------------------------------------------
+
+
+class TransactionOut(ApiModel):
+    id: uuid.UUID
+    account_id: uuid.UUID
+    type: TransactionType
+    trade_date: date
+    instrument_id: uuid.UUID | None
+    quantity: DecimalStr | None = Field(description="Signed change in units.")
+    price: DecimalStr | None
+    amount: DecimalStr = Field(description="Signed change in cash, in `currency`.")
+    currency: str
+    book_cost: DecimalStr | None
+    description: str | None
+    external_id: str | None
+    link_id: uuid.UUID | None
+    import_batch_id: uuid.UUID | None
+    created_at: datetime
+
+
+class TransactionIn(ApiModel):
+    """Signed values: `quantity` is the change in units, `amount` the change in cash.
+    A buy has quantity > 0 and amount < 0; a sell the opposite (see ADR 0006)."""
+
+    type: TransactionType
+    trade_date: date
+    instrument_id: uuid.UUID | None = None
+    quantity: DecimalStr | None = None
+    price: DecimalStr | None = None
+    amount: DecimalStr = Decimal(0)
+    currency: CurrencyCode | None = Field(default=None, description="Defaults to the account's.")
+    book_cost: DecimalStr | None = None
+    description: Note | None = None
+    external_id: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] | None = (
+        None
+    )
+
+
+class TransactionUpdate(TransactionIn):
+    pass
+
+
+class FxConversionIn(ApiModel):
+    """Two linked `fx` legs on one account: `sell_amount` of `sell_currency` became
+    `buy_amount` of `buy_currency`. Both amounts positive."""
+
+    trade_date: date
+    sell_currency: CurrencyCode
+    sell_amount: DecimalStr
+    buy_currency: CurrencyCode
+    buy_amount: DecimalStr
+    description: Note | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> FxConversionIn:
+        if self.sell_amount <= 0 or self.buy_amount <= 0:
+            raise ValueError("amounts must be positive")
+        if self.sell_currency == self.buy_currency:
+            raise ValueError("currencies must differ")
+        return self
+
+
+class TransferIn(ApiModel):
+    """Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.
+    Creates linked transfer_out / transfer_in transactions."""
+
+    trade_date: date
+    to_account_id: uuid.UUID
+    amount: DecimalStr | None = None
+    currency: CurrencyCode | None = None
+    instrument_id: uuid.UUID | None = None
+    quantity: DecimalStr | None = None
+    book_cost: DecimalStr | None = None
+    description: Note | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> TransferIn:
+        cash = self.amount is not None
+        units = self.instrument_id is not None or self.quantity is not None
+        if cash == units:
+            raise ValueError("give either an amount, or an instrument and quantity")
+        if cash and self.amount is not None and self.amount <= 0:
+            raise ValueError("amount must be positive")
+        if units and (self.instrument_id is None or self.quantity is None or self.quantity <= 0):
+            raise ValueError("give an instrument and a positive quantity")
+        return self
+
+
+# --- manual valuations --------------------------------------------------------------------
+
+
+class ValuationOut(ApiModel):
+    id: uuid.UUID
+    account_id: uuid.UUID
+    valuation_date: date
+    value: DecimalStr
+    note: str | None
+
+
+class ValuationIn(ApiModel):
+    valuation_date: date
+    value: DecimalStr
+    note: Note | None = None
+
+
+# --- holdings -----------------------------------------------------------------------------
+
+
+class HoldingOut(ApiModel):
+    instrument_id: uuid.UUID
+    quantity: DecimalStr
+    currency: str = Field(description="Instrument quote currency.")
+    price: DecimalStr | None
+    price_date: date | None
+    value: DecimalStr | None = Field(description="In the instrument's currency.")
+    value_base: DecimalStr | None = Field(description="In the household base currency.")
+    book_cost_base: DecimalStr = Field(description="Average-cost pool, in the base currency.")
+
+
+class CashBalanceOut(ApiModel):
+    currency: str
+    amount: DecimalStr
+    amount_base: DecimalStr | None
+
+
+class JobRunOut(ApiModel):
+    id: uuid.UUID
+    task: str = Field(examples=["fx", "prices", "revalue"])
+    status: JobStatus
+    started_at: datetime
+    finished_at: datetime | None
+    stats: dict[str, int]
+    error: str | None
+
+
+class TransactionPage(ApiModel):
+    items: list[TransactionOut]
+    total: int
+
+
+class AccountSummaryOut(ApiModel):
+    account_id: uuid.UUID
+    value_base: DecimalStr | None = Field(description="null when the account has no data yet")
+    estimated: bool = Field(description="Some value used a trade price, book cost or no FX.")
+
+
+class PortfolioSummaryOut(ApiModel):
+    as_of: date
+    base_currency: str
+    total_base: DecimalStr
+    estimated: bool
+    accounts: list[AccountSummaryOut]
+    valuations_updated_at: datetime | None = Field(
+        description="When the materialised daily valuations were last rebuilt."
+    )
+
+
+class SeriesPointOut(ApiModel):
+    day: date
+    value: DecimalStr
+    net_contributions: DecimalStr
+
+
+class PortfolioSeriesOut(ApiModel):
+    base_currency: str
+    points: list[SeriesPointOut]
+
+
+class AccountHoldingsOut(ApiModel):
+    account_id: uuid.UUID
+    as_of: date
+    base_currency: str
+    holdings: list[HoldingOut]
+    cash: list[CashBalanceOut]
+    total_base: DecimalStr | None = Field(description="null if some value can't be converted.")
+    missing: list[str] = Field(description="Why total_base is incomplete (missing prices/FX).")

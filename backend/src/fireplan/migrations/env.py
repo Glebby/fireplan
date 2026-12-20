@@ -12,6 +12,11 @@ config = context.config
 target_metadata = Base.metadata
 
 
+def include_name(name: str | None, type_: str, _parent: object) -> bool:
+    """Procrastinate's tables are managed by its own SQL migrations (revision 0003)."""
+    return not (type_ == "table" and name is not None and name.startswith("procrastinate_"))
+
+
 def _database_url() -> str:
     url = config.get_main_option("sqlalchemy.url")
     if url:
@@ -27,13 +32,19 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         compare_type=True,
+        include_name=include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
 
 
 def _run(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        include_name=include_name,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

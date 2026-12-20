@@ -59,6 +59,13 @@ def cmd_export_openapi(args: argparse.Namespace) -> None:
         Path(args.output).write_text(text, encoding="utf-8", newline="\n")
 
 
+def cmd_worker(_: argparse.Namespace) -> None:
+    from fireplan.config import get_settings
+    from fireplan.jobs.worker import main as worker_main
+
+    worker_main(get_settings())
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="fireplan")
     sub = parser.add_subparsers(required=True)
@@ -69,6 +76,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     sub.add_parser("gen-secret", help="generate a FIREPLAN_SECRET_KEY").set_defaults(
         func=cmd_gen_secret
+    )
+    sub.add_parser("worker", help="run background jobs (prices, FX, valuations)").set_defaults(
+        func=cmd_worker
     )
     p = sub.add_parser("export-openapi", help="write the OpenAPI schema as JSON")
     p.add_argument("output", nargs="?", default="-")

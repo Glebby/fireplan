@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from fireplan.auth.deps import AdminUserDep, CurrentUserDep
 from fireplan.db import DbSession
+from fireplan.jobs.triggers import RevaluateDep
 from fireplan.models import Household, Invitation, User
 from fireplan.repositories.household import InvitationsRepository, UsersRepository
 from fireplan.schemas import (
@@ -32,12 +33,15 @@ async def get_household(user: CurrentUserDep, db: DbSession) -> HouseholdOut:
 
 @router.patch("/household")
 async def update_household(
-    body: HouseholdUpdate, user: AdminUserDep, db: DbSession
+    body: HouseholdUpdate, user: AdminUserDep, db: DbSession, revalue: RevaluateDep
 ) -> HouseholdOut:
     household = await db.get_one(Household, user.household_id)
+    old_currency = household.base_currency
     for field, value in body.model_dump(exclude_unset=True, exclude_none=True).items():
         setattr(household, field, value)
     await db.commit()
+    if household.base_currency != old_currency:
+        await revalue(user.household_id)  # daily valuations are stored in the base currency
     return HouseholdOut.model_validate(household)
 
 

@@ -4,6 +4,142 @@
  */
 
 export interface paths {
+    "/api/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Accounts */
+        get: operations["list_accounts_api_accounts_get"];
+        put?: never;
+        /** Create Account */
+        post: operations["create_account_api_accounts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Account */
+        get: operations["get_account_api_accounts__account_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Account
+         * @description Deletes the account with all its transactions, valuations and imports.
+         */
+        delete: operations["delete_account_api_accounts__account_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Account */
+        patch: operations["update_account_api_accounts__account_id__patch"];
+        trace?: never;
+    };
+    "/api/accounts/{account_id}/fx": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Fx Conversion */
+        post: operations["create_fx_conversion_api_accounts__account_id__fx_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Holdings
+         * @description Positions and cash derived live from the ledger (or the latest manual valuation).
+         */
+        get: operations["get_holdings_api_accounts__account_id__holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}/transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Transactions */
+        get: operations["list_transactions_api_accounts__account_id__transactions_get"];
+        put?: never;
+        /** Create Transaction */
+        post: operations["create_transaction_api_accounts__account_id__transactions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Transfer
+         * @description Moves cash or units to another ledger account (linked transfer_out / transfer_in).
+         */
+        post: operations["create_transfer_api_accounts__account_id__transfers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/{account_id}/valuations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Valuations */
+        get: operations["list_valuations_api_accounts__account_id__valuations_get"];
+        /**
+         * Put Valuation
+         * @description Sets the account's value on a date (replacing any value already on that date).
+         */
+        put: operations["put_valuation_api_accounts__account_id__valuations_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/callback/{provider}": {
         parameters: {
             query?: never;
@@ -89,6 +225,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/catalogue/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Catalogue
+         * @description Built-in list of common UK-investor ETFs and funds (seed defaults).
+         */
+        get: operations["search_catalogue_api_catalogue_instruments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/healthz": {
         parameters: {
             query?: never;
@@ -127,6 +283,81 @@ export interface paths {
         patch: operations["update_household_api_household_patch"];
         trace?: never;
     };
+    "/api/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Instruments */
+        get: operations["list_instruments_api_instruments_get"];
+        put?: never;
+        /** Create Instrument */
+        post: operations["create_instrument_api_instruments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Instrument */
+        get: operations["get_instrument_api_instruments__instrument_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Instrument */
+        delete: operations["delete_instrument_api_instruments__instrument_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Instrument */
+        patch: operations["update_instrument_api_instruments__instrument_id__patch"];
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prices */
+        get: operations["list_prices_api_instruments__instrument_id__prices_get"];
+        /**
+         * Put Price
+         * @description Set a manual price for a date (manual prices are never overwritten by providers).
+         */
+        put: operations["put_price_api_instruments__instrument_id__prices_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}/prices/{price_date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Price */
+        delete: operations["delete_price_api_instruments__instrument_id__prices__price_date__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/invitations": {
         parameters: {
             query?: never;
@@ -157,6 +388,46 @@ export interface paths {
         post?: never;
         /** Delete Invitation */
         delete: operations["delete_invitation_api_invitations__invitation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refresh Now
+         * @description Queue an FX + price refresh and revaluation now (the worker runs it).
+         */
+        post: operations["refresh_now_api_jobs_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Job Runs
+         * @description Recent runs of this household's jobs, plus the global FX job.
+         */
+        get: operations["list_job_runs_api_jobs_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -250,6 +521,47 @@ export interface paths {
         patch: operations["update_person_api_people__person_id__patch"];
         trace?: never;
     };
+    "/api/portfolio/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Series
+         * @description Daily total value and net contributions of the selected accounts (all by default),
+         *     from the materialised daily valuations.
+         */
+        get: operations["portfolio_series_api_portfolio_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Summary
+         * @description Current value of every account, in the base currency.
+         */
+        get: operations["portfolio_summary_api_portfolio_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/readyz": {
         parameters: {
             query?: never;
@@ -270,10 +582,233 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tags */
+        get: operations["list_tags_api_tags_get"];
+        put?: never;
+        /** Create Tag */
+        post: operations["create_tag_api_tags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags/{tag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Tag */
+        delete: operations["delete_tag_api_tags__tag_id__delete"];
+        options?: never;
+        head?: never;
+        /** Rename Tag */
+        patch: operations["rename_tag_api_tags__tag_id__patch"];
+        trace?: never;
+    };
+    "/api/transactions/{transaction_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Transaction */
+        put: operations["update_transaction_api_transactions__transaction_id__put"];
+        post?: never;
+        /**
+         * Delete Transaction
+         * @description Deletes the transaction and, for linked FX conversions and transfers, its other leg.
+         */
+        delete: operations["delete_transaction_api_transactions__transaction_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/valuations/{valuation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Valuation */
+        delete: operations["delete_valuation_api_valuations__valuation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountCreate */
+        AccountCreate: {
+            /**
+             * Currency
+             * @description Defaults to the base currency.
+             */
+            currency?: string | null;
+            /**
+             * Include In Planner
+             * @description Defaults to false for property and DB pensions.
+             */
+            include_in_planner?: boolean | null;
+            /** @description Defaults to manual for workplace/DB pensions, cash, property. */
+            kind?: components["schemas"]["AccountKind"] | null;
+            /** Name */
+            name: string;
+            /** Owner Person Id */
+            owner_person_id?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Tag Ids */
+            tag_ids?: string[];
+            wrapper: components["schemas"]["Wrapper"];
+        };
+        /** AccountHoldingsOut */
+        AccountHoldingsOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Cash */
+            cash: components["schemas"]["CashBalanceOut"][];
+            /** Holdings */
+            holdings: components["schemas"]["HoldingOut"][];
+            /**
+             * Missing
+             * @description Why total_base is incomplete (missing prices/FX).
+             */
+            missing: string[];
+            /**
+             * Total Base
+             * @description null if some value can't be converted.
+             */
+            total_base: string | null;
+        };
+        /**
+         * AccountKind
+         * @description `ledger` accounts hold transactions; `manual` accounts hold dated valuations only.
+         * @enum {string}
+         */
+        AccountKind: "ledger" | "manual";
+        /** AccountOut */
+        AccountOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Include In Planner */
+            include_in_planner: boolean;
+            kind: components["schemas"]["AccountKind"];
+            /** Name */
+            name: string;
+            /**
+             * Owner Person Id
+             * @description null = held jointly
+             */
+            owner_person_id: string | null;
+            /** Provider */
+            provider: string | null;
+            /** Tags */
+            tags: components["schemas"]["TagOut"][];
+            wrapper: components["schemas"]["Wrapper"];
+        };
+        /** AccountSummaryOut */
+        AccountSummaryOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Estimated
+             * @description Some value used a trade price, book cost or no FX.
+             */
+            estimated: boolean;
+            /**
+             * Value Base
+             * @description null when the account has no data yet
+             */
+            value_base: string | null;
+        };
+        /** AccountUpdate */
+        AccountUpdate: {
+            /** Currency */
+            currency?: string | null;
+            /** Include In Planner */
+            include_in_planner?: boolean | null;
+            kind?: components["schemas"]["AccountKind"] | null;
+            /** Name */
+            name?: string | null;
+            /** Owner Person Id */
+            owner_person_id?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Tag Ids */
+            tag_ids?: string[] | null;
+            wrapper?: components["schemas"]["Wrapper"] | null;
+        };
+        /** AllocationIn */
+        AllocationIn: {
+            asset_class: components["schemas"]["AssetClass"];
+            /**
+             * Weight
+             * @description Fraction in (0, 1]; weights sum to 1.
+             * @example 1234.56
+             */
+            weight: string;
+        };
+        /** AllocationOut */
+        AllocationOut: {
+            asset_class: components["schemas"]["AssetClass"];
+            /**
+             * Weight
+             * @example 1234.56
+             */
+            weight: string;
+        };
+        /**
+         * AssetClass
+         * @description Planner asset classes. Market presets (M3) give returns/volatility per class.
+         * @enum {string}
+         */
+        AssetClass: "uk_equity" | "global_equity" | "em_equity" | "uk_gilts" | "uk_index_linked_gilts" | "global_bonds" | "corporate_bonds" | "cash" | "property" | "commodities" | "other";
         /** AuthProviders */
         AuthProviders: {
             /** Local Enabled */
@@ -281,10 +816,104 @@ export interface components {
             /** Oidc */
             oidc: components["schemas"]["OidcProvider"][];
         };
+        /** CashBalanceOut */
+        CashBalanceOut: {
+            /**
+             * Amount
+             * @example 1234.56
+             */
+            amount: string;
+            /** Amount Base */
+            amount_base: string | null;
+            /** Currency */
+            currency: string;
+        };
+        /** CatalogueEntryOut */
+        CatalogueEntryOut: {
+            /** Allocation */
+            allocation: components["schemas"]["AllocationOut"][];
+            /** Currency */
+            currency: string;
+            /** Isin */
+            isin: string;
+            kind: components["schemas"]["InstrumentKind"];
+            /** Name */
+            name: string;
+            /** Ticker */
+            ticker: string;
+            /** Yahoo Symbol */
+            yahoo_symbol: string | null;
+        };
+        /**
+         * FxConversionIn
+         * @description Two linked `fx` legs on one account: `sell_amount` of `sell_currency` became
+         *     `buy_amount` of `buy_currency`. Both amounts positive.
+         */
+        FxConversionIn: {
+            /**
+             * Buy Amount
+             * @example 1234.56
+             */
+            buy_amount: string;
+            /** Buy Currency */
+            buy_currency: string;
+            /** Description */
+            description?: string | null;
+            /**
+             * Sell Amount
+             * @example 1234.56
+             */
+            sell_amount: string;
+            /** Sell Currency */
+            sell_currency: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldingOut */
+        HoldingOut: {
+            /**
+             * Book Cost Base
+             * @description Average-cost pool, in the base currency.
+             * @example 1234.56
+             */
+            book_cost_base: string;
+            /**
+             * Currency
+             * @description Instrument quote currency.
+             */
+            currency: string;
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /** Price */
+            price: string | null;
+            /** Price Date */
+            price_date: string | null;
+            /**
+             * Quantity
+             * @example 1234.56
+             */
+            quantity: string;
+            /**
+             * Value
+             * @description In the instrument's currency.
+             */
+            value: string | null;
+            /**
+             * Value Base
+             * @description In the household base currency.
+             */
+            value_base: string | null;
         };
         /** HouseholdOut */
         HouseholdOut: {
@@ -306,6 +935,79 @@ export interface components {
             base_currency?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * InstrumentCreate
+         * @description Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
+         *     matches a catalogue entry.
+         */
+        InstrumentCreate: {
+            /** Allocation */
+            allocation?: components["schemas"]["AllocationIn"][] | null;
+            /** Catalogue Ticker */
+            catalogue_ticker?: string | null;
+            /** Coupon Rate */
+            coupon_rate?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Isin */
+            isin?: string | null;
+            kind?: components["schemas"]["InstrumentKind"] | null;
+            /** Maturity Date */
+            maturity_date?: string | null;
+            /** Name */
+            name?: string | null;
+            price_source?: components["schemas"]["PriceSource"] | null;
+            /** Symbols */
+            symbols?: components["schemas"]["SymbolIn"][] | null;
+        };
+        /**
+         * InstrumentKind
+         * @enum {string}
+         */
+        InstrumentKind: "etf" | "fund" | "stock" | "bond" | "other";
+        /** InstrumentOut */
+        InstrumentOut: {
+            /** Allocation */
+            allocation: components["schemas"]["AllocationOut"][];
+            /** Coupon Rate */
+            coupon_rate: string | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Isin */
+            isin: string | null;
+            kind: components["schemas"]["InstrumentKind"];
+            /** Maturity Date */
+            maturity_date: string | null;
+            /** Name */
+            name: string;
+            price_source: components["schemas"]["PriceSource"];
+            /** Symbols */
+            symbols: components["schemas"]["SymbolOut"][];
+        };
+        /** InstrumentUpdate */
+        InstrumentUpdate: {
+            /** Allocation */
+            allocation?: components["schemas"]["AllocationIn"][] | null;
+            /** Coupon Rate */
+            coupon_rate?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Isin */
+            isin?: string | null;
+            kind?: components["schemas"]["InstrumentKind"] | null;
+            /** Maturity Date */
+            maturity_date?: string | null;
+            /** Name */
+            name?: string | null;
+            price_source?: components["schemas"]["PriceSource"] | null;
+            /** Symbols */
+            symbols?: components["schemas"]["SymbolIn"][] | null;
         };
         /** InvitationCreate */
         InvitationCreate: {
@@ -332,6 +1034,40 @@ export interface components {
              */
             id: string;
         };
+        /** JobRunOut */
+        JobRunOut: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Stats */
+            stats: {
+                [key: string]: number;
+            };
+            status: components["schemas"]["JobStatus"];
+            /**
+             * Task
+             * @example fx
+             * @example prices
+             * @example revalue
+             */
+            task: string;
+        };
+        /**
+         * JobStatus
+         * @enum {string}
+         */
+        JobStatus: "running" | "succeeded" | "failed";
         /** LocalLoginRequest */
         LocalLoginRequest: {
             /**
@@ -405,6 +1141,87 @@ export interface components {
             name?: string | null;
             tax_region?: components["schemas"]["TaxRegion"] | null;
         };
+        /** PortfolioSeriesOut */
+        PortfolioSeriesOut: {
+            /** Base Currency */
+            base_currency: string;
+            /** Points */
+            points: components["schemas"]["SeriesPointOut"][];
+        };
+        /** PortfolioSummaryOut */
+        PortfolioSummaryOut: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountSummaryOut"][];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Total Base
+             * @example 1234.56
+             */
+            total_base: string;
+            /**
+             * Valuations Updated At
+             * @description When the materialised daily valuations were last rebuilt.
+             */
+            valuations_updated_at: string | null;
+        };
+        /** PriceIn */
+        PriceIn: {
+            /**
+             * Close
+             * @example 1234.56
+             */
+            close: string;
+            /**
+             * Price Date
+             * Format: date
+             */
+            price_date: string;
+        };
+        /** PriceOut */
+        PriceOut: {
+            /**
+             * Close
+             * @example 1234.56
+             */
+            close: string;
+            /**
+             * Price Date
+             * Format: date
+             */
+            price_date: string;
+            source: components["schemas"]["PriceSource"];
+        };
+        /**
+         * PriceSource
+         * @enum {string}
+         */
+        PriceSource: "yahoo" | "eodhd" | "manual";
+        /** SeriesPointOut */
+        SeriesPointOut: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Net Contributions
+             * @example 1234.56
+             */
+            net_contributions: string;
+            /**
+             * Value
+             * @example 1234.56
+             */
+            value: string;
+        };
         /** Status */
         Status: {
             /**
@@ -413,11 +1230,172 @@ export interface components {
              */
             status: string;
         };
+        /** SymbolIn */
+        SymbolIn: {
+            source: components["schemas"]["SymbolSource"];
+            /** Symbol */
+            symbol: string;
+        };
+        /** SymbolOut */
+        SymbolOut: {
+            source: components["schemas"]["SymbolSource"];
+            /** Symbol */
+            symbol: string;
+        };
+        /**
+         * SymbolSource
+         * @description Where a symbol comes from: a price provider, or an import source (remembered mappings).
+         * @enum {string}
+         */
+        SymbolSource: "yahoo" | "eodhd" | "csv" | "ajbell" | "hl" | "ibkr";
+        /** TagCreate */
+        TagCreate: {
+            /** Name */
+            name: string;
+        };
+        /** TagOut */
+        TagOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * TaxRegion
          * @enum {string}
          */
         TaxRegion: "ruk" | "scotland";
+        /**
+         * TransactionIn
+         * @description Signed values: `quantity` is the change in units, `amount` the change in cash.
+         *     A buy has quantity > 0 and amount < 0; a sell the opposite (see ADR 0006).
+         */
+        TransactionIn: {
+            /**
+             * Amount
+             * @default 0
+             * @example 1234.56
+             */
+            amount: string;
+            /** Book Cost */
+            book_cost?: string | null;
+            /**
+             * Currency
+             * @description Defaults to the account's.
+             */
+            currency?: string | null;
+            /** Description */
+            description?: string | null;
+            /** External Id */
+            external_id?: string | null;
+            /** Instrument Id */
+            instrument_id?: string | null;
+            /** Price */
+            price?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
+        };
+        /** TransactionOut */
+        TransactionOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @description Signed change in cash, in `currency`.
+             * @example 1234.56
+             */
+            amount: string;
+            /** Book Cost */
+            book_cost: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string | null;
+            /** External Id */
+            external_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Import Batch Id */
+            import_batch_id: string | null;
+            /** Instrument Id */
+            instrument_id: string | null;
+            /** Link Id */
+            link_id: string | null;
+            /** Price */
+            price: string | null;
+            /**
+             * Quantity
+             * @description Signed change in units.
+             */
+            quantity: string | null;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
+        };
+        /** TransactionPage */
+        TransactionPage: {
+            /** Items */
+            items: components["schemas"]["TransactionOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * TransactionType
+         * @enum {string}
+         */
+        TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split";
+        /**
+         * TransferIn
+         * @description Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.
+         *     Creates linked transfer_out / transfer_in transactions.
+         */
+        TransferIn: {
+            /** Amount */
+            amount?: string | null;
+            /** Book Cost */
+            book_cost?: string | null;
+            /** Currency */
+            currency?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Instrument Id */
+            instrument_id?: string | null;
+            /** Quantity */
+            quantity?: string | null;
+            /**
+             * To Account Id
+             * Format: uuid
+             */
+            to_account_id: string;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+        };
         /** UserOut */
         UserOut: {
             /** Email */
@@ -453,6 +1431,52 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** ValuationIn */
+        ValuationIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+            /**
+             * Value
+             * @example 1234.56
+             */
+            value: string;
+        };
+        /** ValuationOut */
+        ValuationOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+            /**
+             * Value
+             * @example 1234.56
+             */
+            value: string;
+        };
+        /**
+         * Wrapper
+         * @description UK tax wrapper (or account type) of an account.
+         * @enum {string}
+         */
+        Wrapper: "isa" | "lisa" | "sipp" | "workplace_dc" | "gia" | "cash" | "db_pension" | "property" | "other";
     };
     responses: never;
     parameters: never;
@@ -462,6 +1486,464 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_accounts_api_accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"][];
+                };
+            };
+        };
+    };
+    create_account_api_accounts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_account_api_accounts__account_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Account not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_account_api_accounts__account_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Account not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_account_api_accounts__account_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Account not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_fx_conversion_api_accounts__account_id__fx_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FxConversionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_holdings_api_accounts__account_id__holdings_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountHoldingsOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_transactions_api_accounts__account_id__transactions_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionPage"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_transaction_api_accounts__account_id__transactions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_transfer_api_accounts__account_id__transfers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_valuations_api_accounts__account_id__valuations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuationOut"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_valuation_api_accounts__account_id__valuations_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValuationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuationOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     callback_api_auth_callback__provider__get: {
         parameters: {
             query?: never;
@@ -600,6 +2082,37 @@ export interface operations {
             };
         };
     };
+    search_catalogue_api_catalogue_instruments_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogueEntryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     healthz_api_healthz_get: {
         parameters: {
             query?: never;
@@ -661,6 +2174,314 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HouseholdOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_instruments_api_instruments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentOut"][];
+                };
+            };
+        };
+    };
+    create_instrument_api_instruments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstrumentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_instrument_api_instruments__instrument_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentOut"];
+                };
+            };
+            /** @description Instrument not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_instrument_api_instruments__instrument_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Instrument not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_instrument_api_instruments__instrument_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstrumentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentOut"];
+                };
+            };
+            /** @description Instrument not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prices_api_instruments__instrument_id__prices_get: {
+        parameters: {
+            query?: {
+                since?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceOut"][];
+                };
+            };
+            /** @description Instrument not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_price_api_instruments__instrument_id__prices_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceOut"];
+                };
+            };
+            /** @description Instrument not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_price_api_instruments__instrument_id__prices__price_date__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+                price_date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -757,6 +2578,57 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_now_api_jobs_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+        };
+    };
+    list_job_runs_api_jobs_runs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobRunOut"][];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -974,6 +2846,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1034,6 +2913,59 @@ export interface operations {
             };
         };
     };
+    portfolio_series_api_portfolio_series_get: {
+        parameters: {
+            query?: {
+                account_id?: string[] | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSeriesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_summary_api_portfolio_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioSummaryOut"];
+                };
+            };
+        };
+    };
     readyz_api_readyz_get: {
         parameters: {
             query?: never;
@@ -1058,6 +2990,270 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_tags_api_tags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagOut"][];
+                };
+            };
+        };
+    };
+    create_tag_api_tags_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tag_api_tags__tag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_tag_api_tags__tag_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_transaction_api_transactions__transaction_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_transaction_api_transactions__transaction_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                transaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_valuation_api_valuations__valuation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                valuation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

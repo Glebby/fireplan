@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import enum
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from sqlalchemy import DateTime, MetaData, Numeric, func
+from sqlalchemy import DateTime, Enum, MetaData, Numeric, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 NAMING_CONVENTION = {
@@ -18,6 +19,21 @@ NAMING_CONVENTION = {
 
 # Money and quantities: exact decimals everywhere in the ledger (ADR 0002).
 Money = Annotated[Decimal, mapped_column(Numeric(20, 6))]
+# FX rates need more precision than money (e.g. 0.83685 GBP per EUR, 160.1234 JPY per EUR).
+Rate = Annotated[Decimal, mapped_column(Numeric(20, 10))]
+
+
+def str_enum(enum_cls: type[enum.StrEnum], name: str, length: int = 16) -> Enum:
+    """A VARCHAR + CHECK constraint enum (no native Postgres type, so adding values is easy)."""
+    return Enum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=length,
+        values_callable=lambda members: [m.value for m in members],
+        validate_strings=True,
+    )
 
 
 class Base(DeclarativeBase):

@@ -37,6 +37,9 @@ def configure_logging(settings: Settings) -> None:
     )
     # Our middleware logs requests; uvicorn's access log would include query strings.
     logging.getLogger("uvicorn.access").disabled = True
+    # httpx logs full request URLs at INFO; provider keys (EODHD) travel in query strings.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 class RequestLogMiddleware:
