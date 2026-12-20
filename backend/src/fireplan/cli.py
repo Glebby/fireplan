@@ -59,6 +59,29 @@ def cmd_export_openapi(args: argparse.Namespace) -> None:
         Path(args.output).write_text(text, encoding="utf-8", newline="\n")
 
 
+def cmd_seed_demo(args: argparse.Namespace) -> None:
+    import asyncio
+
+    from fireplan.config import get_settings
+    from fireplan.db import create_engine, create_sessionmaker
+    from fireplan.demo import DemoExists, seed_demo
+
+    async def run() -> None:
+        engine = create_engine(get_settings().database_url)
+        try:
+            async with create_sessionmaker(engine)() as db:
+                await seed_demo(db, email=args.email, replace=args.replace)
+                await db.commit()
+        finally:
+            await engine.dispose()
+
+    try:
+        asyncio.run(run())
+    except DemoExists as exc:
+        sys.exit(f"{exc}. Re-run with --replace to delete that household and reseed.")
+    print(f"Demo household created. Sign in as {args.email} (e.g. as the local admin).")
+
+
 def cmd_worker(_: argparse.Namespace) -> None:
     from fireplan.config import get_settings
     from fireplan.jobs.worker import main as worker_main
@@ -80,6 +103,14 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("worker", help="run background jobs (prices, FX, valuations)").set_defaults(
         func=cmd_worker
     )
+    p = sub.add_parser("seed-demo", help="create a fictional demo household")
+    p.add_argument("--email", default="demo@example.com", help="admin login of the demo household")
+    p.add_argument(
+        "--replace",
+        action="store_true",
+        help="if the email already has a household, DELETE that household first",
+    )
+    p.set_defaults(func=cmd_seed_demo)
     p = sub.add_parser("export-openapi", help="write the OpenAPI schema as JSON")
     p.add_argument("output", nargs="?", default="-")
     p.set_defaults(func=cmd_export_openapi)

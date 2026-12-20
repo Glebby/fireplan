@@ -35,6 +35,22 @@ services:
       postgres:
         condition: service_healthy
 
+  # Background jobs: daily FX + prices, valuations after changes, "Refresh now".
+  worker:
+    image: ${FIREPLAN_IMAGE_REGISTRY:-ghcr.io/fireplan}/fireplan-backend:${FIREPLAN_VERSION:-latest}
+    command: ["fireplan", "worker"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      FIREPLAN_DATABASE_URL: postgresql+asyncpg://fireplan:${POSTGRES_PASSWORD}@postgres:5432/fireplan
+      FIREPLAN_ENV: production
+      FIREPLAN_LOG_JSON: "true"
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        condition: service_healthy  # the backend runs migrations on start
+
   web:
     image: ${FIREPLAN_IMAGE_REGISTRY:-ghcr.io/fireplan}/fireplan-web:${FIREPLAN_VERSION:-latest}
     build:
