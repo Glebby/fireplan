@@ -16,12 +16,15 @@
 - [x] AGPL licence, CLA note, disclaimer
 
 ### M2 — Ledger core
-- [ ] Accounts (owner, wrapper, provider, tags), instruments (ISIN, mappings, asset class seed list)
-- [ ] Transaction ledger + opening positions; manual valuation accounts
-- [ ] Generic CSV import: staging, preview, dedupe, raw source kept, batch undo
-- [ ] Procrastinate worker; price (Yahoo/EODHD/manual) + FX (ECB) jobs; job-status UI
-- [ ] Materialised daily valuations
-- [ ] `seed-demo`
+- [x] Accounts (owner, wrapper, provider, tags), instruments (ISIN, mappings, asset class seed list)
+- [x] Transaction ledger + opening positions; manual valuation accounts
+- [x] Generic CSV import: staging, preview, dedupe, raw source kept, batch undo
+- [x] Procrastinate worker; price (Yahoo/EODHD/manual) + FX (ECB) jobs; job-status UI
+- [x] Materialised daily valuations
+- [x] `seed-demo`
+
+Implementation decisions: `docs/adr/0006-ledger-conventions.md`. Dashboard charts are deferred
+to M5 (the M2 dashboard shows figures and tables).
 
 ### M3 — Planner v1
 - [ ] `docs/assumptions.md` with sourced market presets (for sign-off)

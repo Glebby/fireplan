@@ -5,7 +5,8 @@ Working name; the public name is still to be decided.
 
 ## Read first
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
-- `docs/roadmap.md`: milestones and status. **M1 (skeleton) is done. Next: M2 (ledger core).**
+- `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. Next: M3 (planner v1).**
+  M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`.
 - `docs/development.md`: setup, checks, migrations, API client generation.
 - Decisions were made in a design session with the user. Don't relitigate them; raise concerns
   explicitly. v2 features each get their own design ("grill") session before building.
@@ -17,6 +18,9 @@ Working name; the public name is still to be decided.
 
 ## Conventions (enforced by review/CI)
 - Money: `NUMERIC(20,6)` / `Decimal` / JSON strings. Floats only inside `engine` (ADR 0002).
+  Request fields use the strict `DecimalStr` (rejects >6 places); response fields the server
+  *computes* (FX conversions, average cost) use `DecimalOut`, which rounds to 6 places. The app
+  formats these strings without floats (`apps/mobile/src/lib/money.ts`).
 - Household-owned tables are accessed only through `repositories/` (ADR 0005), and every new
   household-owned endpoint needs cross-household isolation tests.
 - Never log amounts, holdings, tokens or query strings. Fixtures use fictional data only (`example.com`).
@@ -43,6 +47,11 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 - Dev Postgres: `docker compose -f docker/compose.dev.yml up -d` (DBs `fireplan` + `fireplan_test`).
   Dev servers: API `:8000`, Expo web `:8081`. Docker Desktop VM has ~2 GB RAM (the web image build
   caps Metro workers).
+- A long-running `pnpm web` (Expo dev server) writes broken typed routes on Windows for route files
+  created after it started, so `pnpm typecheck` fails on valid hrefs. Restart it, or run `build:web`,
+  which regenerates `.expo/types/router.d.ts` correctly. Don't "fix" the hrefs.
+- The dev DB `fireplan` holds the user's real data. For UI testing, seed the demo
+  (`fireplan seed-demo`) into `fireplan_test` and run a separate API on another port.
 - `.env` holds the user's real config (Google OAuth client, local admin). Never print its values.
 
 ## Outstanding items
@@ -62,3 +71,7 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
       presets in `docs/assumptions.md` and get the user's sign-off before using them.
 - [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).
 - [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app.
+      M2 UI was exercised on web only: native `Select` (modal list) is untested and native
+      `FilePicker` is a stub (CSV upload is web-only until v2).
+- [ ] **M3 asset classes**: there is no `us_equity` class, so S&P 500 ETFs (VUSA, CSP1) are
+      catalogued as `global_equity`. Decide during the M3 assumptions work whether that's acceptable.

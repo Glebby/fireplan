@@ -32,6 +32,37 @@ uv run fireplan hash-password
 > Windows: use `127.0.0.1`, not `localhost`, in database URLs, because IPv6 resolution makes every
 > connection slow.
 
+### Background worker
+
+Prices, FX and daily valuations run in a [Procrastinate](https://procrastinate.readthedocs.io/)
+worker. Without it, jobs queue up in Postgres and run once it starts:
+
+```sh
+uv run fireplan worker
+```
+
+Job history is in the `job_runs` table and on the dashboard. Procrastinate's own schema is
+created by migration `0003`, which runs Procrastinate's bundled SQL migrations by name. When
+upgrading Procrastinate, add a new Alembic migration that applies any new SQL files it ships
+(see `procrastinate.contrib.alembic`).
+
+### Demo data
+
+```sh
+uv run fireplan seed-demo                     # fictional household, admin demo@example.com
+uv run fireplan seed-demo --replace           # delete and recreate it
+```
+
+The demo household is separate from yours. To log in as its admin, point the local admin login at
+it (`FIREPLAN_LOCAL_ADMIN_EMAIL=demo@example.com` plus a password hash). Seed it into the test
+database (`FIREPLAN_DATABASE_URL=...fireplan_test`) if you'd rather keep it out of your dev data.
+
+> Windows + Expo: the dev server's file watcher registers route files created *while it runs*
+> with backslash paths, and then writes broken typed routes (`/accounts/index`, no dynamic
+> segments) to `apps/mobile/.expo/types/router.d.ts`, so `pnpm typecheck` fails on valid links.
+> Restart `pnpm web` after adding route files; `expo export` (`build:web`) regenerates them
+> correctly.
+
 ## Checks
 
 ```sh

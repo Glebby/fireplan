@@ -14,6 +14,9 @@ Implementation choices within the agreed spec (§4) and ADR 0002.
 - **Units without a cash leg** (`opening_position`, in-specie `transfer_in`) carry an optional
   `book_cost`. A `split` is a quantity change with no amount and no cost.
 - **Book cost** is a pooled average cost in the base currency, using trade-date FX.
+- **Derived values keep full precision internally** (average cost after a partial sell, FX
+  crosses) and are rounded to 6 places (half-even) only in API responses (`DecimalOut`) and when
+  materialised. Request values with more than 6 places are still rejected.
 - **Instruments are per household** (unique on ISIN + quote currency, because one ISIN trades on
   several lines in different currencies). A built-in catalogue supplies defaults. Prices are per
   instrument; manual prices are never overwritten by providers.

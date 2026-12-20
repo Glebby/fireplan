@@ -67,6 +67,21 @@ Any other OIDC provider (Authentik, Keycloak, Entra ID, …) can be configured w
 A break-glass local admin login is available via `FIREPLAN_LOCAL_ADMIN_EMAIL` and
 `FIREPLAN_LOCAL_ADMIN_PASSWORD_HASH` (create the hash with `fireplan hash-password`).
 
+### Market data
+
+The `worker` service fetches exchange rates (ECB, via Frankfurter) and closing prices (Yahoo
+Finance by default) every evening at 22:30 UK time (`FIREPLAN_DAILY_REFRESH_CRON`), and
+recalculates daily valuations after every change. *Refresh now* on the dashboard runs it on
+demand. For instruments Yahoo doesn't cover, set `FIREPLAN_EODHD_API_KEY` and choose EODHD as
+the instrument's price source, or enter prices manually.
+
+To try fireplan with fictional data first, create a separate demo household, then log in as
+`demo@example.com` using the local admin login (set `FIREPLAN_LOCAL_ADMIN_EMAIL` to that address):
+
+```sh
+docker compose exec backend fireplan seed-demo
+```
+
 ### Backups
 
 All data lives in Postgres, including the raw files you import:
