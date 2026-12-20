@@ -1,0 +1,64 @@
+# fireplan: agent notes
+
+Self-hosted, open-source (AGPL-3.0-only) household portfolio tracker and UK retirement planner.
+Working name; the public name is still to be decided.
+
+## Read first
+- `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
+- `docs/roadmap.md`: milestones and status. **M1 (skeleton) is done. Next: M2 (ledger core).**
+- `docs/development.md`: setup, checks, migrations, API client generation.
+- Decisions were made in a design session with the user. Don't relitigate them; raise concerns
+  explicitly. v2 features each get their own design ("grill") session before building.
+
+## Layout
+`backend/` (FastAPI, package `fireplan`) · `engine/` (pure `fireplan_engine`, no I/O) ·
+`packages/api-client/` (generated) · `apps/mobile/` (Expo SDK 58, Expo Router, NativeWind 4, TanStack Query) ·
+`docker/` · `docs/`. uv workspace (Python) + pnpm workspace (JS).
+
+## Conventions (enforced by review/CI)
+- Money: `NUMERIC(20,6)` / `Decimal` / JSON strings. Floats only inside `engine` (ADR 0002).
+- Household-owned tables are accessed only through `repositories/` (ADR 0005), and every new
+  household-owned endpoint needs cross-household isolation tests.
+- Never log amounts, holdings, tokens or query strings. Fixtures use fictional data only (`example.com`).
+- After any API change: `pnpm api:generate` and commit `openapi.json` + `schema.ts` (CI checks freshness).
+- Migrations: autogenerate, `ruff format` them, review; CI runs `alembic check`.
+- State-changing requests need the `X-Fireplan-Client` header (CSRF guard); the api-client sends it.
+
+## Checks before committing
+```
+uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src backend/tests ; uv run pytest
+pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
+```
+
+## Environment (Windows dev machine)
+- Shell is Windows PowerShell 5.1. `Set-Content -Encoding utf8` writes a **BOM**, and `Get-Content`
+  round-trips mangle non-ASCII text (em dashes) and break TOML. Edit files with the file tools, or with
+  Python `write_text(..., newline="\n")`. Inline `python -c` scripts with quotes or backticks get mangled
+  by PowerShell; write a temp script instead.
+- `uv` may not be on PATH: use `python -m uv ...` (unless the venv is activated, in which case call
+  tools directly, e.g. `uvicorn ...`).
+- Use `127.0.0.1`, not `localhost`, in DB URLs (IPv6 resolution makes each connection take ~2 s).
+- Node 26 LTS (`.node-version`). TypeScript 7 (the native port) lacks the compiler API, so
+  `packages/api-client` pins `typescript@^5` for openapi-typescript; the app uses TS ~6.0 (Expo SDK 58).
+- Dev Postgres: `docker compose -f docker/compose.dev.yml up -d` (DBs `fireplan` + `fireplan_test`).
+  Dev servers: API `:8000`, Expo web `:8081`. Docker Desktop VM has ~2 GB RAM (the web image build
+  caps Metro workers).
+- `.env` holds the user's real config (Google OAuth client, local admin). Never print its values.
+
+## Outstanding items
+- [ ] **NativeWind 4.2.7 officially supports Expo SDK ≤ 57.** It works on web with SDK 58, but before
+      native builds (v2) either move to NativeWind 5 (RC as of Dec 2026) or pin Expo SDK 57.
+- [ ] **No git remote yet.** When the repo goes to GitHub: replace the placeholder image registry
+      `ghcr.io/fireplan` in `docker-compose.yml` (`FIREPLAN_IMAGE_REGISTRY` default) and README; confirm
+      the GitHub Actions versions in `.github/workflows/*.yml` (checkout@v4, setup-uv@v6, etc.) on the
+      first CI run; check `pnpm/action-setup` picks up `packageManager`.
+- [ ] **Public project name**: "FIREPlan" / "FIRE Plan" already exist as apps in the same category;
+      choose a distinct name before the first public release.
+- [ ] **CLA process** (e.g. CLA Assistant) before accepting external contributions.
+- [ ] **Broker samples for M4**: user to put scrubbed AJ Bell and HL exports (transactions + holdings)
+      and an IBKR Flex Query sample in `samples/` (git-ignored). Give them the exact Flex Query config
+      to create.
+- [ ] **M3 market assumptions**: research and cite cautious/average/optimistic per-asset-class
+      presets in `docs/assumptions.md` and get the user's sign-off before using them.
+- [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).
+- [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app.
