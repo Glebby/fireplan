@@ -25,6 +25,7 @@ expo-env.d.ts
 .env
 .env.*
 !.env.example
+secrets/*
 
 # Broker sample exports — real (even scrubbed) financial data never goes into git.
 samples/
@@ -35,3 +36,4 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
