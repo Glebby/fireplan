@@ -5,6 +5,7 @@ from fireplan.api import (
     auth,
     health,
     household,
+    imports,
     instruments,
     jobs,
     ledger,
@@ -21,4 +22,5 @@ api_router.include_router(people.router)
 api_router.include_router(accounts.router)
 api_router.include_router(instruments.router)
 api_router.include_router(ledger.router)
+api_router.include_router(imports.router)
 api_router.include_router(jobs.router)

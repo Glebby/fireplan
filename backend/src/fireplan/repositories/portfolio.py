@@ -263,6 +263,13 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
         )
         return (await self.db.scalars(stmt)).all()
 
+    async def clear_rows(self, batch_id: uuid.UUID) -> None:
+        await self.db.execute(
+            delete(ImportRow).where(
+                ImportRow.household_id == self.household_id, ImportRow.batch_id == batch_id
+            )
+        )
+
     async def list_for_account(self, account_id: uuid.UUID | None) -> Sequence[ImportBatch]:
         stmt = self.select().order_by(*self.default_order)
         if account_id:

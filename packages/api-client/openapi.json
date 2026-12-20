@@ -463,6 +463,40 @@
         "title": "AuthProviders",
         "type": "object"
       },
+      "Body_upload_import_api_imports_post": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "CSV file (UTF-8 or Windows-1252, max 5 MB)",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ImportOptions as JSON",
+            "title": "Options"
+          }
+        },
+        "required": [
+          "account_id",
+          "file"
+        ],
+        "title": "Body_upload_import_api_imports_post",
+        "type": "object"
+      },
       "CashBalanceOut": {
         "properties": {
           "amount": {
@@ -785,6 +819,307 @@
         "title": "HouseholdUpdate",
         "type": "object"
       },
+      "ImportBatchOut": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ImportRowStatus"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportStatus"
+          },
+          "transactions": {
+            "description": "Transactions currently in the ledger from this batch.",
+            "title": "Transactions",
+            "type": "integer"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "source",
+          "filename",
+          "status",
+          "created_at",
+          "committed_at",
+          "undone_at",
+          "counts",
+          "transactions"
+        ],
+        "title": "ImportBatchOut",
+        "type": "object"
+      },
+      "ImportCommitIn": {
+        "properties": {
+          "skip_invalid": {
+            "default": false,
+            "description": "Commit the new rows even if some rows are errors/unmapped.",
+            "title": "Skip Invalid",
+            "type": "boolean"
+          }
+        },
+        "title": "ImportCommitIn",
+        "type": "object"
+      },
+      "ImportCommitOut": {
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/ImportBatchOut"
+          },
+          "created": {
+            "title": "Created",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch",
+          "created"
+        ],
+        "title": "ImportCommitOut",
+        "type": "object"
+      },
+      "ImportField": {
+        "enum": [
+          "date",
+          "type",
+          "isin",
+          "symbol",
+          "name",
+          "quantity",
+          "price",
+          "amount",
+          "currency",
+          "external_id",
+          "description"
+        ],
+        "title": "ImportField",
+        "type": "string"
+      },
+      "ImportOptions": {
+        "properties": {
+          "date_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "strftime pattern; omit to try common formats (UK first).",
+            "title": "Date Format"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "$ref": "#/components/schemas/ImportField"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Column header for each field; omit to auto-detect.",
+            "title": "Mapping"
+          }
+        },
+        "title": "ImportOptions",
+        "type": "object"
+      },
+      "ImportPreviewOut": {
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/ImportBatchOut"
+          },
+          "date_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Format"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/ImportField"
+            },
+            "title": "Mapping",
+            "type": "object"
+          },
+          "missing_fields": {
+            "description": "Required fields with no column.",
+            "items": {
+              "$ref": "#/components/schemas/ImportField"
+            },
+            "title": "Missing Fields",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "unmapped": {
+            "items": {
+              "$ref": "#/components/schemas/UnmappedInstrumentOut"
+            },
+            "title": "Unmapped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "batch",
+          "headers",
+          "mapping",
+          "date_format",
+          "missing_fields",
+          "rows",
+          "unmapped"
+        ],
+        "title": "ImportPreviewOut",
+        "type": "object"
+      },
+      "ImportRowOut": {
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "description": "Normalised fields (type, trade_date, quantity, amount, currency, isin, symbol, name, ...) as strings, plus `raw` (the original cells).",
+            "title": "Data",
+            "type": "object"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportRowStatus"
+          }
+        },
+        "required": [
+          "row_number",
+          "status",
+          "message",
+          "instrument_id",
+          "data"
+        ],
+        "title": "ImportRowOut",
+        "type": "object"
+      },
+      "ImportRowStatus": {
+        "enum": [
+          "new",
+          "duplicate",
+          "unmapped",
+          "error"
+        ],
+        "title": "ImportRowStatus",
+        "type": "string"
+      },
+      "ImportStatus": {
+        "enum": [
+          "staged",
+          "committed",
+          "undone"
+        ],
+        "title": "ImportStatus",
+        "type": "string"
+      },
       "InstrumentCreate": {
         "description": "Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)\nmatches a catalogue entry.",
         "properties": {
@@ -927,6 +1262,27 @@
         ],
         "title": "InstrumentKind",
         "type": "string"
+      },
+      "InstrumentMappingIn": {
+        "properties": {
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "instrument_id"
+        ],
+        "title": "InstrumentMappingIn",
+        "type": "object"
       },
       "InstrumentOut": {
         "properties": {
@@ -2161,6 +2517,73 @@
         "title": "TransferIn",
         "type": "object"
       },
+      "UnmappedInstrumentOut": {
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "key": {
+            "description": "ISIN, or the symbol when there is no ISIN.",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Symbol"
+          }
+        },
+        "required": [
+          "key",
+          "isin",
+          "symbol",
+          "name",
+          "currency",
+          "rows"
+        ],
+        "title": "UnmappedInstrumentOut",
+        "type": "object"
+      },
       "UserOut": {
         "properties": {
           "email": {
@@ -3246,6 +3669,495 @@
         "summary": "Update Household",
         "tags": [
           "household"
+        ]
+      }
+    },
+    "/api/imports": {
+      "get": {
+        "operationId": "list_imports_api_imports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportBatchOut"
+                  },
+                  "title": "Response List Imports Api Imports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imports",
+        "tags": [
+          "imports"
+        ]
+      },
+      "post": {
+        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.",
+        "operationId": "upload_import_api_imports_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_import_api_imports_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Upload Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}": {
+      "delete": {
+        "description": "Deletes a staged or undone import and its stored file.",
+        "operationId": "discard_import_api_imports__batch_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discard Import",
+        "tags": [
+          "imports"
+        ]
+      },
+      "get": {
+        "description": "The preview, re-resolved against the current ledger and instrument mappings.",
+        "operationId": "get_import_api_imports__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/commit": {
+      "post": {
+        "description": "Adds the batch's new rows to the ledger. Duplicates are always skipped.",
+        "operationId": "commit_import_api_imports__batch_id__commit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportCommitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCommitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commit Import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/instruments": {
+      "post": {
+        "description": "Creates an instrument for every unmapped ISIN (catalogue defaults where known).",
+        "operationId": "create_unmapped_instruments_api_imports__batch_id__instruments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Unmapped Instruments",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/mappings": {
+      "post": {
+        "description": "Remembers that `key` (a symbol or ISIN in import files) means `instrument_id`.",
+        "operationId": "map_instrument_api_imports__batch_id__mappings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstrumentMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Map Instrument",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/options": {
+      "put": {
+        "description": "Re-parses the original file with a different column mapping or date format.",
+        "operationId": "set_import_options_api_imports__batch_id__options_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportOptions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Set Import Options",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/raw": {
+      "get": {
+        "description": "The original uploaded file.",
+        "operationId": "download_raw_api_imports__batch_id__raw_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Raw",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/undo": {
+      "post": {
+        "description": "Removes every transaction this batch created (including any edited since).",
+        "operationId": "undo_import_api_imports__batch_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBatchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Import",
+        "tags": [
+          "imports"
         ]
       }
     },

@@ -283,6 +283,171 @@ export interface paths {
         patch: operations["update_household_api_household_patch"];
         trace?: never;
     };
+    "/api/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Imports */
+        get: operations["list_imports_api_imports_get"];
+        put?: never;
+        /**
+         * Upload Import
+         * @description Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
+         */
+        post: operations["upload_import_api_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Import
+         * @description The preview, re-resolved against the current ledger and instrument mappings.
+         */
+        get: operations["get_import_api_imports__batch_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Import
+         * @description Deletes a staged or undone import and its stored file.
+         */
+        delete: operations["discard_import_api_imports__batch_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Commit Import
+         * @description Adds the batch's new rows to the ledger. Duplicates are always skipped.
+         */
+        post: operations["commit_import_api_imports__batch_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Unmapped Instruments
+         * @description Creates an instrument for every unmapped ISIN (catalogue defaults where known).
+         */
+        post: operations["create_unmapped_instruments_api_imports__batch_id__instruments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Map Instrument
+         * @description Remembers that `key` (a symbol or ISIN in import files) means `instrument_id`.
+         */
+        post: operations["map_instrument_api_imports__batch_id__mappings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Import Options
+         * @description Re-parses the original file with a different column mapping or date format.
+         */
+        put: operations["set_import_options_api_imports__batch_id__options_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Raw
+         * @description The original uploaded file.
+         */
+        get: operations["download_raw_api_imports__batch_id__raw_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Import
+         * @description Removes every transaction this batch created (including any edited since).
+         */
+        post: operations["undo_import_api_imports__batch_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments": {
         parameters: {
             query?: never;
@@ -816,6 +981,25 @@ export interface components {
             /** Oidc */
             oidc: components["schemas"]["OidcProvider"][];
         };
+        /** Body_upload_import_api_imports_post */
+        Body_upload_import_api_imports_post: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * File
+             * Format: binary
+             * @description CSV file (UTF-8 or Windows-1252, max 5 MB)
+             */
+            file: string;
+            /**
+             * Options
+             * @description ImportOptions as JSON
+             */
+            options?: string | null;
+        };
         /** CashBalanceOut */
         CashBalanceOut: {
             /**
@@ -936,6 +1120,125 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** ImportBatchOut */
+        ImportBatchOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Committed At */
+            committed_at: string | null;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Source */
+            source: string;
+            status: components["schemas"]["ImportStatus"];
+            /**
+             * Transactions
+             * @description Transactions currently in the ledger from this batch.
+             */
+            transactions: number;
+            /** Undone At */
+            undone_at: string | null;
+        };
+        /** ImportCommitIn */
+        ImportCommitIn: {
+            /**
+             * Skip Invalid
+             * @description Commit the new rows even if some rows are errors/unmapped.
+             * @default false
+             */
+            skip_invalid: boolean;
+        };
+        /** ImportCommitOut */
+        ImportCommitOut: {
+            batch: components["schemas"]["ImportBatchOut"];
+            /** Created */
+            created: number;
+        };
+        /**
+         * ImportField
+         * @enum {string}
+         */
+        ImportField: "date" | "type" | "isin" | "symbol" | "name" | "quantity" | "price" | "amount" | "currency" | "external_id" | "description";
+        /** ImportOptions */
+        ImportOptions: {
+            /**
+             * Date Format
+             * @description strftime pattern; omit to try common formats (UK first).
+             */
+            date_format?: string | null;
+            /**
+             * Mapping
+             * @description Column header for each field; omit to auto-detect.
+             */
+            mapping?: {
+                [key: string]: string;
+            } | null;
+        };
+        /** ImportPreviewOut */
+        ImportPreviewOut: {
+            batch: components["schemas"]["ImportBatchOut"];
+            /** Date Format */
+            date_format: string | null;
+            /** Headers */
+            headers: string[];
+            /** Mapping */
+            mapping: {
+                [key: string]: string;
+            };
+            /**
+             * Missing Fields
+             * @description Required fields with no column.
+             */
+            missing_fields: components["schemas"]["ImportField"][];
+            /** Rows */
+            rows: components["schemas"]["ImportRowOut"][];
+            /** Unmapped */
+            unmapped: components["schemas"]["UnmappedInstrumentOut"][];
+        };
+        /** ImportRowOut */
+        ImportRowOut: {
+            /**
+             * Data
+             * @description Normalised fields (type, trade_date, quantity, amount, currency, isin, symbol, name, ...) as strings, plus `raw` (the original cells).
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Instrument Id */
+            instrument_id: string | null;
+            /** Message */
+            message: string | null;
+            /** Row Number */
+            row_number: number;
+            status: components["schemas"]["ImportRowStatus"];
+        };
+        /**
+         * ImportRowStatus
+         * @enum {string}
+         */
+        ImportRowStatus: "new" | "duplicate" | "unmapped" | "error";
+        /**
+         * ImportStatus
+         * @enum {string}
+         */
+        ImportStatus: "staged" | "committed" | "undone";
         /**
          * InstrumentCreate
          * @description Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
@@ -966,6 +1269,16 @@ export interface components {
          * @enum {string}
          */
         InstrumentKind: "etf" | "fund" | "stock" | "bond" | "other";
+        /** InstrumentMappingIn */
+        InstrumentMappingIn: {
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /** Key */
+            key: string;
+        };
         /** InstrumentOut */
         InstrumentOut: {
             /** Allocation */
@@ -1395,6 +1708,24 @@ export interface components {
              * Format: date
              */
             trade_date: string;
+        };
+        /** UnmappedInstrumentOut */
+        UnmappedInstrumentOut: {
+            /** Currency */
+            currency: string | null;
+            /** Isin */
+            isin: string | null;
+            /**
+             * Key
+             * @description ISIN, or the symbol when there is no ISIN.
+             */
+            key: string;
+            /** Name */
+            name: string | null;
+            /** Rows */
+            rows: number;
+            /** Symbol */
+            symbol: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -2174,6 +2505,427 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HouseholdOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_imports_api_imports_get: {
+        parameters: {
+            query?: {
+                account_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBatchOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_import_api_imports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_import_api_imports_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_import_api_imports__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_import_api_imports__batch_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commit_import_api_imports__batch_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportCommitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportCommitOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_unmapped_instruments_api_imports__batch_id__instruments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    map_instrument_api_imports__batch_id__mappings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstrumentMappingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_import_options_api_imports__batch_id__options_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportOptions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_raw_api_imports__batch_id__raw_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_import_api_imports__batch_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBatchOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

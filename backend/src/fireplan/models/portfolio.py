@@ -364,7 +364,10 @@ class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
     undone_at: Mapped[datetime | None]
 
     rows: Mapped[list[ImportRow]] = relationship(
-        lazy="raise", cascade="all, delete-orphan", order_by="ImportRow.row_number"
+        lazy="raise",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="ImportRow.row_number",
     )
 
 
