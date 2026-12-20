@@ -19,7 +19,7 @@ from fireplan.models import (
     TransactionType,
     Wrapper,
 )
-from fireplan.schemas.types import ApiModel, CurrencyCode, DecimalStr, Name
+from fireplan.schemas.types import ApiModel, CurrencyCode, DecimalOut, DecimalStr, Name
 
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Provider = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -330,19 +330,19 @@ class ValuationIn(ApiModel):
 
 class HoldingOut(ApiModel):
     instrument_id: uuid.UUID
-    quantity: DecimalStr
+    quantity: DecimalOut
     currency: str = Field(description="Instrument quote currency.")
-    price: DecimalStr | None
+    price: DecimalOut | None
     price_date: date | None
-    value: DecimalStr | None = Field(description="In the instrument's currency.")
-    value_base: DecimalStr | None = Field(description="In the household base currency.")
-    book_cost_base: DecimalStr = Field(description="Average-cost pool, in the base currency.")
+    value: DecimalOut | None = Field(description="In the instrument's currency.")
+    value_base: DecimalOut | None = Field(description="In the household base currency.")
+    book_cost_base: DecimalOut = Field(description="Average-cost pool, in the base currency.")
 
 
 class CashBalanceOut(ApiModel):
     currency: str
-    amount: DecimalStr
-    amount_base: DecimalStr | None
+    amount: DecimalOut
+    amount_base: DecimalOut | None
 
 
 class JobRunOut(ApiModel):
@@ -362,14 +362,14 @@ class TransactionPage(ApiModel):
 
 class AccountSummaryOut(ApiModel):
     account_id: uuid.UUID
-    value_base: DecimalStr | None = Field(description="null when the account has no data yet")
+    value_base: DecimalOut | None = Field(description="null when the account has no data yet")
     estimated: bool = Field(description="Some value used a trade price, book cost or no FX.")
 
 
 class PortfolioSummaryOut(ApiModel):
     as_of: date
     base_currency: str
-    total_base: DecimalStr
+    total_base: DecimalOut
     estimated: bool
     accounts: list[AccountSummaryOut]
     valuations_updated_at: datetime | None = Field(
@@ -379,8 +379,8 @@ class PortfolioSummaryOut(ApiModel):
 
 class SeriesPointOut(ApiModel):
     day: date
-    value: DecimalStr
-    net_contributions: DecimalStr
+    value: DecimalOut
+    net_contributions: DecimalOut
 
 
 class PortfolioSeriesOut(ApiModel):
@@ -394,5 +394,5 @@ class AccountHoldingsOut(ApiModel):
     base_currency: str
     holdings: list[HoldingOut]
     cash: list[CashBalanceOut]
-    total_base: DecimalStr | None = Field(description="null if some value can't be converted.")
+    total_base: DecimalOut | None = Field(description="null if some value can't be converted.")
     missing: list[str] = Field(description="Why total_base is incomplete (missing prices/FX).")

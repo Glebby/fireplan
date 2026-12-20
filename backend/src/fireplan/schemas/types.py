@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Annotated, Any
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer, StringConstraints
@@ -50,11 +50,33 @@ def format_decimal(value: Decimal) -> str:
     return text
 
 
+_DECIMAL_JSON_SCHEMA = WithJsonSchema(
+    {"type": "string", "pattern": r"^-?\d+(\.\d+)?$", "examples": ["1234.56"]}
+)
+_QUANTUM = Decimal(1).scaleb(-_MAX_PLACES)
+
 DecimalStr = Annotated[
     Decimal,
     BeforeValidator(_parse_decimal),
     PlainSerializer(format_decimal, return_type=str),
-    WithJsonSchema({"type": "string", "pattern": r"^-?\d+(\.\d+)?$", "examples": ["1234.56"]}),
+    _DECIMAL_JSON_SCHEMA,
+]
+
+
+def _round_derived(value: Any) -> Decimal:
+    if isinstance(value, Decimal) and value.is_finite():
+        return value.quantize(_QUANTUM, rounding=ROUND_HALF_EVEN)
+    return _parse_decimal(value)
+
+
+# For values the server computes (FX conversions, average cost, units x price): these carry
+# more precision than NUMERIC(20, 6), so they're rounded to 6 places instead of rejected.
+# Response models only; request fields use the strict DecimalStr.
+DecimalOut = Annotated[
+    Decimal,
+    BeforeValidator(_round_derived),
+    PlainSerializer(format_decimal, return_type=str),
+    _DECIMAL_JSON_SCHEMA,
 ]
 
 

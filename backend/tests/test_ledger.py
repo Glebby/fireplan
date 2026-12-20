@@ -101,6 +101,42 @@ async def test_holdings_from_buys_sells_and_income(
     assert page["items"][0]["trade_date"] == "2025-02-03"
 
 
+async def test_derived_values_are_rounded_not_rejected(
+    client: AsyncClient, login_as: LoginAs, db: async_sessionmaker[AsyncSession]
+) -> None:
+    """Average cost and FX conversions carry more than 6 places; responses round them."""
+    await login_as(client)
+    account = await make_account(client, wrapper="gia")
+    vwrl = await make_instrument(client, catalogue_ticker="VWRL")
+    aid = account["id"]
+    await add_tx(client, aid, type="deposit", amount="1000")
+    await add_tx(
+        client, aid, type="buy", instrument_id=vwrl["id"], quantity="3", amount="-100", price="33"
+    )
+    await add_tx(client, aid, type="sell", instrument_id=vwrl["id"], quantity="-1", amount="40")
+    await post_ok(
+        client,
+        f"/api/accounts/{aid}/fx",
+        {
+            "trade_date": "2025-01-02",
+            "sell_currency": "GBP",
+            "sell_amount": "100",
+            "buy_currency": "USD",
+            "buy_amount": "130",
+        },
+    )
+    await seed_fx(db, {"GBP": "0.83", "USD": "1.07"})  # USD->GBP = 0.775700934579...
+
+    response = await client.get(f"/api/accounts/{aid}/holdings", params={"as_of": "2025-01-05"})
+    assert response.status_code == 200
+    holdings = response.json()
+    assert holdings["holdings"][0]["book_cost_base"] == "66.666667"  # 100 x 2/3
+    usd = next(c for c in holdings["cash"] if c["currency"] == "USD")
+    assert usd["amount_base"] == "100.841121"  # 130 x 0.83 / 1.07
+    summary = await client.get("/api/portfolio/summary")
+    assert summary.status_code == 200
+
+
 async def test_foreign_cash_needs_fx_and_conversion_has_two_legs(
     client: AsyncClient, login_as: LoginAs, db: async_sessionmaker[AsyncSession]
 ) -> None:
