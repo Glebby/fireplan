@@ -1,0 +1,110 @@
+import type {
+  AccountKind,
+  AssetClass,
+  ImportField,
+  ImportRowStatus,
+  InstrumentKind,
+  PriceSource,
+  SymbolSource,
+  TransactionType,
+  Wrapper,
+} from "@fireplan/api-client";
+
+export const WRAPPER_LABELS: Record<Wrapper, string> = {
+  isa: "ISA",
+  lisa: "Lifetime ISA",
+  sipp: "SIPP",
+  workplace_dc: "Workplace pension",
+  gia: "General account",
+  cash: "Cash",
+  db_pension: "DB pension",
+  property: "Property",
+  other: "Other",
+};
+
+export const WRAPPER_ORDER: Wrapper[] = [
+  "isa", "lisa", "sipp", "workplace_dc", "gia", "cash", "db_pension", "property", "other",
+];
+
+export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
+  ledger: "Transactions",
+  manual: "Manual valuations",
+};
+
+export const TX_TYPE_LABELS: Record<TransactionType, string> = {
+  buy: "Buy",
+  sell: "Sell",
+  dividend: "Dividend",
+  interest: "Interest",
+  fee: "Fee",
+  deposit: "Deposit",
+  withdrawal: "Withdrawal",
+  fx: "Currency conversion",
+  transfer_in: "Transfer in",
+  transfer_out: "Transfer out",
+  opening_position: "Opening position",
+  split: "Split / consolidation",
+};
+
+export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
+  uk_equity: "UK equity",
+  global_equity: "Global equity (developed)",
+  em_equity: "Emerging-market equity",
+  uk_gilts: "UK gilts",
+  uk_index_linked_gilts: "UK index-linked gilts",
+  global_bonds: "Global bonds (hedged)",
+  corporate_bonds: "Corporate bonds",
+  cash: "Cash",
+  property: "Property",
+  commodities: "Commodities",
+  other: "Other",
+};
+
+export const INSTRUMENT_KIND_LABELS: Record<InstrumentKind, string> = {
+  etf: "ETF",
+  fund: "Fund",
+  stock: "Stock",
+  bond: "Bond",
+  other: "Other",
+};
+
+export const PRICE_SOURCE_LABELS: Record<PriceSource, string> = {
+  yahoo: "Yahoo Finance",
+  eodhd: "EODHD",
+  manual: "Manual",
+};
+
+export const SYMBOL_SOURCE_LABELS: Record<SymbolSource, string> = {
+  yahoo: "Yahoo",
+  eodhd: "EODHD",
+  csv: "CSV import",
+  ajbell: "AJ Bell",
+  hl: "HL",
+  ibkr: "IBKR",
+};
+
+export const IMPORT_FIELD_LABELS: Record<ImportField, string> = {
+  date: "Date",
+  type: "Type",
+  isin: "ISIN",
+  symbol: "Symbol",
+  name: "Name",
+  quantity: "Quantity",
+  price: "Price",
+  amount: "Amount",
+  currency: "Currency",
+  external_id: "Transaction ID",
+  description: "Description",
+};
+
+export const IMPORT_STATUS_LABELS: Record<ImportRowStatus, string> = {
+  new: "New",
+  duplicate: "Duplicate",
+  unmapped: "Unmapped",
+  error: "Error",
+};
+
+export function options<T extends string>(labels: Record<T, string>, order?: T[]) {
+  const keys = order ?? (Object.keys(labels) as T[]);
+  return keys.map((value) => ({ value, label: labels[value] }));
+}

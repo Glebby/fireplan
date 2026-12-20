@@ -17,6 +17,42 @@ export type PersonUpdate = Schemas["PersonUpdate"];
 export type TaxRegion = Schemas["TaxRegion"];
 export type UserRole = Schemas["UserRole"];
 
+// Portfolio
+export type Account = Schemas["AccountOut"];
+export type AccountCreate = Schemas["AccountCreate"];
+export type AccountUpdate = Schemas["AccountUpdate"];
+export type AccountKind = Schemas["AccountKind"];
+export type Wrapper = Schemas["Wrapper"];
+export type Tag = Schemas["TagOut"];
+export type Instrument = Schemas["InstrumentOut"];
+export type InstrumentCreate = Schemas["InstrumentCreate"];
+export type InstrumentUpdate = Schemas["InstrumentUpdate"];
+export type InstrumentKind = Schemas["InstrumentKind"];
+export type CatalogueEntry = Schemas["CatalogueEntryOut"];
+export type AssetClass = Schemas["AssetClass"];
+export type PriceSource = Schemas["PriceSource"];
+export type SymbolSource = Schemas["SymbolSource"];
+export type Price = Schemas["PriceOut"];
+export type Transaction = Schemas["TransactionOut"];
+export type TransactionIn = Schemas["TransactionIn"];
+export type TransactionType = Schemas["TransactionType"];
+export type FxConversionIn = Schemas["FxConversionIn"];
+export type TransferIn = Schemas["TransferIn"];
+export type Valuation = Schemas["ValuationOut"];
+export type AccountHoldings = Schemas["AccountHoldingsOut"];
+export type Holding = Schemas["HoldingOut"];
+export type PortfolioSummary = Schemas["PortfolioSummaryOut"];
+export type PortfolioSeries = Schemas["PortfolioSeriesOut"];
+export type JobRun = Schemas["JobRunOut"];
+
+// Imports
+export type ImportBatch = Schemas["ImportBatchOut"];
+export type ImportPreview = Schemas["ImportPreviewOut"];
+export type ImportRow = Schemas["ImportRowOut"];
+export type ImportRowStatus = Schemas["ImportRowStatus"];
+export type ImportField = Schemas["ImportField"];
+export type ImportOptions = Schemas["ImportOptions"];
+
 /** Header the API requires on state-changing cookie-authenticated requests (CSRF defence). */
 export const CLIENT_HEADER = "X-Fireplan-Client";
 

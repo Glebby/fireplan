@@ -8,10 +8,13 @@ import { Button } from "@/components";
 import { useCurrentMe } from "@/features/auth/me-context";
 import { cn } from "@/lib/cn";
 
-const NAV_ITEMS: { href: Href; path: string; label: string }[] = [
-  { href: "/", path: "/", label: "Dashboard" },
-  { href: "/planner", path: "/planner", label: "Planner" },
-  { href: "/settings", path: "/settings", label: "Settings" },
+const NAV_ITEMS: { href: Href; path: string; label: string; short: string }[] = [
+  { href: "/", path: "/", label: "Dashboard", short: "Home" },
+  { href: "/accounts", path: "/accounts", label: "Accounts", short: "Accounts" },
+  { href: "/instruments", path: "/instruments", label: "Instruments", short: "Funds" },
+  { href: "/imports", path: "/imports", label: "Imports", short: "Import" },
+  { href: "/planner", path: "/planner", label: "Planner", short: "Plan" },
+  { href: "/settings", path: "/settings", label: "Settings", short: "Settings" },
 ];
 
 /** Breakpoint (px) above which the sidebar replaces the bottom tab bar. */
@@ -131,9 +134,10 @@ function NarrowShell({ children }: { children: ReactNode }) {
                 className={cn("mb-1 h-1 w-8 rounded-full", active ? "bg-brand-600" : "bg-transparent")}
               />
               <Text
-                className={cn("text-sm", active ? "font-semibold text-brand-800" : "text-slate-600")}
+                numberOfLines={1}
+                className={cn("text-xs", active ? "font-semibold text-brand-800" : "text-slate-600")}
               >
-                {item.label}
+                {item.short}
               </Text>
             </Pressable>
           );

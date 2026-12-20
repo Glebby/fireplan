@@ -54,3 +54,11 @@ export function formatDate(value: string): string {
   if (!parsed) return value;
   return `${parsed.day} ${MONTHS[parsed.month - 1]} ${parsed.year}`;
 }
+
+/** An ISO timestamp in local time, e.g. "23 Apr 2026, 06:05". */
+export function formatDateTime(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return value;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}

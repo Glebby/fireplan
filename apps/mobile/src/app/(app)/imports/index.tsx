@@ -1,0 +1,97 @@
+import { router } from "expo-router";
+import { useState } from "react";
+import { Text, View } from "react-native";
+
+import { useAccounts, useImports, useUploadImport } from "@/api/portfolio";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyRow,
+  ErrorState,
+  FilePicker,
+  ListRow,
+  LoadingState,
+  Notice,
+  Screen,
+  Select,
+  type PickedFile,
+} from "@/components";
+import { rowCount } from "@/features/imports/counts";
+import { formatDate } from "@/lib/dates";
+
+const IMPORT_STATUS_TONE = { staged: "warning", committed: "success", undone: "neutral" } as const;
+
+export default function ImportsScreen() {
+  const accounts = useAccounts();
+  const imports = useImports();
+  const upload = useUploadImport();
+  const [accountId, setAccountId] = useState("");
+  const [file, setFile] = useState<PickedFile | null>(null);
+  const ledgerAccounts = (accounts.data ?? []).filter((a) => a.kind === "ledger");
+  const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.name ?? "Deleted account";
+
+  return (
+    <Screen title="Imports" subtitle="Bring in transactions from CSV exports. Nothing is added until you commit.">
+      <Card
+        title="Upload a CSV"
+        description="Columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID). You can change the matching in the preview."
+      >
+        <View className="gap-4">
+          <Select
+            label="Into account"
+            value={accountId}
+            options={ledgerAccounts.map((a) => ({ value: a.id, label: a.name }))}
+            onChange={setAccountId}
+            hint={ledgerAccounts.length ? undefined : "Add an account that tracks transactions first."}
+          />
+          <FilePicker label="File" accept=".csv,text/csv" file={file} onPick={setFile} hint="UTF-8 or Windows-1252, up to 5 MB." />
+          {upload.error ? <Notice tone="error" message={upload.error.message} /> : null}
+          <Button
+            title="Upload and preview"
+            className="self-start"
+            disabled={!accountId || !file}
+            loading={upload.isPending}
+            onPress={() =>
+              file &&
+              upload.mutate(
+                { accountId, file: file.blob, name: file.name },
+                { onSuccess: (preview) => router.push(`/imports/${preview.batch.id}`) },
+              )
+            }
+          />
+        </View>
+      </Card>
+
+      <Card title="History">
+        {imports.isPending ? (
+          <LoadingState />
+        ) : imports.isError ? (
+          <ErrorState error={imports.error} onRetry={() => void imports.refetch()} />
+        ) : imports.data.length === 0 ? (
+          <EmptyRow message="No imports yet." />
+        ) : (
+          <View>
+            {imports.data.map((batch, index) => (
+              <ListRow
+                key={batch.id}
+                last={index === imports.data.length - 1}
+                title={batch.filename}
+                subtitle={`${accountName(batch.account_id)} · uploaded ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
+                badges={<Badge label={batch.status} tone={IMPORT_STATUS_TONE[batch.status]} />}
+                actions={
+                  <>
+                    {batch.status === "committed" ? (
+                      <Text className="text-sm text-slate-500">{batch.transactions} transactions</Text>
+                    ) : null}
+                    <Button title="Open" size="sm" variant="secondary" onPress={() => router.push(`/imports/${batch.id}`)} />
+                  </>
+                }
+              />
+            ))}
+          </View>
+        )}
+      </Card>
+    </Screen>
+  );
+}
