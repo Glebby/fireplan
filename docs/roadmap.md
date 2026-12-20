@@ -1,0 +1,59 @@
+# Roadmap
+
+## v1 milestones
+
+### M1 — Skeleton
+- [ ] Monorepo: uv workspace (`backend`, `engine`), pnpm workspace (`apps/mobile`, `packages/api-client`)
+- [ ] Docker Compose (postgres, backend, web), `.env.example`
+- [ ] Postgres + Alembic baseline migration
+- [ ] Auth: OIDC (Google preset) + `ALLOWED_EMAILS`, first user = admin, local admin password, server-side sessions
+- [ ] Household + people (DOB, tax region) API and screens
+- [ ] Repository-layer household scoping + isolation tests
+- [ ] Secrets encryption utility
+- [ ] Structured logging, `/healthz`, `/readyz`
+- [ ] Generated API client + staleness check
+- [ ] CI (lint, types, tests, client freshness, docker build)
+- [ ] AGPL licence, CLA note, disclaimer
+
+### M2 — Ledger core
+- [ ] Accounts (owner, wrapper, provider, tags), instruments (ISIN, mappings, asset class seed list)
+- [ ] Transaction ledger + opening positions; manual valuation accounts
+- [ ] Generic CSV import: staging, preview, dedupe, raw source kept, batch undo
+- [ ] Procrastinate worker; price (Yahoo/EODHD/manual) + FX (ECB) jobs; job-status UI
+- [ ] Materialised daily valuations
+- [ ] `seed-demo`
+
+### M3 — Planner v1
+- [ ] `docs/assumptions.md` with sourced market presets (for sign-off)
+- [ ] `Jurisdiction` interface + UK rules (tax, PCLS/LSA, access ages, SPA, survivor rules)
+- [ ] Cash-flow streams + contributions
+- [ ] Engine: monthly MC (Student-t, correlated), deterministic, glide path, fees, rebalancing
+- [ ] Solvers: Mode A (spend) / Mode B (age), infeasibility + lever sensitivities, survivor option
+- [ ] Saved scenarios + comparison
+- [ ] Golden, property and snapshot tests
+
+### M4 — Brokers
+- [ ] IBKR Flex Web Service sync (query config documented)
+- [ ] AJ Bell CSV parser (from samples)
+- [ ] HL CSV parser (from samples)
+- [ ] Split/consolidation + instrument rename/merge
+
+### M5 — Dashboard polish
+- [ ] XIRR / TWR, allocation breakdowns, income chart, merged holdings
+- [ ] JSON export/import, backup docs
+
+## v2 — each item gets its own design session before building
+
+| Item | Decisions already made |
+|---|---|
+| AI assistant | LiteLLM (provider-agnostic incl. Ollama), read-only tools over the engine and portfolio, opt-in per household, LLM never does arithmetic. |
+| Bank-statement analysis | Feeds the "monthly spend" input; upload last 12 months, AI categorisation. |
+| Historical backtests | Needs a licensed or free returns dataset. |
+| Gilt ladders | Per-holding "hold to maturity" flag → deterministic coupon/redemption stream. |
+| Stochastic mortality | ONS life tables; success weighted by survival. |
+| Pensions in IHT (from April 2027) | Legacy objective. |
+| Spending guardrails | Builds on essential/discretionary split. |
+| Native builds | Expo; bearer-token sessions in SecureStore. |
+| ETF look-through | Region/sector; needs data source. |
+| Other jurisdictions | Implement `Jurisdiction` interface. |
+| Multi-tenant | Postgres RLS, Redis if horizontally scaled. |

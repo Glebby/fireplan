@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node / Expo
+node_modules/
+.expo/
+.expo-shared/
+web-build/
+apps/mobile/dist/
+*.tsbuildinfo
+expo-env.d.ts
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# Broker sample exports — real (even scrubbed) financial data never goes into git.
+samples/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

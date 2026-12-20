@@ -1,0 +1,87 @@
+# fireplan
+
+**Self-hosted, open-source household portfolio tracker and UK retirement planner.**
+
+> ⚠️ Early development (milestone 1 of 5). Not usable for real planning yet.
+> *Working name — a public name will be chosen before the first release.*
+
+fireplan consolidates your investments across brokers (ETFs, bonds, stocks, pensions, cash) into one
+view, then uses that real portfolio to answer two questions:
+
+1. **What can I spend?** For a retirement age, the sustainable monthly spend (net, in today's money).
+2. **When can I retire?** For a monthly spend, the earliest sustainable retirement age.
+
+It models UK tax wrappers (ISA, SIPP, GIA, LISA, DB pensions), pension access ages, the State Pension,
+a partner's income, and spending that changes over retirement, using Monte Carlo simulation alongside
+deterministic projections.
+
+- **Spec:** [`docs/spec.md`](docs/spec.md) · **Roadmap:** [`docs/roadmap.md`](docs/roadmap.md) ·
+  **Decisions:** [`docs/decisions.md`](docs/decisions.md), [`docs/adr/`](docs/adr/)
+
+## Not financial advice
+
+fireplan produces estimates based on assumptions you can see and change. It is not regulated financial
+advice. Markets, tax rules and your circumstances change. Consider speaking to a regulated financial
+adviser before making decisions.
+
+## Stack
+
+| Part | Tech |
+|---|---|
+| App (web first, mobile later) | Expo + Expo Router, NativeWind, TanStack Query — `apps/mobile` |
+| API | FastAPI, SQLAlchemy 2 (async), Alembic, Pydantic v2 — `backend` |
+| Simulation engine | Pure Python + NumPy — `engine` |
+| API client | Generated from OpenAPI — `packages/api-client` |
+| Database | PostgreSQL (the only datastore) |
+
+## Self-hosting
+
+Requirements: Docker with Compose.
+
+```sh
+cp .env.example .env
+# Edit .env:
+#   FIREPLAN_SECRET_KEY      long random string (docker compose run --rm backend fireplan gen-secret)
+#   POSTGRES_PASSWORD        anything strong
+#   FIREPLAN_PUBLIC_URL      the URL you open fireplan at, e.g. https://fireplan.example.com
+#   FIREPLAN_FRONTEND_URL    same as FIREPLAN_PUBLIC_URL
+#   FIREPLAN_CORS_ORIGINS    empty
+#   FIREPLAN_ALLOWED_EMAILS  who may log in
+#   Google client ID/secret (below)
+docker compose up -d
+```
+
+The app listens on port 8080 (`FIREPLAN_PORT`). Put HTTPS in front of it. For a household instance
+you probably don't want it on the public internet: **Tailscale** (`tailscale serve`) or
+**Cloudflare Tunnel + Access** are good options; Caddy or Traefik work too.
+
+### Google login
+
+1. Google Cloud Console → APIs & Services → Credentials → *Create OAuth client ID* → *Web application*.
+2. Authorised redirect URI: `<FIREPLAN_PUBLIC_URL>/api/auth/callback/google`
+   (Google requires HTTPS except for `http://localhost`).
+3. Put the client ID and secret in `.env`.
+
+The **first allowed email to log in becomes the household admin**, and can invite other members.
+Any other OIDC provider (Authentik, Keycloak, Entra ID, …) can be configured with `FIREPLAN_OIDC_*`.
+A break-glass local admin login is available via `FIREPLAN_LOCAL_ADMIN_EMAIL` and
+`FIREPLAN_LOCAL_ADMIN_PASSWORD_HASH` (create the hash with `fireplan hash-password`).
+
+### Backups
+
+All data lives in Postgres, including the raw files you import:
+
+```sh
+docker compose exec postgres pg_dump -U fireplan -Fc fireplan > fireplan-$(date +%F).dump
+# restore into an empty database:
+docker compose exec -T postgres pg_restore -U fireplan -d fireplan --clean < fireplan-YYYY-MM-DD.dump
+```
+
+## Development
+
+See [`docs/development.md`](docs/development.md).
+
+## Licence
+
+[AGPL-3.0-only](LICENSE). Contributions are accepted under a contributor licence agreement, see
+[`CONTRIBUTING.md`](CONTRIBUTING.md).

@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (lint, types, tests, migrations)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: fireplan
+          POSTGRES_PASSWORD: fireplan
+          POSTGRES_DB: fireplan_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fireplan" --health-interval 5s --health-timeout 3s
+          --health-retries 20
+    env:
+      FIREPLAN_TEST_DATABASE_URL: postgresql+asyncpg://fireplan:fireplan@127.0.0.1:5432/fireplan_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --all-packages --frozen
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy backend/src engine/src backend/tests
+      - run: uv run pytest
+      - name: Models and migrations are in sync
+        env:
+          FIREPLAN_SECRET_KEY: ci-only-secret-0123456789abcdefghijklmnop
+          FIREPLAN_DATABASE_URL: postgresql+asyncpg://fireplan:fireplan@127.0.0.1:5432/fireplan_test
+        run: |
+          uv run alembic -c backend/alembic.ini upgrade head
+          uv run alembic -c backend/alembic.ini check
+
+  frontend:
+    name: Frontend (types, lint, web build, API client freshness)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --all-packages --frozen
+      - name: Generated API client is up to date
+        run: |
+          pnpm api:generate
+          git diff --exit-code -- packages/api-client || {
+            echo "::error::API client is stale. Run 'pnpm api:generate' and commit the result."; exit 1; }
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm --filter @fireplan/mobile build:web
+
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/backend.Dockerfile
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/web.Dockerfile
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

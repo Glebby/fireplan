@@ -1,0 +1,144 @@
+import { router, usePathname, type Href } from "expo-router";
+import type { ReactNode } from "react";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { useLogout } from "@/api/queries";
+import { Button } from "@/components";
+import { useCurrentMe } from "@/features/auth/me-context";
+import { cn } from "@/lib/cn";
+
+const NAV_ITEMS: { href: Href; path: string; label: string }[] = [
+  { href: "/", path: "/", label: "Dashboard" },
+  { href: "/planner", path: "/planner", label: "Planner" },
+  { href: "/settings", path: "/settings", label: "Settings" },
+];
+
+/** Breakpoint (px) above which the sidebar replaces the bottom tab bar. */
+const WIDE = 768;
+
+function isActive(pathname: string, path: string): boolean {
+  return path === "/" ? pathname === "/" : pathname === path || pathname.startsWith(`${path}/`);
+}
+
+function useSignOut() {
+  const logout = useLogout();
+  const signOut = () =>
+    logout.mutate(undefined, { onSettled: () => router.replace("/login") });
+  return { signOut, pending: logout.isPending };
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  return width >= WIDE ? <WideShell>{children}</WideShell> : <NarrowShell>{children}</NarrowShell>;
+}
+
+function WideShell({ children }: { children: ReactNode }) {
+  const me = useCurrentMe();
+  const pathname = usePathname();
+  const { signOut, pending } = useSignOut();
+
+  return (
+    <View className="flex-1 flex-row bg-slate-50">
+      <View
+        accessibilityRole="navigation"
+        className="w-60 justify-between border-r border-slate-200 bg-white px-4 py-6"
+      >
+        <View className="gap-6">
+          <View className="gap-0.5 px-2">
+            <Text className="text-xl font-bold text-brand-700">fireplan</Text>
+            <Text className="text-sm text-slate-500" numberOfLines={1}>
+              {me.household.name}
+            </Text>
+          </View>
+          <View className="gap-1">
+            {NAV_ITEMS.map((item) => {
+              const active = isActive(pathname, item.path);
+              return (
+                <Pressable
+                  key={item.path}
+                  accessibilityRole="link"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => router.navigate(item.href)}
+                  className={cn(
+                    "rounded-lg px-3 py-2",
+                    active ? "bg-brand-50" : "web:hover:bg-slate-100",
+                  )}
+                >
+                  <Text
+                    className={cn(
+                      "text-base",
+                      active ? "font-semibold text-brand-800" : "text-slate-700",
+                    )}
+                  >
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        <View className="gap-3 border-t border-slate-200 px-2 pt-4">
+          <View>
+            <Text className="text-sm font-medium text-slate-800" numberOfLines={1}>
+              {me.user.name ?? me.user.email}
+            </Text>
+            {me.user.name ? (
+              <Text className="text-xs text-slate-500" numberOfLines={1}>
+                {me.user.email}
+              </Text>
+            ) : null}
+          </View>
+          <Button title="Log out" variant="secondary" size="sm" onPress={signOut} loading={pending} />
+        </View>
+      </View>
+      <View className="flex-1">{children}</View>
+    </View>
+  );
+}
+
+function NarrowShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const insets = useSafeAreaInsets();
+  const { signOut, pending } = useSignOut();
+
+  return (
+    <View className="flex-1 bg-slate-50">
+      <View
+        style={{ paddingTop: insets.top }}
+        className="flex-row items-center justify-between border-b border-slate-200 bg-white px-4"
+      >
+        <Text className="py-3 text-lg font-bold text-brand-700">fireplan</Text>
+        <Button title="Log out" variant="ghost" size="sm" onPress={signOut} loading={pending} />
+      </View>
+      <View className="flex-1">{children}</View>
+      <View
+        accessibilityRole="tablist"
+        style={{ paddingBottom: insets.bottom }}
+        className="flex-row border-t border-slate-200 bg-white"
+      >
+        {NAV_ITEMS.map((item) => {
+          const active = isActive(pathname, item.path);
+          return (
+            <Pressable
+              key={item.path}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => router.navigate(item.href)}
+              className="flex-1 items-center py-3"
+            >
+              <View
+                className={cn("mb-1 h-1 w-8 rounded-full", active ? "bg-brand-600" : "bg-transparent")}
+              />
+              <Text
+                className={cn("text-sm", active ? "font-semibold text-brand-800" : "text-slate-600")}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}

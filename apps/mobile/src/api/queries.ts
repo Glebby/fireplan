@@ -1,0 +1,166 @@
+import type {
+  HouseholdUpdate,
+  PersonCreate,
+  PersonUpdate,
+  UserRole,
+} from "@fireplan/api-client";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api } from "./client";
+import { unwrap } from "./errors";
+
+export const queryKeys = {
+  providers: ["auth", "providers"] as const,
+  me: ["me"] as const,
+  household: ["household"] as const,
+  people: ["people"] as const,
+  members: ["members"] as const,
+  invitations: ["invitations"] as const,
+};
+
+// --- auth ---------------------------------------------------------------------------
+
+export function useProviders() {
+  return useQuery({
+    queryKey: queryKeys.providers,
+    queryFn: () => unwrap(api.GET("/api/auth/providers")),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useMe() {
+  return useQuery({
+    queryKey: queryKeys.me,
+    queryFn: () => unwrap(api.GET("/api/me")),
+    staleTime: 60_000,
+  });
+}
+
+export function useLocalLogin() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { email: string; password: string }) =>
+      unwrap(api.POST("/api/auth/local", { body })),
+    onSuccess: (me) => {
+      queryClient.setQueryData(queryKeys.me, me);
+    },
+  });
+}
+
+export function useLogout() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST("/api/auth/logout")),
+    onSettled: () => {
+      // Drop every cached household query; the next user must not see them.
+      queryClient.clear();
+    },
+  });
+}
+
+// --- household ----------------------------------------------------------------------
+
+export function useHousehold() {
+  return useQuery({
+    queryKey: queryKeys.household,
+    queryFn: () => unwrap(api.GET("/api/household")),
+  });
+}
+
+export function useUpdateHousehold() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: HouseholdUpdate) => unwrap(api.PATCH("/api/household", { body })),
+    onSuccess: (household) => {
+      queryClient.setQueryData(queryKeys.household, household);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+// --- people -------------------------------------------------------------------------
+
+export function usePeople() {
+  return useQuery({
+    queryKey: queryKeys.people,
+    queryFn: () => unwrap(api.GET("/api/people")),
+  });
+}
+
+export function useCreatePerson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PersonCreate) => unwrap(api.POST("/api/people", { body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.people }),
+  });
+}
+
+export function useUpdatePerson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: PersonUpdate & { id: string }) =>
+      unwrap(api.PATCH("/api/people/{person_id}", { params: { path: { person_id: id } }, body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.people }),
+  });
+}
+
+export function useDeletePerson() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/people/{person_id}", { params: { path: { person_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.people }),
+  });
+}
+
+// --- members ------------------------------------------------------------------------
+
+export function useMembers() {
+  return useQuery({
+    queryKey: queryKeys.members,
+    queryFn: () => unwrap(api.GET("/api/members")),
+  });
+}
+
+export function useUpdateMember() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: string; role?: UserRole; is_active?: boolean }) =>
+      unwrap(api.PATCH("/api/members/{member_id}", { params: { path: { member_id: id } }, body })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.members });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+// --- invitations (admin only) -------------------------------------------------------
+
+export function useInvitations(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.invitations,
+    queryFn: () => unwrap(api.GET("/api/invitations")),
+    enabled,
+  });
+}
+
+export function useCreateInvitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (email: string) => unwrap(api.POST("/api/invitations", { body: { email } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations }),
+  });
+}
+
+export function useDeleteInvitation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.DELETE("/api/invitations/{invitation_id}", {
+          params: { path: { invitation_id: id } },
+        }),
+      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.invitations }),
+  });
+}
