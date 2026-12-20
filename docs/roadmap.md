@@ -3,17 +3,17 @@
 ## v1 milestones
 
 ### M1 — Skeleton
-- [ ] Monorepo: uv workspace (`backend`, `engine`), pnpm workspace (`apps/mobile`, `packages/api-client`)
-- [ ] Docker Compose (postgres, backend, web), `.env.example`
-- [ ] Postgres + Alembic baseline migration
-- [ ] Auth: OIDC (Google preset) + `ALLOWED_EMAILS`, first user = admin, local admin password, server-side sessions
-- [ ] Household + people (DOB, tax region) API and screens
-- [ ] Repository-layer household scoping + isolation tests
-- [ ] Secrets encryption utility
-- [ ] Structured logging, `/healthz`, `/readyz`
-- [ ] Generated API client + staleness check
-- [ ] CI (lint, types, tests, client freshness, docker build)
-- [ ] AGPL licence, CLA note, disclaimer
+- [x] Monorepo: uv workspace (`backend`, `engine`), pnpm workspace (`apps/mobile`, `packages/api-client`)
+- [x] Docker Compose (postgres, backend, web), `.env.example`
+- [x] Postgres + Alembic baseline migration
+- [x] Auth: OIDC (Google preset) + `ALLOWED_EMAILS`, first user = admin, local admin password, server-side sessions
+- [x] Household + people (DOB, tax region) API and screens
+- [x] Repository-layer household scoping + isolation tests
+- [x] Secrets encryption utility
+- [x] Structured logging, `/healthz`, `/readyz`
+- [x] Generated API client + staleness check
+- [x] CI (lint, types, tests, client freshness, docker build)
+- [x] AGPL licence, CLA note, disclaimer
 
 ### M2 — Ledger core
 - [ ] Accounts (owner, wrapper, provider, tags), instruments (ISIN, mappings, asset class seed list)
