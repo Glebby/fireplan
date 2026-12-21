@@ -10,6 +10,7 @@ from fireplan_engine.model import (
     AnchorKind,
     AssetClassReturn,
     Frequency,
+    GlidePath,
     MarketAssumptions,
     Person,
     PlanInput,
@@ -486,6 +487,71 @@ def test_solver_mode_b_infeasible_reports_levers() -> None:
     assert len(res.sensitivities) == 2
     assert res.notes
     assert res.deterministic_retirement_age_years is None
+
+
+def _glide_plan(glide: GlidePath | None) -> PlanInput:
+    return base_plan(
+        pots=(
+            Pot("p1:isa", "p1", PotWrapper.ISA, 300_000.0, allocation={"global_equity": 1.0}),
+            Pot("p1:cash", "p1", PotWrapper.CASH, 20_000.0, allocation={}),
+        ),
+        glide_path=glide,
+        settings=PlanSettings(n_paths=300, horizon_age_years=95),
+    )
+
+
+def test_glide_path_moves_linearly_and_leaves_cash_alone() -> None:
+    eng = Engine(_glide_plan(GlidePath({"uk_gilts": 1.0}, -10.0, 0.0)))
+    rm = 216  # 2045-01, age 65
+    names = eng.class_names
+    eq, gilts, cash = (names.index(c) for c in ("global_equity", "uk_gilts", "cash"))
+    seen = {"before": False, "during": False, "after": False}
+    for ty in eng.cal.tax_years:
+        w = eng._weights_for_year(ty, rm)
+        rel = (eng.cal.first_month_of_year[ty] - rm) / 12.0
+        t = min(1.0, max(0.0, (rel + 10.0) / 10.0))
+        assert w[eq, 0] == pytest.approx(1.0 - t)
+        assert w[gilts, 0] == pytest.approx(t)
+        assert w[:, 0].sum() == pytest.approx(1.0)
+        assert w[cash, 1] == pytest.approx(1.0) and w[:, 1].sum() == pytest.approx(1.0)
+        seen["before" if t == 0.0 else "after" if t == 1.0 else "during"] = True
+    assert all(seen.values())
+    # The glide is relative to the retirement month: retiring later moves it later.
+    first = eng.cal.tax_years[0]
+    late = eng.cal.tax_years[25]
+    assert eng._weights_for_year(late, rm)[gilts, 0] == pytest.approx(1.0)
+    assert eng._weights_for_year(late, rm + 240)[gilts, 0] < 1.0
+    assert eng._weights_for_year(first, rm)[eq, 0] == pytest.approx(1.0)
+
+
+def test_glide_path_deterministic_growth_follows_target() -> None:
+    plan = _glide_plan(GlidePath({"cash": 1.0}, -10.0, 0.0))
+    eng = Engine(plan)
+    rm = 216
+    after = next(ty for ty in eng.cal.tax_years if eng.cal.first_month_of_year[ty] >= rm)
+    growth = eng.year_factors(after, rm, None, True, 1)[0]
+    g_cash = plan.market.returns["cash"].geometric
+    g_eq = plan.market.returns["global_equity"].geometric
+    # `_glide_plan` pots carry no fee.
+    assert growth[0] == pytest.approx((1.0 + g_cash) ** (1.0 / 12.0))
+    before = eng.year_factors(eng.cal.tax_years[0], rm, None, True, 1)[0]
+    assert before[0] == pytest.approx((1.0 + g_eq) ** (1.0 / 12.0))
+    # The cash pot grows at the cash rate throughout.
+    assert before[1] == pytest.approx(growth[1])
+
+
+def test_glide_path_narrows_outcomes() -> None:
+    # Moving equities into gilts before retirement narrows the spread of end wealth.
+    rm, spend = 216, 1_200.0
+    spreads = []
+    for glide in (None, GlidePath({"uk_gilts": 1.0}, -10.0, 0.0)):
+        eng = Engine(_glide_plan(glide))
+        ev = evaluate(eng, eng.draws(300), rm, spend, include_fan=True)
+        assert ev.fan is not None
+        mid = next(p for p in ev.fan.p90.years if p.primary_age_years >= 70.0)
+        low = next(p for p in ev.fan.p10.years if p.tax_year == mid.tax_year)
+        spreads.append(mid.value - low.value)
+    assert spreads[1] < 0.6 * spreads[0]
 
 
 def test_deterministic_answer_alongside_monte_carlo() -> None:

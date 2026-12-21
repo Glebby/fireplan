@@ -32,15 +32,17 @@ to M5 (the M2 dashboard shows figures and tables).
 - [x] `Jurisdiction` interface + UK rules (tax, PCLS/LSA, access ages, SPA, survivor rules)
 - [x] Cash-flow streams + contributions
 - [x] Engine: monthly MC (Student-t, correlated), deterministic, glide path, fees, rebalancing
-      (glide path is in the engine and API but has no UI or dedicated test yet)
 - [x] Solvers: Mode A (spend) / Mode B (age), infeasibility + lever sensitivities, survivor option
 - [x] Saved scenarios (live or frozen pots) + comparison of 2–3
-- [ ] Golden, property and snapshot tests — golden and property tests done; no snapshot tests yet
-- [x] Planner API (`/api/planner/*`) with isolation tests; web planner screen
+- [x] Golden, property and snapshot tests (fixed-seed solves in `engine/tests/snapshots/`)
+- [x] Planner API (`/api/planner/*`) with isolation tests; web planner screen, including
+      glide path and the mix assumed for accounts without holdings
 
 Implementation decisions: `docs/adr/0007-planner-engine.md`. Solves run in a compiled Numba
 kernel: on the dev machine a warm 10,000-path solve takes ~0.18–0.30 s and a 2,000-path draft
-~0.06–0.11 s for a two-person, seven-pot plan, within the 300 ms target.
+~0.06–0.11 s for a two-person, seven-pot plan, within the 300 ms target. End to end, a solve
+request also rebuilds the live pots from the ledger (~0.25–0.5 s on the demo), so a full answer
+takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious next step.
 
 ### M4 — Brokers
 - [ ] IBKR Flex Web Service sync (query config documented)

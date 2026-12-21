@@ -275,6 +275,77 @@ async def test_pinned_snapshot(client: AsyncClient, login_as: LoginAs) -> None:
     assert [Decimal(p["value"]) for p in result["pots"]] == [150000]
 
 
+async def test_solve_with_glide_path(client: AsyncClient, login_as: LoginAs) -> None:
+    await login_as(client)
+    me, _ = await _people(client)
+    await _portfolio(client, me)
+    scenario = await _default_scenario(client)
+    glide = {
+        "target": [
+            {"asset_class": "global_equity", "weight": "0.3"},
+            {"asset_class": "global_bonds", "weight": "0.7"},
+        ],
+        "start_years_from_retirement": -5,
+        "end_years_from_retirement": 5,
+    }
+    body: Json = {
+        "scenario_id": scenario["id"],
+        "params": {**scenario["params"], "glide_path": glide},
+        "mode": "spend",
+        "retirement_age_months": 65 * 12,
+        "quality": "draft",
+        "sensitivities": False,
+    }
+    result = await post_ok(client, "/api/planner/solve", body, status=200)
+    assert result["feasible"] and result["assumptions"]["glide_path"] is True
+    saved = await client.patch(
+        f"/api/planner/scenarios/{scenario['id']}", json={"params": body["params"]}
+    )
+    assert saved.status_code == 200 and saved.json()["params"]["glide_path"] == glide
+    # Weights must add up to 1, and the path must not end before it starts.
+    bad_mix = {**glide, "target": [{"asset_class": "global_bonds", "weight": "0.7"}]}
+    for bad in (bad_mix, {**glide, "start_years_from_retirement": 6}):
+        response = await client.post(
+            "/api/planner/solve", json={**body, "params": {**body["params"], "glide_path": bad}}
+        )
+        assert response.status_code == 422, bad
+
+
+def test_build_plan_maps_glide_path() -> None:
+    params = ScenarioParams.model_validate(
+        {
+            "glide_path": {
+                "target": [{"asset_class": "uk_gilts", "weight": "1"}],
+                "start_years_from_retirement": -8,
+                "end_years_from_retirement": 2,
+            }
+        }
+    )
+    plan = build_plan(params, *_plan_inputs(), today=date(2026, 12, 1), n_paths=2000)
+    assert plan.glide_path is not None
+    assert dict(plan.glide_path.target) == {"uk_gilts": 1.0}
+    assert plan.glide_path.start_years_from_retirement == -8
+    assert plan.glide_path.end_years_from_retirement == 2
+
+
+def _plan_inputs() -> tuple[list[Person], list[PotData]]:
+    person = Person(
+        id=uuid.uuid4(),
+        name="Ann",
+        date_of_birth=date(1980, 3, 15),
+        tax_region=TaxRegion.RUK,
+        is_primary=True,
+    )
+    pot = PotData(
+        owner_person_id=person.id,
+        wrapper=PotWrapper.ISA,
+        value=Decimal(300000),
+        cost_basis=Decimal(300000),
+        by_class={},
+    )
+    return [person], [pot]
+
+
 def _plan() -> Any:
     person = Person(
         id=uuid.uuid4(),

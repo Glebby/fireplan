@@ -112,6 +112,8 @@ Implementation choices within the agreed spec (§6) and decisions 18–35, for t
 - Per-path monotonicity is checked by a regression test on a grid of spends (kernel and general
   routes). If a future rule breaks it, the solver could report a success rate just under target.
 - Partial tax years at the start and end of the grid are planned with their own month counts.
+- Fixed-seed snapshots of whole solves (`engine/tests/snapshots/solves.json`) catch unintended
+  changes in answers; intended ones are regenerated and reviewed (`docs/development.md`).
 - Simulation rules now live in two places: the kernel and the NumPy reference. Every rule
   change must be made in both, and `test_kernel.py` fails if they drift apart.
 - Numba (and llvmlite) is an engine dependency, approved by the user; it pins the NumPy and

@@ -13,8 +13,10 @@ export interface CheckboxProps {
 export function Checkbox({ label, checked, onChange, disabled = false, hint }: CheckboxProps) {
   return (
     <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled }}
+      // aria-* props, not accessibilityState: React Native Web no longer maps the latter.
+      role="checkbox"
+      aria-checked={checked}
+      aria-disabled={disabled}
       disabled={disabled}
       onPress={() => onChange(!checked)}
       className={cn("flex-row items-start gap-3", disabled && "opacity-60")}

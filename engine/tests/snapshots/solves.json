@@ -1,0 +1,799 @@
+{
+ "couple_cautious_survivor_floor_age_for_3000": {
+  "feasible": true,
+  "monthly_spend": 3000.0,
+  "retirement_age_years": 57.1667,
+  "success_rate": 0.901,
+  "deterministic_monthly_spend": 3000.0,
+  "deterministic_retirement_age_years": 51.5833,
+  "best_success_rate": 0.9,
+  "best_monthly_spend": 3000.0,
+  "best_retirement_age_years": 57.1667,
+  "sensitivities": [],
+  "evaluation": {
+   "success_rate": 0.901,
+   "essentials_success_rate": 0.994,
+   "mean_legacy": 2131677.89,
+   "median_legacy": 1173287.32,
+   "p10_legacy": 56959.37,
+   "deterministic_legacy": 1206487.35,
+   "n_depleted": 99,
+   "fan": [
+    [
+     2026,
+     787938.43,
+     813895.1,
+     838036.37
+    ],
+    [
+     2031,
+     712739.9,
+     998709.67,
+     1336826.3
+    ],
+    [
+     2036,
+     527848.24,
+     948115.75,
+     1554249.36
+    ],
+    [
+     2041,
+     364769.48,
+     849430.81,
+     1796409.41
+    ],
+    [
+     2046,
+     330794.43,
+     919079.54,
+     2087698.78
+    ],
+    [
+     2051,
+     271343.06,
+     927161.06,
+     2394402.37
+    ],
+    [
+     2056,
+     227177.27,
+     974961.93,
+     2871514.45
+    ],
+    [
+     2061,
+     192266.64,
+     1070074.78,
+     3433306.99
+    ],
+    [
+     2066,
+     101502.08,
+     1066730.46,
+     4091877.63
+    ],
+    [
+     2071,
+     69069.05,
+     1167980.32,
+     4898086.35
+    ]
+   ],
+   "income": [
+    {
+     "tax_year": 2026,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2031,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2036,
+     "pension": 36993.98,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 36000.0,
+     "tax": 993.98
+    },
+    {
+     "tax_year": 2041,
+     "pension": 31346.92,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 36000.0,
+     "tax": 1346.92
+    },
+    {
+     "tax_year": 2046,
+     "pension": 20146.92,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 36000.0,
+     "tax": 2046.92
+    },
+    {
+     "tax_year": 2051,
+     "pension": 11676.33,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 28800.0,
+     "tax": 776.33
+    },
+    {
+     "tax_year": 2056,
+     "pension": 11676.33,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 28800.0,
+     "tax": 776.33
+    },
+    {
+     "tax_year": 2061,
+     "pension": 12426.4,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 17640.0,
+     "tax": 786.4
+    },
+    {
+     "tax_year": 2066,
+     "pension": 14896.99,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19740.0,
+     "tax": 1156.99
+    },
+    {
+     "tax_year": 2071,
+     "pension": 12426.4,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 17640.0,
+     "tax": 786.4
+    }
+   ]
+  }
+ },
+ "couple_infeasible_with_levers": {
+  "feasible": false,
+  "monthly_spend": 9000.0,
+  "retirement_age_years": null,
+  "success_rate": 0.209,
+  "deterministic_monthly_spend": 9000.0,
+  "deterministic_retirement_age_years": null,
+  "best_success_rate": 0.209,
+  "best_monthly_spend": 9000.0,
+  "best_retirement_age_years": 62.0,
+  "sensitivities": [
+   {
+    "label": "Spend 10% less (\u00a38,100/mo)",
+    "monthly_spend": 8100.0,
+    "retirement_age_years": null,
+    "success_rate": 0.298
+   },
+   {
+    "label": "Spend 20% less (\u00a37,200/mo)",
+    "monthly_spend": 7200.0,
+    "retirement_age_years": null,
+    "success_rate": 0.408
+   }
+  ]
+ },
+ "couple_spend_at_60": {
+  "feasible": true,
+  "monthly_spend": 3990.0,
+  "retirement_age_years": 60.0,
+  "success_rate": 0.9,
+  "deterministic_monthly_spend": 6010.0,
+  "deterministic_retirement_age_years": 60.0,
+  "best_success_rate": 0.9,
+  "best_monthly_spend": 3990.0,
+  "best_retirement_age_years": 60.0,
+  "sensitivities": [],
+  "evaluation": {
+   "success_rate": 0.9,
+   "essentials_success_rate": 0.999,
+   "mean_legacy": 3348805.57,
+   "median_legacy": 1800943.94,
+   "p10_legacy": 3235.58,
+   "deterministic_legacy": 1859737.36,
+   "n_depleted": 100,
+   "fan": [
+    [
+     2026,
+     790069.86,
+     815829.53,
+     839809.27
+    ],
+    [
+     2031,
+     750740.04,
+     1049058.67,
+     1400479.88
+    ],
+    [
+     2036,
+     712525.87,
+     1187207.69,
+     1868378.53
+    ],
+    [
+     2041,
+     496618.05,
+     1120135.92,
+     2254806.77
+    ],
+    [
+     2046,
+     427252.32,
+     1188968.92,
+     2696272.9
+    ],
+    [
+     2051,
+     353505.09,
+     1240411.36,
+     3144501.5
+    ],
+    [
+     2056,
+     273049.24,
+     1314796.46,
+     4009891.91
+    ],
+    [
+     2061,
+     224949.39,
+     1515328.06,
+     4963018.26
+    ],
+    [
+     2066,
+     81103.38,
+     1541274.49,
+     6172241.32
+    ],
+    [
+     2071,
+     15642.72,
+     1747627.37,
+     7674039.69
+    ]
+   ],
+   "income": [
+    {
+     "tax_year": 2026,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2031,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2036,
+     "pension": 50970.45,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 47880.0,
+     "tax": 3090.45
+    },
+    {
+     "tax_year": 2041,
+     "pension": 45323.39,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 47880.0,
+     "tax": 3443.39
+    },
+    {
+     "tax_year": 2046,
+     "pension": 34123.39,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 47880.0,
+     "tax": 4143.39
+    },
+    {
+     "tax_year": 2051,
+     "pension": 22857.51,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 38304.0,
+     "tax": 2453.51
+    },
+    {
+     "tax_year": 2056,
+     "pension": 22857.51,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 38304.0,
+     "tax": 2453.51
+    },
+    {
+     "tax_year": 2061,
+     "pension": 17645.98,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 33516.0,
+     "tax": 2029.98
+    },
+    {
+     "tax_year": 2066,
+     "pension": 22839.62,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 37506.0,
+     "tax": 3233.62
+    },
+    {
+     "tax_year": 2071,
+     "pension": 17852.12,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 33516.0,
+     "tax": 2236.12
+    }
+   ]
+  }
+ },
+ "single_age_for_2000": {
+  "feasible": true,
+  "monthly_spend": 2000.0,
+  "retirement_age_years": 65.0,
+  "success_rate": 0.9,
+  "deterministic_monthly_spend": 2000.0,
+  "deterministic_retirement_age_years": 48.0,
+  "best_success_rate": 0.9,
+  "best_monthly_spend": 2000.0,
+  "best_retirement_age_years": 65.0,
+  "sensitivities": [],
+  "evaluation": {
+   "success_rate": 0.9,
+   "essentials_success_rate": null,
+   "mean_legacy": 3500083.96,
+   "median_legacy": 1880344.87,
+   "p10_legacy": 1426.92,
+   "deterministic_legacy": 1926445.99,
+   "n_depleted": 100,
+   "fan": [
+    [
+     2026,
+     428431.18,
+     445209.11,
+     460029.7
+    ],
+    [
+     2031,
+     375233.99,
+     551868.19,
+     768923.97
+    ],
+    [
+     2036,
+     382560.71,
+     660956.03,
+     1079315.83
+    ],
+    [
+     2041,
+     406909.55,
+     802819.34,
+     1555460.15
+    ],
+    [
+     2046,
+     434153.43,
+     950109.24,
+     2027904.66
+    ],
+    [
+     2051,
+     377368.6,
+     1056586.38,
+     2532732.8
+    ],
+    [
+     2056,
+     285287.91,
+     1130052.64,
+     3220747.54
+    ],
+    [
+     2061,
+     209494.08,
+     1278834.49,
+     3949543.65
+    ],
+    [
+     2066,
+     151765.4,
+     1397106.22,
+     5032694.51
+    ],
+    [
+     2071,
+     85533.87,
+     1671636.13,
+     6463884.4
+    ],
+    [
+     2076,
+     8041.29,
+     1867483.38,
+     8037627.16
+    ]
+   ],
+   "income": [
+    {
+     "tax_year": 2026,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2031,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2036,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2041,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2046,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2051,
+     "pension": 25555.81,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 24000.0,
+     "tax": 1555.81
+    },
+    {
+     "tax_year": 2056,
+     "pension": 25555.81,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 24000.0,
+     "tax": 1555.81
+    },
+    {
+     "tax_year": 2061,
+     "pension": 19908.75,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19200.0,
+     "tax": 708.75
+    },
+    {
+     "tax_year": 2066,
+     "pension": 19908.75,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19200.0,
+     "tax": 708.75
+    },
+    {
+     "tax_year": 2071,
+     "pension": 18153.05,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 16800.0,
+     "tax": 1353.05
+    },
+    {
+     "tax_year": 2076,
+     "pension": 18153.05,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 16800.0,
+     "tax": 1353.05
+    }
+   ]
+  }
+ },
+ "single_spend_at_60": {
+  "feasible": true,
+  "monthly_spend": 1590.0,
+  "retirement_age_years": 60.0,
+  "success_rate": 0.901,
+  "deterministic_monthly_spend": 3670.0,
+  "deterministic_retirement_age_years": 60.0,
+  "best_success_rate": 0.901,
+  "best_monthly_spend": 1590.0,
+  "best_retirement_age_years": 60.0,
+  "sensitivities": [],
+  "evaluation": {
+   "success_rate": 0.901,
+   "essentials_success_rate": null,
+   "mean_legacy": 3367084.44,
+   "median_legacy": 1793253.18,
+   "p10_legacy": 2349.53,
+   "deterministic_legacy": 1863435.64,
+   "n_depleted": 99,
+   "fan": [
+    [
+     2026,
+     428431.18,
+     445209.11,
+     460029.7
+    ],
+    [
+     2031,
+     375233.99,
+     551868.19,
+     768923.97
+    ],
+    [
+     2036,
+     382560.71,
+     660956.03,
+     1079315.83
+    ],
+    [
+     2041,
+     406909.55,
+     802819.34,
+     1555460.15
+    ],
+    [
+     2046,
+     346682.34,
+     852541.77,
+     1927969.43
+    ],
+    [
+     2051,
+     288948.63,
+     943293.32,
+     2384440.09
+    ],
+    [
+     2056,
+     221941.94,
+     1018722.55,
+     3013726.96
+    ],
+    [
+     2061,
+     173831.81,
+     1191572.57,
+     3736759.23
+    ],
+    [
+     2066,
+     122225.84,
+     1298428.73,
+     4763683.45
+    ],
+    [
+     2071,
+     68706.86,
+     1544282.95,
+     6265947.84
+    ],
+    [
+     2076,
+     7638.18,
+     1763067.89,
+     7766924.92
+    ]
+   ],
+   "income": [
+    {
+     "tax_year": 2026,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2031,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2036,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2041,
+     "pension": 0.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 0.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2046,
+     "pension": 19767.58,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19080.0,
+     "tax": 687.58
+    },
+    {
+     "tax_year": 2051,
+     "pension": 19767.58,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19080.0,
+     "tax": 687.58
+    },
+    {
+     "tax_year": 2056,
+     "pension": 19767.58,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 19080.0,
+     "tax": 687.58
+    },
+    {
+     "tax_year": 2061,
+     "pension": 15278.16,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 15264.0,
+     "tax": 14.16
+    },
+    {
+     "tax_year": 2066,
+     "pension": 15278.16,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 15264.0,
+     "tax": 14.16
+    },
+    {
+     "tax_year": 2071,
+     "pension": 13356.0,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 13356.0,
+     "tax": 0.0
+    },
+    {
+     "tax_year": 2076,
+     "pension": 13848.05,
+     "gia": 0.0,
+     "isa": 0.0,
+     "cash": 0.0,
+     "lisa": 0.0,
+     "spending": 13356.0,
+     "tax": 492.05
+    }
+   ]
+  }
+ }
+}

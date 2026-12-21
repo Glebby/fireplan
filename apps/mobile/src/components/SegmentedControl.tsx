@@ -37,8 +37,9 @@ export function SegmentedControl<T extends string>({
           return (
             <Pressable
               key={option.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected, disabled }}
+              role="radio"
+              aria-checked={selected}
+              aria-disabled={disabled}
               disabled={disabled}
               onPress={() => onChange(option.value)}
               className={cn(

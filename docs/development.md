@@ -74,6 +74,23 @@ pnpm typecheck && pnpm lint
 pnpm --filter @fireplan/mobile build:web
 ```
 
+The first engine test run compiles the planner's Numba kernel (~15–20 s); later runs load it from
+`__pycache__`.
+
+### Planner snapshots
+
+`engine/tests/test_snapshots.py` compares whole fixed-seed solves with
+`engine/tests/snapshots/solves.json`. When a change is meant to move the answers (a new rule, new
+assumptions), regenerate the file and review its diff before committing:
+
+```sh
+FIREPLAN_UPDATE_SNAPSHOTS=1 uv run pytest engine/tests/test_snapshots.py
+```
+
+(PowerShell: `$env:FIREPLAN_UPDATE_SNAPSHOTS = "1"`, then remove it with
+`Remove-Item Env:FIREPLAN_UPDATE_SNAPSHOTS`.) A snapshot failure without an intended change is a
+regression.
+
 ## Database migrations
 
 ```sh

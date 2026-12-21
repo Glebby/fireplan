@@ -60,8 +60,8 @@ function WideShell({ children }: { children: ReactNode }) {
               return (
                 <Pressable
                   key={item.path}
-                  accessibilityRole="link"
-                  accessibilityState={{ selected: active }}
+                  role="link"
+                  aria-current={active ? "page" : undefined}
                   onPress={() => router.navigate(item.href)}
                   className={cn(
                     "rounded-lg px-3 py-2",
@@ -125,8 +125,8 @@ function NarrowShell({ children }: { children: ReactNode }) {
           return (
             <Pressable
               key={item.path}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
+              role="tab"
+              aria-selected={active}
               onPress={() => router.navigate(item.href)}
               className="flex-1 items-center py-3"
             >

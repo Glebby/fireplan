@@ -6,7 +6,7 @@ Working name; the public name is still to be decided.
 ## Read first
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
 - `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
-  is built; still open: snapshot tests, glide-path UI.** `docs/assumptions.md` is signed off.
+  is done** (web only; `docs/assumptions.md` signed off). Next: M4 (brokers).
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
   `docs/adr/0007-planner-engine.md`.
 - `docs/development.md`: setup, checks, migrations, API client generation.
@@ -75,6 +75,9 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 - [ ] **Broker samples for M4**: user to put scrubbed AJ Bell and HL exports (transactions + holdings)
       and an IBKR Flex Query sample in `samples/` (git-ignored). Give them the exact Flex Query config
       to create.
+- [ ] **Planner request latency**: each `/planner/solve` rebuilds the live pots from the ledger
+      (~0.25–0.5 s on the demo) before the ~0.2–0.3 s solve. Cache pots per household and ledger
+      state if this feels slow on real data.
 - [ ] **Running `pytest` truncates `fireplan_test`**, including a seeded demo household. Re-run
       `seed-demo` there before UI testing.
 - [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).

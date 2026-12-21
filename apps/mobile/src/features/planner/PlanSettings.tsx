@@ -1,10 +1,19 @@
-import type { MarketPreset, Person, ScenarioParams, SpendingIn, TaxFreeCash } from "@fireplan/api-client";
+import type {
+  GlidePathIn,
+  MarketPreset,
+  Person,
+  ScenarioParams,
+  SpendingIn,
+  TaxFreeCash,
+} from "@fireplan/api-client";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { Card, Checkbox, SegmentedControl, Select, TextField } from "@/components";
 import { fractionToPercent, parseDecimalInput, percentToFraction } from "@/lib/money";
 import { PRESET_LABELS, TAX_FREE_CASH_LABELS } from "@/lib/planner";
+
+import { MixEditor } from "./MixEditor";
 
 /**
  * A text field that keeps what the user typed and reports only valid values (`parse` returns
@@ -67,6 +76,46 @@ const percentIn = (lo: number, hi: number) => (text: string) => {
 };
 const wholeIn = (lo: number, hi: number) => (text: string) =>
   /^\d{1,3}$/.test(text.trim()) && Number(text) >= lo && Number(text) <= hi ? String(Number(text)) : null;
+
+const DEFAULT_GLIDE_PATH: GlidePathIn = {
+  target: [
+    { asset_class: "global_equity", weight: "0.4" },
+    { asset_class: "global_bonds", weight: "0.6" },
+  ],
+  start_years_from_retirement: -10,
+  end_years_from_retirement: 0,
+};
+
+function GlidePathFields({ glide, onChange }: { glide: GlidePathIn; onChange: (glide: GlidePathIn) => void }) {
+  const start = glide.start_years_from_retirement ?? -10;
+  const end = glide.end_years_from_retirement ?? 0;
+  return (
+    <View className="gap-3 rounded-lg border border-slate-200 p-3">
+      <View className="flex-row flex-wrap gap-3">
+        <ValueField
+          label="Start (years before retiring)"
+          value={String(Math.max(0, -start))}
+          parse={wholeIn(0, 40)}
+          invalid="From 0 to 40."
+          onValid={(v) => onChange({ ...glide, start_years_from_retirement: -Number(v) })}
+        />
+        <ValueField
+          label="Finish (years after retiring)"
+          value={String(Math.max(0, end))}
+          parse={wholeIn(0, 40)}
+          invalid="From 0 to 40."
+          onValid={(v) => onChange({ ...glide, end_years_from_retirement: Number(v) })}
+          hint="0 = reach the target mix at retirement."
+        />
+      </View>
+      <MixEditor
+        label="Target mix"
+        value={glide.target}
+        onValid={(target) => onChange({ ...glide, target })}
+      />
+    </View>
+  );
+}
 
 export interface PlanSettingsProps {
   params: ScenarioParams;
@@ -206,6 +255,23 @@ export function PlanSettings({ params, people, onChange }: PlanSettingsProps) {
               hint="Shows how often at least the essentials are covered."
             />
           </View>
+        </View>
+
+        <View className="gap-3">
+          <Text className="text-base font-semibold text-slate-900">Investments</Text>
+          <Checkbox
+            label="Move to a safer mix around retirement (glide path)"
+            hint="Every pot except cash shifts gradually, year by year, from its own mix to the target mix."
+            checked={params.glide_path != null}
+            onChange={(on) => set({ glide_path: on ? DEFAULT_GLIDE_PATH : null })}
+          />
+          {params.glide_path ? <GlidePathFields glide={params.glide_path} onChange={(glide_path) => set({ glide_path })} /> : null}
+          <MixEditor
+            label="Mix assumed for accounts without holdings"
+            hint="Used for accounts that only record a value, such as most workplace pensions."
+            value={params.unpriced_allocation ?? []}
+            onValid={(unpriced_allocation) => set({ unpriced_allocation })}
+          />
         </View>
 
         <View className="gap-3">
