@@ -53,6 +53,30 @@ export type ImportRowStatus = Schemas["ImportRowStatus"];
 export type ImportField = Schemas["ImportField"];
 export type ImportOptions = Schemas["ImportOptions"];
 
+// Planner
+export type Scenario = Schemas["ScenarioOut"];
+export type ScenarioCreate = Schemas["ScenarioCreate"];
+export type ScenarioUpdate = Schemas["ScenarioUpdate"];
+export type ScenarioParams = Schemas["ScenarioParams"];
+export type StreamIn = Schemas["StreamIn"];
+export type StreamKind = Schemas["StreamKind"];
+export type AnchorIn = Schemas["AnchorIn"];
+export type AnchorKind = Schemas["AnchorKind"];
+export type Frequency = Schemas["Frequency"];
+export type PotWrapper = Schemas["PotWrapper"];
+export type SpendingIn = Schemas["SpendingIn"];
+export type SpendingMode = Schemas["SpendingMode"];
+export type TaxFreeCash = Schemas["TaxFreeCash"];
+export type MarketPreset = Schemas["MarketPreset"];
+export type MarketPresetInfo = Schemas["MarketPresetOut"];
+export type PlannerPot = Schemas["PotOut"];
+export type SolveMode = Schemas["SolveMode"];
+export type SolveQuality = Schemas["SolveQuality"];
+export type SolveRequest = Schemas["SolveRequest"];
+export type SolveResult = Schemas["SolveOut"];
+export type FanPoint = Schemas["FanPointOut"];
+export type IncomeRow = Schemas["IncomeRowOut"];
+
 /** Header the API requires on state-changing cookie-authenticated requests (CSRF defence). */
 export const CLIENT_HEADER = "X-Fireplan-Client";
 

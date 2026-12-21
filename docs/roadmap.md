@@ -27,13 +27,20 @@ Implementation decisions: `docs/adr/0006-ledger-conventions.md`. Dashboard chart
 to M5 (the M2 dashboard shows figures and tables).
 
 ### M3 — Planner v1
-- [ ] `docs/assumptions.md` with sourced market presets (for sign-off)
-- [ ] `Jurisdiction` interface + UK rules (tax, PCLS/LSA, access ages, SPA, survivor rules)
-- [ ] Cash-flow streams + contributions
-- [ ] Engine: monthly MC (Student-t, correlated), deterministic, glide path, fees, rebalancing
-- [ ] Solvers: Mode A (spend) / Mode B (age), infeasibility + lever sensitivities, survivor option
-- [ ] Saved scenarios + comparison
-- [ ] Golden, property and snapshot tests
+- [ ] `docs/assumptions.md` with sourced market presets — drafted, **awaiting sign-off** (open
+      questions in §7; bond/cash/property/commodity rows provisional)
+- [x] `Jurisdiction` interface + UK rules (tax, PCLS/LSA, access ages, SPA, survivor rules)
+- [x] Cash-flow streams + contributions
+- [x] Engine: monthly MC (Student-t, correlated), deterministic, glide path, fees, rebalancing
+      (glide path is in the engine and API but has no UI or dedicated test yet)
+- [x] Solvers: Mode A (spend) / Mode B (age), infeasibility + lever sensitivities, survivor option
+- [x] Saved scenarios (live or frozen pots) + comparison of 2–3
+- [ ] Golden, property and snapshot tests — golden and property tests done; no snapshot tests yet
+- [x] Planner API (`/api/planner/*`) with isolation tests; web planner screen
+
+Implementation decisions: `docs/adr/0007-planner-engine.md`. Performance is short of the 300 ms
+target for multi-pot plans (warm 10,000-path solve ~1.3–1.7 s, 2,000-path draft ~0.6 s for a
+two-person, seven-pot plan); a compiled kernel (Numba) is the next step.
 
 ### M4 — Brokers
 - [ ] IBKR Flex Web Service sync (query config documented)

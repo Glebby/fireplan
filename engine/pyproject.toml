@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "fireplan retirement simulation engine — pure Python, no I/O."
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
-dependencies = []
+dependencies = [
+    "numpy>=2.5.5",
+]
 
 [build-system]
 requires = ["hatchling"]

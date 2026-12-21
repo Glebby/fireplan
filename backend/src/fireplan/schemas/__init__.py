@@ -2,6 +2,7 @@
 
 from fireplan.schemas.core import *  # noqa: F403
 from fireplan.schemas.imports import *  # noqa: F403
+from fireplan.schemas.planner import *  # noqa: F403
 from fireplan.schemas.portfolio import *  # noqa: F403
 from fireplan.schemas.types import ApiModel as ApiModel
 from fireplan.schemas.types import CurrencyCode as CurrencyCode

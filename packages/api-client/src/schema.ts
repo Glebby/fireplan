@@ -686,6 +686,128 @@ export interface paths {
         patch: operations["update_person_api_people__person_id__patch"];
         trace?: never;
     };
+    "/api/planner/pots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Pots
+         * @description The live portfolio as the planner sees it (accounts marked `include_in_planner`).
+         */
+        get: operations["list_pots_api_planner_pots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planner/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Presets
+         * @description Market assumptions per preset (sources: docs/assumptions.md).
+         */
+        get: operations["list_presets_api_planner_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planner/scenarios": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Scenarios
+         * @description Saved scenarios, default first. A default scenario is created on first use.
+         */
+        get: operations["list_scenarios_api_planner_scenarios_get"];
+        put?: never;
+        /** Create Scenario */
+        post: operations["create_scenario_api_planner_scenarios_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planner/scenarios/{scenario_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scenario */
+        get: operations["get_scenario_api_planner_scenarios__scenario_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Scenario */
+        delete: operations["delete_scenario_api_planner_scenarios__scenario_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Scenario */
+        patch: operations["update_scenario_api_planner_scenarios__scenario_id__patch"];
+        trace?: never;
+    };
+    "/api/planner/scenarios/{scenario_id}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pin Scenario
+         * @description Freezes today's pots into the scenario, so it no longer follows the live portfolio.
+         */
+        post: operations["pin_scenario_api_planner_scenarios__scenario_id__pin_post"];
+        /** Unpin Scenario */
+        delete: operations["unpin_scenario_api_planner_scenarios__scenario_id__pin_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planner/solve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Solve
+         * @description Mode `spend`: sustainable monthly spend at a retirement age. Mode `age`: earliest
+         *     retirement age at a monthly spend. Amounts are real (today's money), net of tax.
+         */
+        post: operations["solve_api_planner_solve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio/series": {
         parameters: {
             query?: never;
@@ -969,11 +1091,98 @@ export interface components {
             weight: string;
         };
         /**
+         * AnchorIn
+         * @description A point in time: a date, a person's age, retirement, State Pension age or pension access.
+         */
+        AnchorIn: {
+            kind: components["schemas"]["AnchorKind"];
+            /**
+             * Months
+             * @default 0
+             */
+            months: number;
+            /** On */
+            on?: string | null;
+            /**
+             * Person Id
+             * @description Whose age/retirement; defaults to the primary person.
+             */
+            person_id?: string | null;
+            /**
+             * Years
+             * @default 0
+             */
+            years: number;
+        };
+        /**
+         * AnchorKind
+         * @enum {string}
+         */
+        AnchorKind: "date" | "age" | "retirement" | "state_pension_age" | "pension_access";
+        /**
          * AssetClass
          * @description Planner asset classes. Market presets (M3) give returns/volatility per class.
          * @enum {string}
          */
         AssetClass: "uk_equity" | "global_equity" | "em_equity" | "uk_gilts" | "uk_index_linked_gilts" | "global_bonds" | "corporate_bonds" | "cash" | "property" | "commodities" | "other";
+        /** AssetClassAssumptionOut */
+        AssetClassAssumptionOut: {
+            /** Asset Class */
+            asset_class: string;
+            /**
+             * Geometric
+             * @description Compound real return per year.
+             * @example 1234.56
+             */
+            geometric: string;
+            /**
+             * Mean
+             * @description Arithmetic mean real return (used by the simulation).
+             * @example 1234.56
+             */
+            mean: string;
+            /**
+             * Volatility
+             * @example 1234.56
+             */
+            volatility: string;
+        };
+        /** AssumptionsOut */
+        AssumptionsOut: {
+            /**
+             * Cpi
+             * @example 1234.56
+             */
+            cpi: string;
+            /** Glide Path */
+            glide_path: boolean;
+            /** Horizon Age Years */
+            horizon_age_years: number;
+            /**
+             * Legacy Floor
+             * @example 1234.56
+             */
+            legacy_floor: string;
+            market_preset: components["schemas"]["MarketPreset"];
+            /** N Paths */
+            n_paths: number;
+            /** Pinned Snapshot At */
+            pinned_snapshot_at: string | null;
+            /** Seed */
+            seed: number;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /**
+             * Success Target
+             * @example 1234.56
+             */
+            success_target: string;
+            /** Survivor */
+            survivor: boolean;
+        };
         /** AuthProviders */
         AuthProviders: {
             /** Local Enabled */
@@ -999,6 +1208,18 @@ export interface components {
              * @description ImportOptions as JSON
              */
             options?: string | null;
+        };
+        /** CareBumpIn */
+        CareBumpIn: {
+            /**
+             * Extra Ratio
+             * @example 1234.56
+             */
+            extra_ratio: string;
+            /** From Age Years */
+            from_age_years: number;
+            /** Years */
+            years: number;
         };
         /** CashBalanceOut */
         CashBalanceOut: {
@@ -1028,6 +1249,74 @@ export interface components {
             /** Yahoo Symbol */
             yahoo_symbol: string | null;
         };
+        /** EvaluationOut */
+        EvaluationOut: {
+            /** Depletion P50 Age Years */
+            depletion_p50_age_years: string | null;
+            /**
+             * Deterministic Legacy
+             * @example 1234.56
+             */
+            deterministic_legacy: string;
+            /** Essentials Success Rate */
+            essentials_success_rate: string | null;
+            /** Fan */
+            fan: components["schemas"]["FanPointOut"][];
+            /** Income */
+            income: components["schemas"]["IncomeRowOut"][];
+            /**
+             * Mean Legacy
+             * @example 1234.56
+             */
+            mean_legacy: string;
+            /**
+             * Median Legacy
+             * @example 1234.56
+             */
+            median_legacy: string;
+            /** N Paths */
+            n_paths: number;
+            /**
+             * P10 Legacy
+             * @example 1234.56
+             */
+            p10_legacy: string;
+            /**
+             * Success Rate
+             * @example 1234.56
+             */
+            success_rate: string;
+        };
+        /** FanPointOut */
+        FanPointOut: {
+            /**
+             * Age Years
+             * @example 1234.56
+             */
+            age_years: string;
+            /**
+             * P10
+             * @example 1234.56
+             */
+            p10: string;
+            /**
+             * P50
+             * @example 1234.56
+             */
+            p50: string;
+            /**
+             * P90
+             * @example 1234.56
+             */
+            p90: string;
+            /** Tax Year */
+            tax_year: number;
+        };
+        /**
+         * Frequency
+         * @enum {string}
+         */
+        Frequency: "monthly" | "annual" | "once";
         /**
          * FxConversionIn
          * @description Two linked `fx` legs on one account: `sell_amount` of `sell_currency` became
@@ -1055,6 +1344,21 @@ export interface components {
              * Format: date
              */
             trade_date: string;
+        };
+        /** GlidePathIn */
+        GlidePathIn: {
+            /**
+             * End Years From Retirement
+             * @default 0
+             */
+            end_years_from_retirement: number;
+            /**
+             * Start Years From Retirement
+             * @default -10
+             */
+            start_years_from_retirement: number;
+            /** Target */
+            target: components["schemas"]["AllocationIn"][];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1240,6 +1544,79 @@ export interface components {
          */
         ImportStatus: "staged" | "committed" | "undone";
         /**
+         * IncomeRowOut
+         * @description Annual flows of the deterministic projection at the solved plan (today's money).
+         */
+        IncomeRowOut: {
+            /**
+             * Age Years
+             * @example 1234.56
+             */
+            age_years: string;
+            /**
+             * Cash Drawdown
+             * @example 1234.56
+             */
+            cash_drawdown: string;
+            /**
+             * Contributions
+             * @example 1234.56
+             */
+            contributions: string;
+            /**
+             * Gia Drawdown
+             * @example 1234.56
+             */
+            gia_drawdown: string;
+            /**
+             * Isa Drawdown
+             * @example 1234.56
+             */
+            isa_drawdown: string;
+            /**
+             * Lisa Drawdown
+             * @example 1234.56
+             */
+            lisa_drawdown: string;
+            /**
+             * Net Stream Income
+             * @example 1234.56
+             */
+            net_stream_income: string;
+            /**
+             * One Off Inflows
+             * @example 1234.56
+             */
+            one_off_inflows: string;
+            /**
+             * Pension Drawdown
+             * @example 1234.56
+             */
+            pension_drawdown: string;
+            /**
+             * Spending
+             * @example 1234.56
+             */
+            spending: string;
+            /**
+             * Tax
+             * @example 1234.56
+             */
+            tax: string;
+            /**
+             * Tax Free Cash
+             * @example 1234.56
+             */
+            tax_free_cash: string;
+            /** Tax Year */
+            tax_year: number;
+            /**
+             * Taxable Stream Income
+             * @example 1234.56
+             */
+            taxable_stream_income: string;
+        };
+        /**
          * InstrumentCreate
          * @description Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
          *     matches a catalogue entry.
@@ -1391,6 +1768,22 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * MarketPreset
+         * @enum {string}
+         */
+        MarketPreset: "cautious" | "average" | "optimistic";
+        /** MarketPresetOut */
+        MarketPresetOut: {
+            /** Asset Classes */
+            asset_classes: components["schemas"]["AssetClassAssumptionOut"][];
+            /**
+             * Degrees Of Freedom
+             * @example 1234.56
+             */
+            degrees_of_freedom: string;
+            name: components["schemas"]["MarketPreset"];
+        };
         /** MeOut */
         MeOut: {
             household: components["schemas"]["HouseholdOut"];
@@ -1485,6 +1878,40 @@ export interface components {
              */
             valuations_updated_at: string | null;
         };
+        /**
+         * PotOut
+         * @description Liquid assets of one person in one tax wrapper, as the planner sees them.
+         */
+        PotOut: {
+            /** Account Ids */
+            account_ids: string[];
+            /** Allocation */
+            allocation: components["schemas"]["AllocationOut"][];
+            /** Cost Basis */
+            cost_basis?: string | null;
+            /**
+             * Estimated
+             * @description Some value is a book-cost or missing-price estimate.
+             */
+            estimated: boolean;
+            /**
+             * Owner Person Id
+             * Format: uuid
+             */
+            owner_person_id: string;
+            /**
+             * Value
+             * @example 1234.56
+             */
+            value: string;
+            wrapper: components["schemas"]["PotWrapper"];
+        };
+        /**
+         * PotWrapper
+         * @description Tax treatment of a pot. SIPPs and workplace DC pensions are both `pension`.
+         * @enum {string}
+         */
+        PotWrapper: "cash" | "gia" | "isa" | "lisa" | "pension";
         /** PriceIn */
         PriceIn: {
             /**
@@ -1517,6 +1944,143 @@ export interface components {
          * @enum {string}
          */
         PriceSource: "yahoo" | "eodhd" | "manual";
+        /** ScenarioCreate */
+        ScenarioCreate: {
+            /**
+             * Is Default
+             * @default false
+             */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            params?: components["schemas"]["ScenarioParams"];
+        };
+        /** ScenarioOut */
+        ScenarioOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Default */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            params: components["schemas"]["ScenarioParams"];
+            /** Pinned */
+            pinned: boolean;
+            /** Snapshot At */
+            snapshot_at: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * ScenarioParams
+         * @description Everything a solve needs besides the people and the pots.
+         */
+        ScenarioParams: {
+            /**
+             * Cpi
+             * @default 0.025
+             * @example 1234.56
+             */
+            cpi: string;
+            /**
+             * Fee Rate
+             * @description Annual platform fee + fund OCF applied to every pot.
+             * @default 0.003
+             * @example 1234.56
+             */
+            fee_rate: string;
+            glide_path?: components["schemas"]["GlidePathIn"] | null;
+            /**
+             * Horizon Age Years
+             * @default 95
+             */
+            horizon_age_years: number;
+            /**
+             * Legacy Floor
+             * @default 0
+             * @example 1234.56
+             */
+            legacy_floor: string;
+            /**
+             * Linked Retirement
+             * @description The other person retires in the same month as the primary.
+             * @default false
+             */
+            linked_retirement: boolean;
+            /** @default average */
+            market_preset: components["schemas"]["MarketPreset"];
+            /**
+             * Max Retirement Age Years
+             * @default 75
+             */
+            max_retirement_age_years: number;
+            /**
+             * Monthly Spend
+             * @default 2500
+             * @example 1234.56
+             */
+            monthly_spend: string;
+            /**
+             * Partner Retirement Age Months
+             * @description The other person's retirement age, if working.
+             */
+            partner_retirement_age_months?: number | null;
+            /**
+             * Retirement Age Months
+             * @default 780
+             */
+            retirement_age_months: number;
+            spending?: components["schemas"]["SpendingIn"];
+            /** Streams */
+            streams?: components["schemas"]["StreamIn"][];
+            /**
+             * Success Target
+             * @default 0.9
+             * @example 1234.56
+             */
+            success_target: string;
+            survivor?: components["schemas"]["SurvivorIn"] | null;
+            /** @default ufpls */
+            tax_free_cash: components["schemas"]["TaxFreeCash"];
+            /**
+             * Unpriced Allocation
+             * @description Asset mix assumed for manual accounts (no holdings, e.g. workplace pensions).
+             */
+            unpriced_allocation?: components["schemas"]["AllocationIn"][];
+        };
+        /** ScenarioUpdate */
+        ScenarioUpdate: {
+            /**
+             * Is Default
+             * @description Make this the default scenario (unset by choosing another).
+             */
+            is_default?: true | null;
+            /** Name */
+            name?: string | null;
+            params?: components["schemas"]["ScenarioParams"] | null;
+        };
+        /** SensitivityOut */
+        SensitivityOut: {
+            /** Label */
+            label: string;
+            /** Monthly Spend */
+            monthly_spend: string | null;
+            /** Retirement Age Months */
+            retirement_age_months: number | null;
+            /** Success Rate */
+            success_rate: string | null;
+        };
         /** SeriesPointOut */
         SeriesPointOut: {
             /**
@@ -1535,6 +2099,128 @@ export interface components {
              */
             value: string;
         };
+        /**
+         * SolveMode
+         * @enum {string}
+         */
+        SolveMode: "spend" | "age";
+        /** SolveOut */
+        SolveOut: {
+            assumptions: components["schemas"]["AssumptionsOut"];
+            /** Best Retirement Age Months */
+            best_retirement_age_months: number | null;
+            /** Best Success Rate */
+            best_success_rate: string | null;
+            /** Deterministic Monthly Spend */
+            deterministic_monthly_spend: string | null;
+            /** Deterministic Retirement Age Months */
+            deterministic_retirement_age_months: number | null;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            evaluation: components["schemas"]["EvaluationOut"] | null;
+            /** Feasible */
+            feasible: boolean;
+            mode: components["schemas"]["SolveMode"];
+            /** Monthly Spend */
+            monthly_spend: string | null;
+            /** Notes */
+            notes: string[];
+            /** Pots */
+            pots: components["schemas"]["PotOut"][];
+            /** Retirement Age Months */
+            retirement_age_months: number | null;
+            /** Sensitivities */
+            sensitivities: components["schemas"]["SensitivityOut"][];
+            /** Success Rate */
+            success_rate: string | null;
+            /**
+             * Target
+             * @example 1234.56
+             */
+            target: string;
+        };
+        /**
+         * SolveQuality
+         * @enum {string}
+         */
+        SolveQuality: "draft" | "full";
+        /** SolveRequest */
+        SolveRequest: {
+            /**
+             * Channel
+             * @description Requests on the same channel supersede each other: a queued solve that is no longer the latest one on its channel is answered with 409 instead of being run.
+             */
+            channel?: string | null;
+            mode: components["schemas"]["SolveMode"];
+            /**
+             * Monthly Spend
+             * @description Mode `age`: net monthly spend in today's money.
+             */
+            monthly_spend?: string | null;
+            /** @description Unsaved edits to use instead of the scenario's saved params. */
+            params?: components["schemas"]["ScenarioParams"] | null;
+            /** @default full */
+            quality: components["schemas"]["SolveQuality"];
+            /**
+             * Retirement Age Months
+             * @description Mode `spend`: the primary's retirement age.
+             */
+            retirement_age_months?: number | null;
+            /**
+             * Scenario Id
+             * Format: uuid
+             */
+            scenario_id: string;
+            /**
+             * Sensitivities
+             * @default true
+             */
+            sensitivities: boolean;
+        };
+        /**
+         * SpendingIn
+         * @description Net monthly spending profile as ratios of the headline (go-go) level.
+         */
+        SpendingIn: {
+            care?: components["schemas"]["CareBumpIn"] | null;
+            /**
+             * Decline Rate
+             * @default 0
+             * @example 1234.56
+             */
+            decline_rate: string;
+            /**
+             * Essential Monthly
+             * @default 0
+             * @example 1234.56
+             */
+            essential_monthly: string;
+            /** @default phases */
+            mode: components["schemas"]["SpendingMode"];
+            /** Phases */
+            phases?: components["schemas"]["SpendingPhaseIn"][];
+            /**
+             * Survivor Ratio
+             * @default 0.7
+             * @example 1234.56
+             */
+            survivor_ratio: string;
+        };
+        /**
+         * SpendingMode
+         * @enum {string}
+         */
+        SpendingMode: "phases" | "decline";
+        /** SpendingPhaseIn */
+        SpendingPhaseIn: {
+            /** From Age Years */
+            from_age_years: number;
+            /**
+             * Ratio
+             * @example 1234.56
+             */
+            ratio: string;
+        };
         /** Status */
         Status: {
             /**
@@ -1542,6 +2228,69 @@ export interface components {
              * @example ok
              */
             status: string;
+        };
+        /**
+         * StreamIn
+         * @description A cash flow: income, contribution or one-off (decision 19).
+         */
+        StreamIn: {
+            /**
+             * Amount
+             * @description Real amount per `frequency`. One-offs may be negative (an outflow).
+             * @example 1234.56
+             */
+            amount: string;
+            end?: components["schemas"]["AnchorIn"] | null;
+            /** @default monthly */
+            frequency: components["schemas"]["Frequency"];
+            /** Id */
+            id?: string;
+            kind: components["schemas"]["StreamKind"];
+            /** Name */
+            name: string;
+            /**
+             * Person Id
+             * @description Whose income (taxed on them); defaults to the primary.
+             */
+            person_id?: string | null;
+            /**
+             * Real Growth
+             * @description Annual growth above CPI.
+             * @default 0
+             * @example 1234.56
+             */
+            real_growth: string;
+            start?: components["schemas"]["AnchorIn"] | null;
+            /**
+             * Survivor Fraction
+             * @description Share that continues after this person's death.
+             * @default 0
+             * @example 1234.56
+             */
+            survivor_fraction: string;
+            /** @description Contributions and one-off inflows: the pot (of `person_id`) they go to. */
+            target_wrapper?: components["schemas"]["PotWrapper"] | null;
+            /**
+             * Taxable
+             * @default true
+             */
+            taxable: boolean;
+        };
+        /**
+         * StreamKind
+         * @enum {string}
+         */
+        StreamKind: "employment" | "state_pension" | "db_pension" | "annuity" | "rental" | "other_income" | "one_off" | "contribution";
+        /** SurvivorIn */
+        SurvivorIn: {
+            /** Death Age Years */
+            death_age_years: number;
+            /**
+             * Person Id
+             * Format: uuid
+             * @description The person who dies first in this scenario.
+             */
+            person_id: string;
         };
         /** SymbolIn */
         SymbolIn: {
@@ -1576,6 +2325,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * TaxFreeCash
+         * @enum {string}
+         */
+        TaxFreeCash: "ufpls" | "upfront";
         /**
          * TaxRegion
          * @enum {string}
@@ -3662,6 +4416,336 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    list_pots_api_planner_pots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PotOut"][];
+                };
+            };
+        };
+    };
+    list_presets_api_planner_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketPresetOut"][];
+                };
+            };
+        };
+    };
+    list_scenarios_api_planner_scenarios_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"][];
+                };
+            };
+        };
+    };
+    create_scenario_api_planner_scenarios_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scenario_api_planner_scenarios__scenario_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_scenario_api_planner_scenarios__scenario_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_scenario_api_planner_scenarios__scenario_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenarioUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_scenario_api_planner_scenarios__scenario_id__pin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unpin_scenario_api_planner_scenarios__scenario_id__pin_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scenario_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioOut"];
+                };
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    solve_api_planner_solve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolveOut"];
+                };
+            };
+            /** @description Scenario not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Superseded by a newer request on the same channel */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The scenario can't be solved (e.g. no people) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

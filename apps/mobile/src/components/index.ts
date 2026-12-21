@@ -11,6 +11,7 @@ export { Notice, type NoticeProps } from "./Notice";
 export { Screen, type ScreenProps } from "./Screen";
 export { SegmentedControl, type SegmentOption, type SegmentedControlProps } from "./SegmentedControl";
 export { Select, type SelectOption, type SelectProps } from "./Select";
+export { Slider, type SliderProps } from "./Slider";
 export { Stat, type StatProps } from "./Stat";
 export { ErrorState, FullScreenLoading, LoadingState } from "./States";
 export { TextField, type TextFieldProps } from "./TextField";

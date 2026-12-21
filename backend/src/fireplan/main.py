@@ -17,6 +17,7 @@ from fireplan.config import Settings, get_settings
 from fireplan.db import create_engine, create_sessionmaker
 from fireplan.jobs.queue import JobQueue, ProcrastinateQueue
 from fireplan.logging_config import RequestLogMiddleware, configure_logging
+from fireplan.planner.runner import PlannerRunner
 from fireplan.security.crypto import derive_key
 
 
@@ -49,6 +50,7 @@ def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None =
     app.state.job_queue = queue
     app.state.oauth = oauth
     app.state.oidc_providers = providers
+    app.state.planner = PlannerRunner()
 
     # Middleware: the last added runs first.
     app.add_middleware(CsrfHeaderMiddleware)

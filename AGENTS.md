@@ -5,8 +5,10 @@ Working name; the public name is still to be decided.
 
 ## Read first
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
-- `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. Next: M3 (planner v1).**
-  M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`.
+- `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
+  is built but open: assumptions sign-off, snapshot tests, glide-path UI, solve speed.**
+  M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
+  `docs/adr/0007-planner-engine.md`.
 - `docs/development.md`: setup, checks, migrations, API client generation.
 - Decisions were made in a design session with the user. Don't relitigate them; raise concerns
   explicitly. v2 features each get their own design ("grill") session before building.
@@ -67,8 +69,13 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 - [ ] **Broker samples for M4**: user to put scrubbed AJ Bell and HL exports (transactions + holdings)
       and an IBKR Flex Query sample in `samples/` (git-ignored). Give them the exact Flex Query config
       to create.
-- [ ] **M3 market assumptions**: research and cite cautious/average/optimistic per-asset-class
-      presets in `docs/assumptions.md` and get the user's sign-off before using them.
+- [ ] **M3 market assumptions**: `docs/assumptions.md` is drafted and in use; the user still has to
+      sign it off (open questions in §7).
+- [ ] **M3 solve speed**: warm 10,000-path solves take ~1.3–1.7 s on a two-person, seven-pot plan
+      (target 300 ms; infeasible Mode B with levers up to ~6 s). Next step is a compiled kernel
+      (Numba) for the monthly loop and yearly planner; needs the user's OK for the dependency.
+- [ ] **Running `pytest` truncates `fireplan_test`**, including a seeded demo household. Re-run
+      `seed-demo` there before UI testing.
 - [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).
 - [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app.
       M2 UI was exercised on web only: native `Select` (modal list) is untested and native

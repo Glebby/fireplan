@@ -424,6 +424,69 @@
         "title": "AllocationOut",
         "type": "object"
       },
+      "AnchorIn": {
+        "description": "A point in time: a date, a person's age, retirement, State Pension age or pension access.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/AnchorKind"
+          },
+          "months": {
+            "default": 0,
+            "maximum": 11.0,
+            "minimum": 0.0,
+            "title": "Months",
+            "type": "integer"
+          },
+          "on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose age/retirement; defaults to the primary person.",
+            "title": "Person Id"
+          },
+          "years": {
+            "default": 0,
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AnchorIn",
+        "type": "object"
+      },
+      "AnchorKind": {
+        "enum": [
+          "date",
+          "age",
+          "retirement",
+          "state_pension_age",
+          "pension_access"
+        ],
+        "title": "AnchorKind",
+        "type": "string"
+      },
       "AssetClass": {
         "description": "Planner asset classes. Market presets (M3) give returns/volatility per class.",
         "enum": [
@@ -441,6 +504,131 @@
         ],
         "title": "AssetClass",
         "type": "string"
+      },
+      "AssetClassAssumptionOut": {
+        "properties": {
+          "asset_class": {
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "geometric": {
+            "description": "Compound real return per year.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Geometric",
+            "type": "string"
+          },
+          "mean": {
+            "description": "Arithmetic mean real return (used by the simulation).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Mean",
+            "type": "string"
+          },
+          "volatility": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Volatility",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_class",
+          "geometric",
+          "mean",
+          "volatility"
+        ],
+        "title": "AssetClassAssumptionOut",
+        "type": "object"
+      },
+      "AssumptionsOut": {
+        "properties": {
+          "cpi": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Cpi",
+            "type": "string"
+          },
+          "glide_path": {
+            "title": "Glide Path",
+            "type": "boolean"
+          },
+          "horizon_age_years": {
+            "title": "Horizon Age Years",
+            "type": "integer"
+          },
+          "legacy_floor": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Legacy Floor",
+            "type": "string"
+          },
+          "market_preset": {
+            "$ref": "#/components/schemas/MarketPreset"
+          },
+          "n_paths": {
+            "title": "N Paths",
+            "type": "integer"
+          },
+          "pinned_snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned Snapshot At"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "success_target": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Success Target",
+            "type": "string"
+          },
+          "survivor": {
+            "title": "Survivor",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "market_preset",
+          "cpi",
+          "success_target",
+          "legacy_floor",
+          "horizon_age_years",
+          "n_paths",
+          "seed",
+          "start",
+          "survivor",
+          "glide_path",
+          "pinned_snapshot_at"
+        ],
+        "title": "AssumptionsOut",
+        "type": "object"
       },
       "AuthProviders": {
         "properties": {
@@ -495,6 +683,37 @@
           "file"
         ],
         "title": "Body_upload_import_api_imports_post",
+        "type": "object"
+      },
+      "CareBumpIn": {
+        "properties": {
+          "extra_ratio": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Extra Ratio",
+            "type": "string"
+          },
+          "from_age_years": {
+            "maximum": 120.0,
+            "minimum": 50.0,
+            "title": "From Age Years",
+            "type": "integer"
+          },
+          "years": {
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_age_years",
+          "years",
+          "extra_ratio"
+        ],
+        "title": "CareBumpIn",
         "type": "object"
       },
       "CashBalanceOut": {
@@ -587,6 +806,170 @@
         "title": "CatalogueEntryOut",
         "type": "object"
       },
+      "EvaluationOut": {
+        "properties": {
+          "depletion_p50_age_years": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depletion P50 Age Years"
+          },
+          "deterministic_legacy": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Deterministic Legacy",
+            "type": "string"
+          },
+          "essentials_success_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Essentials Success Rate"
+          },
+          "fan": {
+            "items": {
+              "$ref": "#/components/schemas/FanPointOut"
+            },
+            "title": "Fan",
+            "type": "array"
+          },
+          "income": {
+            "items": {
+              "$ref": "#/components/schemas/IncomeRowOut"
+            },
+            "title": "Income",
+            "type": "array"
+          },
+          "mean_legacy": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Mean Legacy",
+            "type": "string"
+          },
+          "median_legacy": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Median Legacy",
+            "type": "string"
+          },
+          "n_paths": {
+            "title": "N Paths",
+            "type": "integer"
+          },
+          "p10_legacy": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "P10 Legacy",
+            "type": "string"
+          },
+          "success_rate": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Success Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "success_rate",
+          "essentials_success_rate",
+          "median_legacy",
+          "p10_legacy",
+          "mean_legacy",
+          "deterministic_legacy",
+          "depletion_p50_age_years",
+          "fan",
+          "income",
+          "n_paths"
+        ],
+        "title": "EvaluationOut",
+        "type": "object"
+      },
+      "FanPointOut": {
+        "properties": {
+          "age_years": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Age Years",
+            "type": "string"
+          },
+          "p10": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "P10",
+            "type": "string"
+          },
+          "p50": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "P50",
+            "type": "string"
+          },
+          "p90": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "P90",
+            "type": "string"
+          },
+          "tax_year": {
+            "title": "Tax Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tax_year",
+          "age_years",
+          "p10",
+          "p50",
+          "p90"
+        ],
+        "title": "FanPointOut",
+        "type": "object"
+      },
+      "Frequency": {
+        "enum": [
+          "monthly",
+          "annual",
+          "once"
+        ],
+        "title": "Frequency",
+        "type": "string"
+      },
       "FxConversionIn": {
         "description": "Two linked `fx` legs on one account: `sell_amount` of `sell_currency` became\n`buy_amount` of `buy_currency`. Both amounts positive.",
         "properties": {
@@ -642,6 +1025,36 @@
           "buy_amount"
         ],
         "title": "FxConversionIn",
+        "type": "object"
+      },
+      "GlidePathIn": {
+        "properties": {
+          "end_years_from_retirement": {
+            "default": 0,
+            "maximum": 40.0,
+            "minimum": -40.0,
+            "title": "End Years From Retirement",
+            "type": "integer"
+          },
+          "start_years_from_retirement": {
+            "default": -10,
+            "maximum": 40.0,
+            "minimum": -40.0,
+            "title": "Start Years From Retirement",
+            "type": "integer"
+          },
+          "target": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationIn"
+            },
+            "title": "Target",
+            "type": "array"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "title": "GlidePathIn",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -1119,6 +1532,137 @@
         ],
         "title": "ImportStatus",
         "type": "string"
+      },
+      "IncomeRowOut": {
+        "description": "Annual flows of the deterministic projection at the solved plan (today's money).",
+        "properties": {
+          "age_years": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Age Years",
+            "type": "string"
+          },
+          "cash_drawdown": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Cash Drawdown",
+            "type": "string"
+          },
+          "contributions": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Contributions",
+            "type": "string"
+          },
+          "gia_drawdown": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Gia Drawdown",
+            "type": "string"
+          },
+          "isa_drawdown": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Isa Drawdown",
+            "type": "string"
+          },
+          "lisa_drawdown": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Lisa Drawdown",
+            "type": "string"
+          },
+          "net_stream_income": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Net Stream Income",
+            "type": "string"
+          },
+          "one_off_inflows": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "One Off Inflows",
+            "type": "string"
+          },
+          "pension_drawdown": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Pension Drawdown",
+            "type": "string"
+          },
+          "spending": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Spending",
+            "type": "string"
+          },
+          "tax": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Tax",
+            "type": "string"
+          },
+          "tax_free_cash": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Tax Free Cash",
+            "type": "string"
+          },
+          "tax_year": {
+            "title": "Tax Year",
+            "type": "integer"
+          },
+          "taxable_stream_income": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Taxable Stream Income",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tax_year",
+          "age_years",
+          "net_stream_income",
+          "taxable_stream_income",
+          "pension_drawdown",
+          "gia_drawdown",
+          "cash_drawdown",
+          "isa_drawdown",
+          "lisa_drawdown",
+          "tax_free_cash",
+          "contributions",
+          "one_off_inflows",
+          "spending",
+          "tax"
+        ],
+        "title": "IncomeRowOut",
+        "type": "object"
       },
       "InstrumentCreate": {
         "description": "Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)\nmatches a catalogue entry.",
@@ -1640,6 +2184,44 @@
         "title": "LocalLoginRequest",
         "type": "object"
       },
+      "MarketPreset": {
+        "enum": [
+          "cautious",
+          "average",
+          "optimistic"
+        ],
+        "title": "MarketPreset",
+        "type": "string"
+      },
+      "MarketPresetOut": {
+        "properties": {
+          "asset_classes": {
+            "items": {
+              "$ref": "#/components/schemas/AssetClassAssumptionOut"
+            },
+            "title": "Asset Classes",
+            "type": "array"
+          },
+          "degrees_of_freedom": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Degrees Of Freedom",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/MarketPreset"
+          }
+        },
+        "required": [
+          "name",
+          "asset_classes",
+          "degrees_of_freedom"
+        ],
+        "title": "MarketPresetOut",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "household": {
@@ -1893,6 +2475,84 @@
         "title": "PortfolioSummaryOut",
         "type": "object"
       },
+      "PotOut": {
+        "description": "Liquid assets of one person in one tax wrapper, as the planner sees them.",
+        "properties": {
+          "account_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Account Ids",
+            "type": "array"
+          },
+          "allocation": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationOut"
+            },
+            "title": "Allocation",
+            "type": "array"
+          },
+          "cost_basis": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Basis"
+          },
+          "estimated": {
+            "description": "Some value is a book-cost or missing-price estimate.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "owner_person_id": {
+            "format": "uuid",
+            "title": "Owner Person Id",
+            "type": "string"
+          },
+          "value": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value",
+            "type": "string"
+          },
+          "wrapper": {
+            "$ref": "#/components/schemas/PotWrapper"
+          }
+        },
+        "required": [
+          "owner_person_id",
+          "wrapper",
+          "value",
+          "allocation",
+          "account_ids",
+          "estimated"
+        ],
+        "title": "PotOut",
+        "type": "object"
+      },
+      "PotWrapper": {
+        "description": "Tax treatment of a pot. SIPPs and workplace DC pensions are both `pension`.",
+        "enum": [
+          "cash",
+          "gia",
+          "isa",
+          "lisa",
+          "pension"
+        ],
+        "title": "PotWrapper",
+        "type": "string"
+      },
       "PriceIn": {
         "properties": {
           "close": {
@@ -1952,6 +2612,327 @@
         "title": "PriceSource",
         "type": "string"
       },
+      "ScenarioCreate": {
+        "properties": {
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ScenarioParams"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ScenarioCreate",
+        "type": "object"
+      },
+      "ScenarioOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "$ref": "#/components/schemas/ScenarioParams"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_default",
+          "params",
+          "pinned",
+          "snapshot_at",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ScenarioOut",
+        "type": "object"
+      },
+      "ScenarioParams": {
+        "description": "Everything a solve needs besides the people and the pots.",
+        "properties": {
+          "cpi": {
+            "default": "0.025",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Cpi",
+            "type": "string"
+          },
+          "fee_rate": {
+            "default": "0.003",
+            "description": "Annual platform fee + fund OCF applied to every pot.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Fee Rate",
+            "type": "string"
+          },
+          "glide_path": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GlidePathIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "horizon_age_years": {
+            "default": 95,
+            "maximum": 110.0,
+            "minimum": 70.0,
+            "title": "Horizon Age Years",
+            "type": "integer"
+          },
+          "legacy_floor": {
+            "default": "0",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Legacy Floor",
+            "type": "string"
+          },
+          "linked_retirement": {
+            "default": false,
+            "description": "The other person retires in the same month as the primary.",
+            "title": "Linked Retirement",
+            "type": "boolean"
+          },
+          "market_preset": {
+            "$ref": "#/components/schemas/MarketPreset",
+            "default": "average"
+          },
+          "max_retirement_age_years": {
+            "default": 75,
+            "maximum": 90.0,
+            "minimum": 40.0,
+            "title": "Max Retirement Age Years",
+            "type": "integer"
+          },
+          "monthly_spend": {
+            "default": "2500",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Monthly Spend",
+            "type": "string"
+          },
+          "partner_retirement_age_months": {
+            "anyOf": [
+              {
+                "maximum": 1200.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The other person's retirement age, if working.",
+            "title": "Partner Retirement Age Months"
+          },
+          "retirement_age_months": {
+            "default": 780,
+            "maximum": 1200.0,
+            "minimum": 0.0,
+            "title": "Retirement Age Months",
+            "type": "integer"
+          },
+          "spending": {
+            "$ref": "#/components/schemas/SpendingIn"
+          },
+          "streams": {
+            "items": {
+              "$ref": "#/components/schemas/StreamIn"
+            },
+            "maxItems": 60,
+            "title": "Streams",
+            "type": "array"
+          },
+          "success_target": {
+            "default": "0.9",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Success Target",
+            "type": "string"
+          },
+          "survivor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SurvivorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tax_free_cash": {
+            "$ref": "#/components/schemas/TaxFreeCash",
+            "default": "ufpls"
+          },
+          "unpriced_allocation": {
+            "description": "Asset mix assumed for manual accounts (no holdings, e.g. workplace pensions).",
+            "items": {
+              "$ref": "#/components/schemas/AllocationIn"
+            },
+            "title": "Unpriced Allocation",
+            "type": "array"
+          }
+        },
+        "title": "ScenarioParams",
+        "type": "object"
+      },
+      "ScenarioUpdate": {
+        "properties": {
+          "is_default": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Make this the default scenario (unset by choosing another).",
+            "title": "Is Default"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScenarioParams"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ScenarioUpdate",
+        "type": "object"
+      },
+      "SensitivityOut": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "monthly_spend": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Spend"
+          },
+          "retirement_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retirement Age Months"
+          },
+          "success_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Rate"
+          }
+        },
+        "required": [
+          "label",
+          "monthly_spend",
+          "retirement_age_months",
+          "success_rate"
+        ],
+        "title": "SensitivityOut",
+        "type": "object"
+      },
       "SeriesPointOut": {
         "properties": {
           "day": {
@@ -1984,6 +2965,362 @@
         "title": "SeriesPointOut",
         "type": "object"
       },
+      "SolveMode": {
+        "enum": [
+          "spend",
+          "age"
+        ],
+        "title": "SolveMode",
+        "type": "string"
+      },
+      "SolveOut": {
+        "properties": {
+          "assumptions": {
+            "$ref": "#/components/schemas/AssumptionsOut"
+          },
+          "best_retirement_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Retirement Age Months"
+          },
+          "best_success_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Success Rate"
+          },
+          "deterministic_monthly_spend": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deterministic Monthly Spend"
+          },
+          "deterministic_retirement_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deterministic Retirement Age Months"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvaluationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feasible": {
+            "title": "Feasible",
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SolveMode"
+          },
+          "monthly_spend": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Spend"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "pots": {
+            "items": {
+              "$ref": "#/components/schemas/PotOut"
+            },
+            "title": "Pots",
+            "type": "array"
+          },
+          "retirement_age_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retirement Age Months"
+          },
+          "sensitivities": {
+            "items": {
+              "$ref": "#/components/schemas/SensitivityOut"
+            },
+            "title": "Sensitivities",
+            "type": "array"
+          },
+          "success_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Success Rate"
+          },
+          "target": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "feasible",
+          "monthly_spend",
+          "retirement_age_months",
+          "success_rate",
+          "target",
+          "deterministic_monthly_spend",
+          "deterministic_retirement_age_months",
+          "best_success_rate",
+          "best_retirement_age_months",
+          "sensitivities",
+          "evaluation",
+          "notes",
+          "assumptions",
+          "pots",
+          "elapsed_ms"
+        ],
+        "title": "SolveOut",
+        "type": "object"
+      },
+      "SolveQuality": {
+        "enum": [
+          "draft",
+          "full"
+        ],
+        "title": "SolveQuality",
+        "type": "string"
+      },
+      "SolveRequest": {
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests on the same channel supersede each other: a queued solve that is no longer the latest one on its channel is answered with 409 instead of being run.",
+            "title": "Channel"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SolveMode"
+          },
+          "monthly_spend": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mode `age`: net monthly spend in today's money.",
+            "title": "Monthly Spend"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScenarioParams"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unsaved edits to use instead of the scenario's saved params."
+          },
+          "quality": {
+            "$ref": "#/components/schemas/SolveQuality",
+            "default": "full"
+          },
+          "retirement_age_months": {
+            "anyOf": [
+              {
+                "maximum": 1200.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mode `spend`: the primary's retirement age.",
+            "title": "Retirement Age Months"
+          },
+          "scenario_id": {
+            "format": "uuid",
+            "title": "Scenario Id",
+            "type": "string"
+          },
+          "sensitivities": {
+            "default": true,
+            "title": "Sensitivities",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scenario_id",
+          "mode"
+        ],
+        "title": "SolveRequest",
+        "type": "object"
+      },
+      "SpendingIn": {
+        "description": "Net monthly spending profile as ratios of the headline (go-go) level.",
+        "properties": {
+          "care": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CareBumpIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decline_rate": {
+            "default": "0",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Decline Rate",
+            "type": "string"
+          },
+          "essential_monthly": {
+            "default": "0",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Essential Monthly",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SpendingMode",
+            "default": "phases"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/SpendingPhaseIn"
+            },
+            "maxItems": 8,
+            "title": "Phases",
+            "type": "array"
+          },
+          "survivor_ratio": {
+            "default": "0.7",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Survivor Ratio",
+            "type": "string"
+          }
+        },
+        "title": "SpendingIn",
+        "type": "object"
+      },
+      "SpendingMode": {
+        "enum": [
+          "phases",
+          "decline"
+        ],
+        "title": "SpendingMode",
+        "type": "string"
+      },
+      "SpendingPhaseIn": {
+        "properties": {
+          "from_age_years": {
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "From Age Years",
+            "type": "integer"
+          },
+          "ratio": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Ratio",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_age_years",
+          "ratio"
+        ],
+        "title": "SpendingPhaseIn",
+        "type": "object"
+      },
       "Status": {
         "properties": {
           "status": {
@@ -1998,6 +3335,151 @@
           "status"
         ],
         "title": "Status",
+        "type": "object"
+      },
+      "StreamIn": {
+        "description": "A cash flow: income, contribution or one-off (decision 19).",
+        "properties": {
+          "amount": {
+            "description": "Real amount per `frequency`. One-offs may be negative (an outflow).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frequency": {
+            "$ref": "#/components/schemas/Frequency",
+            "default": "monthly"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StreamKind"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose income (taxed on them); defaults to the primary.",
+            "title": "Person Id"
+          },
+          "real_growth": {
+            "default": "0",
+            "description": "Annual growth above CPI.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Real Growth",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "survivor_fraction": {
+            "default": "0",
+            "description": "Share that continues after this person's death.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Survivor Fraction",
+            "type": "string"
+          },
+          "target_wrapper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PotWrapper"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Contributions and one-off inflows: the pot (of `person_id`) they go to."
+          },
+          "taxable": {
+            "default": true,
+            "title": "Taxable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "amount"
+        ],
+        "title": "StreamIn",
+        "type": "object"
+      },
+      "StreamKind": {
+        "enum": [
+          "employment",
+          "state_pension",
+          "db_pension",
+          "annuity",
+          "rental",
+          "other_income",
+          "one_off",
+          "contribution"
+        ],
+        "title": "StreamKind",
+        "type": "string"
+      },
+      "SurvivorIn": {
+        "properties": {
+          "death_age_years": {
+            "maximum": 110.0,
+            "minimum": 40.0,
+            "title": "Death Age Years",
+            "type": "integer"
+          },
+          "person_id": {
+            "description": "The person who dies first in this scenario.",
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "death_age_years"
+        ],
+        "title": "SurvivorIn",
         "type": "object"
       },
       "SymbolIn": {
@@ -2082,6 +3564,14 @@
         ],
         "title": "TagOut",
         "type": "object"
+      },
+      "TaxFreeCash": {
+        "enum": [
+          "ufpls",
+          "upfront"
+        ],
+        "title": "TaxFreeCash",
+        "type": "string"
       },
       "TaxRegion": {
         "enum": [
@@ -5034,6 +6524,392 @@
         "summary": "Update Person",
         "tags": [
           "people"
+        ]
+      }
+    },
+    "/api/planner/pots": {
+      "get": {
+        "description": "The live portfolio as the planner sees it (accounts marked `include_in_planner`).",
+        "operationId": "list_pots_api_planner_pots_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PotOut"
+                  },
+                  "title": "Response List Pots Api Planner Pots Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Pots",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/planner/presets": {
+      "get": {
+        "description": "Market assumptions per preset (sources: docs/assumptions.md).",
+        "operationId": "list_presets_api_planner_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MarketPresetOut"
+                  },
+                  "title": "Response List Presets Api Planner Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Presets",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/planner/scenarios": {
+      "get": {
+        "description": "Saved scenarios, default first. A default scenario is created on first use.",
+        "operationId": "list_scenarios_api_planner_scenarios_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScenarioOut"
+                  },
+                  "title": "Response List Scenarios Api Planner Scenarios Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Scenarios",
+        "tags": [
+          "planner"
+        ]
+      },
+      "post": {
+        "operationId": "create_scenario_api_planner_scenarios_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenarioCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scenario",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/planner/scenarios/{scenario_id}": {
+      "delete": {
+        "operationId": "delete_scenario_api_planner_scenarios__scenario_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scenario_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scenario Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Scenario",
+        "tags": [
+          "planner"
+        ]
+      },
+      "get": {
+        "operationId": "get_scenario_api_planner_scenarios__scenario_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scenario_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scenario Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scenario",
+        "tags": [
+          "planner"
+        ]
+      },
+      "patch": {
+        "operationId": "update_scenario_api_planner_scenarios__scenario_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scenario_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scenario Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenarioUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Scenario",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/planner/scenarios/{scenario_id}/pin": {
+      "delete": {
+        "operationId": "unpin_scenario_api_planner_scenarios__scenario_id__pin_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scenario_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scenario Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Unpin Scenario",
+        "tags": [
+          "planner"
+        ]
+      },
+      "post": {
+        "description": "Freezes today's pots into the scenario, so it no longer follows the live portfolio.",
+        "operationId": "pin_scenario_api_planner_scenarios__scenario_id__pin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scenario_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scenario Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScenarioOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pin Scenario",
+        "tags": [
+          "planner"
+        ]
+      }
+    },
+    "/api/planner/solve": {
+      "post": {
+        "description": "Mode `spend`: sustainable monthly spend at a retirement age. Mode `age`: earliest\nretirement age at a monthly spend. Amounts are real (today's money), net of tax.",
+        "operationId": "solve_api_planner_solve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Scenario not found"
+          },
+          "409": {
+            "description": "Superseded by a newer request on the same channel"
+          },
+          "422": {
+            "description": "The scenario can't be solved (e.g. no people)"
+          }
+        },
+        "summary": "Solve",
+        "tags": [
+          "planner"
         ]
       }
     },

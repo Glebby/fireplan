@@ -11,6 +11,7 @@ from fireplan.api import (
     ledger,
     me,
     people,
+    planner,
 )
 
 api_router = APIRouter()
@@ -24,3 +25,4 @@ api_router.include_router(instruments.router)
 api_router.include_router(ledger.router)
 api_router.include_router(imports.router)
 api_router.include_router(jobs.router)
+api_router.include_router(planner.router)

@@ -1,6 +1,7 @@
 from fireplan.models.auth import AuthSession
 from fireplan.models.base import Base
 from fireplan.models.household import Household, Invitation, Person, TaxRegion, User, UserRole
+from fireplan.models.planner import Scenario
 from fireplan.models.portfolio import (
     PRICE_SYMBOL_SOURCES,
     Account,
@@ -54,6 +55,7 @@ __all__ = [
     "Person",
     "Price",
     "PriceSource",
+    "Scenario",
     "SymbolSource",
     "Tag",
     "TaxRegion",
