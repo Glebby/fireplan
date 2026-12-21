@@ -5,6 +5,7 @@ description = "fireplan retirement simulation engine — pure Python, no I/O."
 requires-python = ">=3.12"
 license = "AGPL-3.0-only"
 dependencies = [
+    "numba>=0.68.1",
     "numpy>=2.5.5",
 ]
 

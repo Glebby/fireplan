@@ -203,7 +203,9 @@ class ScenarioParams(ApiModel):
     max_retirement_age_years: int = Field(default=75, ge=40, le=90)
     cpi: DecimalStr = D("0.025")
     fee_rate: DecimalStr = Field(
-        default=D("0.003"), description="Annual platform fee + fund OCF applied to every pot."
+        # 0.25 % platform + 0.15 % fund OCF (docs/assumptions.md §5).
+        default=D("0.004"),
+        description="Annual platform fee + fund OCF applied to every non-cash pot.",
     )
     tax_free_cash: TaxFreeCash = TaxFreeCash.UFPLS
     linked_retirement: bool = Field(

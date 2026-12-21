@@ -2706,8 +2706,8 @@
             "type": "string"
           },
           "fee_rate": {
-            "default": "0.003",
-            "description": "Annual platform fee + fund OCF applied to every pot.",
+            "default": "0.004",
+            "description": "Annual platform fee + fund OCF applied to every non-cash pot.",
             "examples": [
               "1234.56"
             ],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 
 import numpy as np
@@ -11,7 +12,13 @@ from fireplan_engine.calendar import Calendar
 from fireplan_engine.jurisdiction.base import Jurisdiction
 from fireplan_engine.jurisdiction.uk import UK
 from fireplan_engine.model import Anchor, AnchorKind, PlanInput, PotWrapper, TaxFreeCash
-from fireplan_engine.plan import SHORTFALL_TOL, StreamPlanner, WithdrawalPlanner
+from fireplan_engine.plan import (
+    PAYOUT_WRAPPERS,
+    SHORTFALL_TOL,
+    StreamPlanner,
+    WithdrawalPlanner,
+    YearStreams,
+)
 from fireplan_engine.results import (
     Evaluation,
     FanChart,
@@ -108,6 +115,10 @@ class Engine:
         # Survivor scenario: the dead person's pots move to the survivor's matching pot at the
         # first tax-year boundary after death (or to the survivor's GIA / the default sink).
         self._upfront_cache: dict[int, list[tuple[int, int, int, int]]] = {}
+        # Compiled-kernel inputs (see `_run_kernel`), built lazily.
+        self._kstatic: _KernelStatic | None = None
+        self._kretire: dict[int, _KernelRetirement] = {}
+        self._kgrowth: dict[tuple[int, bool, int], tuple[PathDraws | None, FloatArray]] = {}
         self.death_month: int | None = None
         self.pot_transfer: list[tuple[int, int]] = []
         if plan.survivor is not None:
@@ -661,6 +672,389 @@ def _run_split(
     )
 
 
+# --- compiled kernel glue -------------------------------------------------------------------
+
+# Runs without an income table go through the compiled kernel (`kernel.py`). The NumPy
+# implementations below stay as the reference; tests switch this off to compare the two.
+USE_KERNEL = True
+# Numba's default threading layer must not be entered from two threads at once, and one call
+# already uses every core, so concurrent solves take turns per run.
+_KERNEL_LOCK = threading.Lock()
+_GROWTH_CACHE_SIZE = 6
+
+
+@dataclass(slots=True)
+class _KernelStatic:
+    """Plan structure that depends on neither the retirement month nor the spend."""
+
+    m0: npt.NDArray[np.int64]
+    kk: npt.NDArray[np.int64]
+    avail_frac: FloatArray
+    access: npt.NDArray[np.bool_]
+    access_f: list[FloatArray]  # per year: (k, pots)
+    access_norm: list[FloatArray]
+    uniform_row: list[npt.NDArray[np.bool_]]  # per year: (pots,) weight 1/k in uniform mode
+    tt: FloatArray
+    rr: FloatArray
+    cc: FloatArray
+    nb: npt.NDArray[np.int64]
+    fill: FloatArray
+    lsa_allow: FloatArray
+    cg_exempt: FloatArray
+    cg_low: FloatArray
+    cg_high: FloatArray
+    cg_top: FloatArray
+    pen_of: npt.NDArray[np.int64]
+    owner: npt.NDArray[np.int64]
+    gain: FloatArray
+    gia_order: npt.NDArray[np.int64]
+    payout_order: npt.NDArray[np.int64]
+    payout_pension: npt.NDArray[np.bool_]
+    spill_idx: npt.NDArray[np.int64]
+    spill_cost: FloatArray
+    sink: int
+    death_y: int
+    tr_src: npt.NDArray[np.int64]
+    tr_dst: npt.NDArray[np.int64]
+    year_of_start: dict[int, int]
+
+
+@dataclass(slots=True)
+class _KernelRetirement:
+    """Per-retirement-month inputs."""
+
+    years: list[YearStreams]
+    base_income: FloatArray  # (Y, people)
+    add: FloatArray  # (Y, 12, pots)
+    up_y: npt.NDArray[np.int64]
+    up_person: npt.NDArray[np.int64]
+    up_pen: npt.NDArray[np.int64]
+    up_tgt: npt.NDArray[np.int64]
+
+
+def _i64(values: list[int]) -> npt.NDArray[np.int64]:
+    return np.asarray(values, dtype=np.int64).reshape(len(values))
+
+
+def _kernel_static(engine: Engine) -> _KernelStatic:
+    if engine._kstatic is not None:
+        return engine._kstatic
+    cal = engine.cal
+    plan = engine.plan
+    wd = engine.withdrawals
+    n_y = len(cal.tax_years)
+    n_p = engine.n_pots
+    n_n = len(plan.people)
+    statics = [engine.streams._static[ty] for ty in cal.tax_years]
+    n_b = max(len(r.income_tax.t) for st in statics for r in st.rules)
+    m0 = np.zeros(n_y, dtype=np.int64)
+    kk = np.zeros(n_y, dtype=np.int64)
+    avail_frac = np.zeros((n_y, n_p))
+    access = np.zeros((n_y, 12, n_p), dtype=np.bool_)
+    tt = np.zeros((n_y, n_n, n_b))
+    rr = np.zeros((n_y, n_n, n_b))
+    cc = np.zeros((n_y, n_n, n_b))
+    nb = np.zeros((n_y, n_n), dtype=np.int64)
+    fill = np.zeros((n_y, n_n, 2))
+    lsa_allow = np.zeros((n_y, n_n))
+    cg_exempt = np.zeros((n_y, n_n))
+    cg_low = np.zeros((n_y, n_n))
+    cg_high = np.zeros((n_y, n_n))
+    cg_top = np.zeros((n_y, n_n))
+    access_f: list[FloatArray] = []
+    access_norm: list[FloatArray] = []
+    uniform_row: list[npt.NDArray[np.bool_]] = []
+    for y, st in enumerate(statics):
+        k = len(st.months)
+        if k > 12:
+            raise ValueError("a tax year has more than 12 grid months")
+        m0[y] = st.months[0]
+        kk[y] = k
+        avail_frac[y] = st.avail_frac
+        for p in range(n_p):
+            access[y, :k, p] = st.access[p]
+        access_f.append(np.stack(st.access_float, axis=1) if n_p else np.zeros((k, 0)))
+        access_norm.append(np.stack(st.access_norm, axis=1) if n_p else np.zeros((k, 0)))
+        uniform_row.append(
+            np.array(
+                [st.access_const[p] and float(st.avail_frac[p]) > 0.0 for p in range(n_p)],
+                dtype=np.bool_,
+            )
+        )
+        for q, rules in enumerate(st.rules):
+            sched = rules.income_tax
+            n = len(sched.t)
+            tt[y, q, :n] = sched.t
+            rr[y, q, :n] = sched.r
+            cc[y, q, :n] = sched.cum
+            nb[y, q] = n
+            levels = rules.pension_fill_levels
+            fill[y, q, 0] = levels[0]
+            fill[y, q, 1] = levels[1] if len(levels) > 1 else levels[0]
+            lsa_allow[y, q] = rules.lump_sum_allowance
+            cg = rules.capital_gains
+            cg_exempt[y, q] = cg.annual_exempt
+            cg_low[y, q] = cg.lower_rate
+            cg_high[y, q] = cg.higher_rate
+            cg_top[y, q] = cg.basic_band_top
+    payout: list[int] = []
+    payout_pen: list[bool] = []
+    for w in PAYOUT_WRAPPERS:
+        for pi in wd.pots_by_wrapper[w]:
+            payout.append(pi)
+            payout_pen.append(w == PotWrapper.PENSION)
+    death_y = -1
+    if engine.death_month is not None and engine.pot_transfer:
+        death_y = next((y for y in range(n_y) if int(m0[y]) >= engine.death_month), -1)
+    out = _KernelStatic(
+        m0=m0,
+        kk=kk,
+        avail_frac=avail_frac,
+        access=access,
+        access_f=access_f,
+        access_norm=access_norm,
+        uniform_row=uniform_row,
+        tt=tt,
+        rr=rr,
+        cc=cc,
+        nb=nb,
+        fill=fill,
+        lsa_allow=lsa_allow,
+        cg_exempt=cg_exempt,
+        cg_low=cg_low,
+        cg_high=cg_high,
+        cg_top=cg_top,
+        pen_of=_i64([-1 if p is None else p for p in wd.pension_pot_of]),
+        owner=_i64(list(wd.owner_idx)),
+        gain=np.asarray(wd.gain, dtype=np.float64).reshape(n_p),
+        gia_order=_i64(list(wd.gia_pots)),
+        payout_order=_i64(payout),
+        payout_pension=np.asarray(payout_pen, dtype=np.bool_).reshape(len(payout_pen)),
+        spill_idx=_i64([p for p, _c in engine.spill]),
+        spill_cost=np.asarray([c for _p, c in engine.spill], dtype=np.float64).reshape(
+            len(engine.spill)
+        ),
+        sink=-1 if wd.sink is None else wd.sink,
+        death_y=death_y,
+        tr_src=_i64([s for s, _d in engine.pot_transfer]),
+        tr_dst=_i64([d for _s, d in engine.pot_transfer]),
+        year_of_start={int(m0[y]): y for y in range(n_y)},
+    )
+    engine._kstatic = out
+    return out
+
+
+def _kernel_retirement(engine: Engine, ks: _KernelStatic, rm: int) -> _KernelRetirement:
+    cache = engine._kretire
+    hit = cache.get(rm)
+    if hit is not None:
+        return hit
+    cal = engine.cal
+    by_ty = engine.streams.years(rm)
+    years = [by_ty[ty] for ty in cal.tax_years]
+    n_y = len(years)
+    base_income = np.zeros((n_y, len(engine.plan.people)))
+    add = np.zeros((n_y, 12, engine.n_pots))
+    for y, ys in enumerate(years):
+        base_income[y] = ys.income_totals
+        add[y, : len(ys.months)] = ys.add_all
+    events = [
+        (ks.year_of_start[month], pidx, pen, tgt)
+        for pidx, pen, tgt, month in engine.upfront_schedule(rm)
+        if month in ks.year_of_start
+    ]
+    out = _KernelRetirement(
+        years=years,
+        base_income=base_income,
+        add=add,
+        up_y=_i64([e[0] for e in events]),
+        up_person=_i64([e[1] for e in events]),
+        up_pen=_i64([e[2] for e in events]),
+        up_tgt=_i64([e[3] for e in events]),
+    )
+    if len(cache) > 256:
+        cache.clear()
+    cache[rm] = out
+    return out
+
+
+def _kernel_spend(
+    ks: _KernelStatic, kr: _KernelRetirement, spend: float, essentials_only: bool, n_pots: int
+) -> tuple[FloatArray, FloatArray]:
+    """Yearly net need and monthly withdrawal weights (as in `WithdrawalPlanner.plan_year`)."""
+    n_y = len(kr.years)
+    need = np.zeros(n_y)
+    weights = np.zeros((n_y, 12, n_pots))
+    for y, ys in enumerate(kr.years):
+        total = ys.total_need(spend, essentials_only)
+        need[y] = total
+        if total <= 1e-9:
+            continue
+        k = len(ys.months)
+        uniform_mode = ys.uniform_need_essential if essentials_only else ys.uniform_need
+        need_w: FloatArray | None = None
+        if not uniform_mode:
+            spend_month = (
+                ys.retired_float * ys.essential_monthly
+                if essentials_only
+                else ys.spend_ratio * spend
+            )
+            nw = np.maximum(spend_month + ys.need_other, 0.0)
+            if float(nw.sum()) > 0.0:
+                need_w = nw
+        norm = ks.access_norm[y]
+        if need_w is None:
+            w = np.where(ks.uniform_row[y][None, :], 1.0 / k, norm)
+        else:
+            raw = need_w[:, None] * ks.access_f[y]
+            s = raw.sum(axis=0)
+            w = np.where(s[None, :] > 0.0, raw / np.where(s > 0.0, s, 1.0)[None, :], norm)
+        weights[y, :k] = w
+    return need, weights
+
+
+def _kernel_growth(
+    engine: Engine, rm: int, draws: PathDraws | None, deterministic: bool
+) -> FloatArray:
+    """(Y, paths, pots) monthly growth factors, cached like `year_factor_blocks`."""
+    cache = engine._kgrowth
+    key = (rm if engine.plan.glide_path is not None else -1, deterministic, id(draws))
+    hit = cache.get(key)
+    if hit is not None:
+        return hit[1]
+    n_paths = 1 if deterministic or draws is None else draws.n_paths
+    growth = np.stack(
+        [engine.year_factors(ty, rm, draws, deterministic, n_paths) for ty in engine.cal.tax_years]
+    )
+    growth = np.ascontiguousarray(growth)
+    if len(cache) >= _GROWTH_CACHE_SIZE:
+        cache.pop(next(iter(cache)))
+    cache[key] = (draws, growth)
+    return growth
+
+
+def _run_kernel(
+    engine: Engine,
+    draws: PathDraws | None,
+    retirement_month: int,
+    monthly_spend: float,
+    *,
+    deterministic: bool,
+    essentials_only: bool,
+    collect_year_end: bool,
+    path_indices: npt.NDArray[np.int64] | None,
+) -> RunResult:
+    from fireplan_engine import kernel
+
+    ks = _kernel_static(engine)
+    kr = _kernel_retirement(engine, ks, retirement_month)
+    need, weights = _kernel_spend(ks, kr, monthly_spend, essentials_only, engine.n_pots)
+    growth = _kernel_growth(engine, retirement_month, draws, deterministic)
+    if deterministic or path_indices is None:
+        idx = np.arange(growth.shape[1], dtype=np.int64)
+    else:
+        idx = np.ascontiguousarray(path_indices, dtype=np.int64)
+    wd = engine.withdrawals
+    with _KERNEL_LOCK:
+        liquid_end, failure, shortfall, year_end = kernel.simulate(
+            growth,
+            idx,
+            engine.initial,
+            ks.m0,
+            ks.kk,
+            need,
+            weights,
+            kr.add,
+            ks.access,
+            ks.avail_frac,
+            kr.base_income,
+            ks.tt,
+            ks.rr,
+            ks.cc,
+            ks.nb,
+            ks.fill,
+            ks.lsa_allow,
+            ks.cg_exempt,
+            ks.cg_low,
+            ks.cg_high,
+            ks.cg_top,
+            ks.pen_of,
+            ks.owner,
+            ks.gain,
+            ks.gia_order,
+            ks.payout_order,
+            ks.payout_pension,
+            ks.spill_idx,
+            ks.spill_cost,
+            ks.sink,
+            ks.death_y,
+            ks.tr_src,
+            ks.tr_dst,
+            kr.up_y,
+            kr.up_person,
+            kr.up_pen,
+            kr.up_tgt,
+            wd.free_fraction,
+            wd.inv_taxable,
+            float(engine.plan.settings.legacy_floor),
+            SHORTFALL_TOL,
+            collect_year_end,
+        )
+    ye: list[tuple[int, FloatArray]] = (
+        [(ty, year_end[:, y].copy()) for y, ty in enumerate(engine.cal.tax_years)]
+        if collect_year_end
+        else []
+    )
+    return RunResult(
+        liquid_end=liquid_end,
+        failure_month=failure,
+        year_end=ye,
+        income=(),
+        shortfall=shortfall,
+    )
+
+
+_warm_lock = threading.Lock()
+_warmed = False
+
+
+def warm_up() -> None:
+    """Compile the kernel, or load it from Numba's on-disk cache, using a tiny plan.
+
+    The first compile takes ~15-20 s; with a populated cache it takes about a second. Servers
+    call this at start-up (in a thread) so the first real solve doesn't wait. Idempotent.
+    """
+    global _warmed
+    with _warm_lock:
+        if _warmed:
+            return
+        from datetime import date
+
+        from fireplan_engine.model import Person, PlanSettings, Pot, SpendingProfile
+        from fireplan_engine.presets import build_market
+
+        alloc = {"global_equity": 1.0}
+        plan = PlanInput(
+            start=date(2027, 1, 1),
+            people=(Person("a", date(1960, 1, 1)),),
+            primary_person_id="a",
+            pots=(
+                Pot("a:pension", "a", PotWrapper.PENSION, 100_000.0, alloc),
+                Pot("a:isa", "a", PotWrapper.ISA, 50_000.0, alloc),
+            ),
+            streams=(),
+            spending=SpendingProfile(),
+            market=build_market("average"),
+            settings=PlanSettings(n_paths=8, horizon_age_years=70),
+        )
+        engine = Engine(plan)
+        draws = engine.draws(8)
+        run(engine, draws, 0, 1_000.0, collect_year_end=True)
+        run(engine, draws, 0, 1_000.0, collect_year_end=False, path_indices=np.arange(4))
+        run(engine, None, 0, 1_000.0, deterministic=True, collect_year_end=False)
+        _warmed = True
+
+
 def run(
     engine: Engine,
     draws: PathDraws | None,
@@ -673,6 +1067,17 @@ def run(
     collect_year_end: bool = True,
     path_indices: npt.NDArray[np.int64] | None = None,
 ) -> RunResult:
+    if USE_KERNEL and not collect_income:
+        return _run_kernel(
+            engine,
+            draws,
+            retirement_month,
+            monthly_spend,
+            deterministic=deterministic,
+            essentials_only=essentials_only,
+            collect_year_end=collect_year_end,
+            path_indices=path_indices,
+        )
     if collect_income or engine.plan.settings.legacy_floor > 0.0:
         return _run_general(
             engine,
@@ -905,13 +1310,16 @@ def _fan(year_end: list[tuple[int, FloatArray]], cal: Calendar, primary_id: str)
     p10: list[YearPoint] = []
     p50: list[YearPoint] = []
     p90: list[YearPoint] = []
-    for ty, values in year_end:
-        last_m = max(m for m in range(cal.n_months) if int(cal.tax_year_of_month[m]) == ty)
+    if not year_end:
+        return FanChart(FanSeries(()), FanSeries(()), FanSeries(()))
+    # One percentile call over a (years, paths) matrix instead of one per year.
+    q = np.percentile(np.stack([v for _ty, v in year_end]), [10, 50, 90], axis=1)
+    for i, (ty, _values) in enumerate(year_end):
+        last_m = cal.month_range_of_year[ty][1] - 1
         age = cal.age(primary_id, last_m)
-        a, b, c = np.percentile(values, [10, 50, 90])
-        p10.append(YearPoint(ty, age, float(a)))
-        p50.append(YearPoint(ty, age, float(b)))
-        p90.append(YearPoint(ty, age, float(c)))
+        p10.append(YearPoint(ty, age, float(q[0, i])))
+        p50.append(YearPoint(ty, age, float(q[1, i])))
+        p90.append(YearPoint(ty, age, float(q[2, i])))
     return FanChart(FanSeries(tuple(p10)), FanSeries(tuple(p50)), FanSeries(tuple(p90)))
 
 

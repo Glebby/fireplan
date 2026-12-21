@@ -84,20 +84,35 @@ Implementation choices within the agreed spec (§6) and decisions 18–35, for t
   Mode B: spend 10 % / 20 % less).
 
 ### Performance
-- Paths that can pay the year's plan as if every pot were unlimited (the plan is then
-  path-independent and computed once with scalar maths) take a closed-form yearly update with an
-  exact "never dips below zero within the year" check. All other paths go through the vectorised
-  planner and the monthly clamp loop. Both routes give the same results (checked to ~1e-6).
-- Per-retirement-month stream tables, per-year growth factors, scalar plans and draws are cached.
-- Measured on the dev machine (single core, Python 3.13, NumPy 2): a warm 2,000-path solve while
-  dragging takes ~0.3–0.5 s, and a 10,000-path solve on release ~0.6–1.0 s (timings on this
-  machine vary by up to ±50 %). A cold first solve adds ~0.3–0.9 s. This is close to, but not always under, the 300 ms target (decision 30).
+- Runs go through a compiled kernel (`kernel.py`, Numba, parallel over paths): per path, the
+  yearly withdrawal plan and the monthly loop run as scalar code. Python packs the plan into flat
+  arrays (tax schedules padded per person and year, month weights, contributions, growth factors)
+  and caches them per plan, retirement month and draws. Calls are serialised by a lock: Numba's
+  default threading layer can't be entered from two threads at once, and one call already uses
+  every core.
+- The NumPy implementations (`_run_general`, and `_run_split` with its closed-form fast path for
+  fully funded paths) stay as the reference, and still produce the deterministic income table.
+  `test_kernel.py` checks the kernel against `_run_general` on a two-person plan with every
+  wrapper and the survivor, upfront tax-free cash, legacy floor and glide path variants: end
+  wealth agrees to within 2p per path, and a path may flip only when it sits exactly on the 1p
+  shortfall tolerance (at most 1 in 300).
+- Measured on the dev machine (22 cores, Python 3.13, NumPy 2.5, Numba 0.68), demo household (two
+  people, seven pots): a warm 2,000-path solve while dragging takes ~0.06–0.11 s, and a 10,000-path
+  solve on release ~0.18–0.30 s, including infeasible Mode B with levers (previously ~6 s). This
+  meets the 300 ms target (decision 30) on this machine; a server with fewer cores will be slower
+  roughly in proportion.
+- The first compile takes ~15–20 s. Numba caches it on disk (`cache=True`), after which loading
+  takes about a second. `warm_up()` compiles with a tiny plan; the API calls it in a background
+  thread at start-up, and the backend image runs it at build time with `NUMBA_CACHE_DIR` set to a
+  directory the app user can write (Numba won't import cached kernels without one).
 
 ## Consequences
 - Withdrawals don't use growth within the year, so a path can show a small shortfall in its
   final, partly funded year while some growth is left. This is slightly conservative.
-- Per-path monotonicity is checked by a regression test on a grid of spends (split and general
+- Per-path monotonicity is checked by a regression test on a grid of spends (kernel and general
   routes). If a future rule breaks it, the solver could report a success rate just under target.
 - Partial tax years at the start and end of the grid are planned with their own month counts.
-- Faster solves would need a compiled kernel (e.g. Numba) for the monthly loop and the yearly
-  planner, which adds a dependency; we'll revisit this if real plans miss the target.
+- Simulation rules now live in two places: the kernel and the NumPy reference. Every rule
+  change must be made in both, and `test_kernel.py` fails if they drift apart.
+- Numba (and llvmlite) is an engine dependency, approved by the user; it pins the NumPy and
+  Python versions we can move to.

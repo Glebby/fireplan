@@ -1995,8 +1995,8 @@ export interface components {
             cpi: string;
             /**
              * Fee Rate
-             * @description Annual platform fee + fund OCF applied to every pot.
-             * @default 0.003
+             * @description Annual platform fee + fund OCF applied to every non-cash pot.
+             * @default 0.004
              * @example 1234.56
              */
             fee_rate: string;

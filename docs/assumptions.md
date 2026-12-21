@@ -1,6 +1,7 @@
 # Planner assumptions
 
-**Status:** draft — awaiting sign-off (M3 open item). **As of:** 2026-12-21.
+**Status:** signed off by the user on 2026-12-21, taking the cautious option wherever a choice
+was open (see §7 for the resolutions). **As of:** 2026-12-21.
 
 The planner is a Monte Carlo simulation in **today's pounds** (real terms, household base
 currency). Its market assumptions are **hand-set presets** (decision 44): informed by long-run
@@ -9,8 +10,8 @@ They are *not* financial advice and not a prediction.
 
 Sources were checked on 2026-12-21. Web search was unavailable from the dev machine that day, so
 only sources that could be fetched directly are cited; gaps are listed at the end. Numbers for
-uncited classes in the proposed tables are **provisional** and should be confirmed against the
-named publications before sign-off.
+uncited classes (marked △) are judgement calls from the fetched sources; the user accepted them
+as they stand. Re-check them against the named publications at the next yearly review.
 
 ---
 
@@ -97,7 +98,8 @@ shown for reference).
 △ provisional: derived by judgement from the fetched sources (JPM 5.3 % nominal global bonds ⇒
 ~2.7 % real; BoE Bank Rate 4 % with 2 % target ⇒ cash ~0.5–1 % real long-run; gilts ≈ index-linked
 + breakeven; equities from JPM 7.5 % US nominal ⇒ ~4.7–5 % real) rather than read off a fetched
-table. Confirm against Vanguard/BlackRock/JPM GBP matrices before sign-off.
+table. Accepted at sign-off; re-check against Vanguard/BlackRock/JPM GBP matrices at the next
+yearly review.
 
 **Preset spreads:** ±1.0 pp around average for every class. The band is deliberately narrower than
 the historical dispersion of equity returns: it expresses uncertainty about the *long-run mean*,
@@ -121,23 +123,23 @@ corporate_bonds, cash, property, commodities, other.
 
 | | uk_eq | gl_eq | em_eq | gilts | il_gilts | gl_bonds | corp | cash | prop | comm | other |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| uk_equity | 1.00 | 0.80 | 0.60 | 0.05 | 0.00 | 0.05 | 0.20 | 0.00 | 0.65 | 0.15 | 0.85 |
-| global_equity | 0.80 | 1.00 | 0.70 | -0.05 | -0.05 | 0.00 | 0.15 | 0.00 | 0.55 | 0.10 | 0.90 |
-| em_equity | 0.60 | 0.70 | 1.00 | -0.05 | -0.05 | -0.05 | 0.10 | -0.05 | 0.40 | 0.20 | 0.65 |
-| uk_gilts | 0.05 | -0.05 | -0.05 | 1.00 | 0.85 | 0.75 | 0.70 | 0.10 | 0.20 | -0.15 | -0.05 |
-| uk_index_linked_gilts | 0.00 | -0.05 | -0.05 | 0.85 | 1.00 | 0.70 | 0.65 | 0.05 | 0.15 | 0.00 | -0.05 |
-| global_bonds | 0.05 | 0.00 | -0.05 | 0.75 | 0.70 | 1.00 | 0.75 | 0.20 | 0.15 | -0.10 | 0.00 |
+| uk_equity | 1.00 | 0.80 | 0.60 | 0.15 | 0.15 | 0.15 | 0.20 | 0.00 | 0.65 | 0.15 | 0.85 |
+| global_equity | 0.80 | 1.00 | 0.70 | 0.15 | 0.15 | 0.15 | 0.15 | 0.00 | 0.55 | 0.10 | 0.90 |
+| em_equity | 0.60 | 0.70 | 1.00 | 0.15 | 0.15 | 0.15 | 0.10 | -0.05 | 0.40 | 0.20 | 0.65 |
+| uk_gilts | 0.15 | 0.15 | 0.15 | 1.00 | 0.85 | 0.75 | 0.70 | 0.10 | 0.20 | -0.15 | 0.15 |
+| uk_index_linked_gilts | 0.15 | 0.15 | 0.15 | 0.85 | 1.00 | 0.70 | 0.65 | 0.05 | 0.15 | 0.00 | 0.15 |
+| global_bonds | 0.15 | 0.15 | 0.15 | 0.75 | 0.70 | 1.00 | 0.75 | 0.20 | 0.15 | -0.10 | 0.15 |
 | corporate_bonds | 0.20 | 0.15 | 0.10 | 0.70 | 0.65 | 0.75 | 1.00 | 0.20 | 0.25 | 0.00 | 0.15 |
 | cash | 0.00 | 0.00 | -0.05 | 0.10 | 0.05 | 0.20 | 0.20 | 1.00 | 0.00 | 0.00 | 0.00 |
 | property | 0.65 | 0.55 | 0.40 | 0.20 | 0.15 | 0.15 | 0.25 | 0.00 | 1.00 | 0.15 | 0.55 |
 | commodities | 0.15 | 0.10 | 0.20 | -0.15 | 0.00 | -0.10 | 0.00 | 0.00 | 0.15 | 1.00 | 0.15 |
-| other | 0.85 | 0.90 | 0.65 | -0.05 | -0.05 | 0.00 | 0.15 | 0.00 | 0.55 | 0.15 | 1.00 |
+| other | 0.85 | 0.90 | 0.65 | 0.15 | 0.15 | 0.15 | 0.15 | 0.00 | 0.55 | 0.15 | 1.00 |
 
 Notes: equity–equity correlations high (global integration); UK gilts and index-linked gilts
-highly correlated (0.85); equities–gilts near zero (deliberately conservative vs the recent
-positive stock-bond correlation regime — *see open questions*); commodities weakly correlated.
-JPM's 2027 edition notes stock-bond correlation is "more positive and unstable"; a stressed
-scenario with +0.3 equity–gilt correlation could be offered as a v2 sensitivity.
+highly correlated (0.85); equities (and the `other` blend) vs gilts, index-linked gilts and
+global bonds at **+0.15**: JPM's 2027 edition notes stock-bond correlation is "more positive and
+unstable", and assuming less diversification is the cautious choice (open question 4, resolved).
+Commodities weakly correlated. A stressed +0.3 scenario could be offered as a v2 sensitivity.
 
 **Student-t degrees of freedom:** ν = 5. Gives finite variance, kurtosis 6 (excess 3? ν>4 ⇒
 excess kurtosis 6/(ν−4) = 6), and plausible crash clustering; ν = 4 is heavier tailed but has
@@ -152,8 +154,9 @@ infinite fourth moment; ν = 6 is milder. Single global ν for all classes.
 | CPI (nominal thresholds, deflator) | **2.5 %** | BoE target 2 %; OBR long-run 2.0 %; recent outturn 3.6 % (Nov 2026) — 2.5 % is a conservative long-run planning figure. Editable per scenario ("CPI") |
 | Tax thresholds | nominal £ frozen to the year stated in `jurisdiction/uk.py`; CPI-linked afterwards (fiscal drag) | gov.uk / FA 2026 s10 etc.; see §6 |
 | State pension real growth | **0 %** default (triple-lock option: +0.5 %/yr, editable) | Triple lock is policy, not law; OBR long-run assumption 2 % CPI; conservative default)
-| Platform fee | **0.25 %/yr** of pot | Typical UK flat-fee/percentage SIPPs/ISAs (AJ Bell, ii, Vanguard, HL capped) — provisional; editable per pot |
-| Fund OCF | **0.15 %/yr** for index ETFs/funds | Typical all-world/S&P index ETF OCF (Vanguard/Fidelity/iShares) — provisional; editable per pot |
+| Platform fee | **0.25 %/yr** of pot | Typical UK flat-fee/percentage SIPPs/ISAs (AJ Bell, ii, Vanguard, HL capped) |
+| Fund OCF | **0.15 %/yr** for index ETFs/funds | Typical all-world/S&P index ETF OCF (Vanguard/Fidelity/iShares) |
+| Fees as modelled | **0.40 %/yr** on every non-cash pot (platform + OCF) | One editable "Annual fees" setting per scenario; cash pots pay none |
 | Drawdown / care bump | none by default; go-go/slow-go/no-go ratios 1.0 / 0.8 / 0.7 at 75 / 85 | Editable spending profile |
 
 ---
@@ -176,14 +179,19 @@ Verified against gov.uk / legislation.gov.uk on 2026-12-21. Full detail and sour
 
 ---
 
-## 7. Open questions for sign-off
+## 7. Sign-off (2026-12-21)
 
-1. Confirm the **average preset** geometric returns in §3, particularly the provisional bond/cash/property/commodity rows marked △. The equity rows track JPM 2027 LTCMA + long-run history.
-2. Accept ±1.0 pp cautious/optimistic band and ν = 5 Student-t draws?
-3. Accept the **0 % real** default for State Pension growth (triple lock +0.5 % as an option) and **2.5 % CPI** (above the 2 % BoE target/OBR long-run)?
-4. Equity–gilt correlation assumed ~0 as the base case; JPM notes recently positive/unstable stock–bond correlation. Keep 0, or use +0.15?
-5. `us_equity`: keep S&P 500 ETFs in `global_equity` (recommended) or split?
-6. Provisional platform/OCF defaults (0.25 % / 0.15 %) acceptable as editable defaults?
+The user accepted the assumptions and asked for the cautious option wherever a choice was open.
+
+1. **Average preset returns** in §3, including the △ rows: accepted as drafted.
+2. **±1.0 pp** cautious/optimistic band and **ν = 5** Student-t draws: accepted.
+3. **0 % real** State Pension growth (triple lock not assumed) and **2.5 % CPI**: accepted. Both
+   are the cautious options (a higher CPI with frozen nominal thresholds means more fiscal drag).
+4. **Equity–bond correlation: +0.15** instead of ~0 (less diversification is the cautious choice).
+5. **S&P 500 ETFs stay in `global_equity`.** A separate `us_equity` class wouldn't be more
+   cautious: the forward-looking US large-cap return is higher than the global one.
+6. **Fees: 0.40 %/yr** (0.25 % platform + 0.15 % OCF) as the default, editable per scenario.
+   The draft engine default had been 0.30 %.
 
 ---
 

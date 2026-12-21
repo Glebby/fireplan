@@ -6,7 +6,7 @@ Working name; the public name is still to be decided.
 ## Read first
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
 - `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
-  is built but open: assumptions sign-off, snapshot tests, glide-path UI, solve speed.**
+  is built; still open: snapshot tests, glide-path UI.** `docs/assumptions.md` is signed off.
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
   `docs/adr/0007-planner-engine.md`.
 - `docs/development.md`: setup, checks, migrations, API client generation.
@@ -29,6 +29,10 @@ Working name; the public name is still to be decided.
 - After any API change: `pnpm api:generate` and commit `openapi.json` + `schema.ts` (CI checks freshness).
 - Migrations: autogenerate, `ruff format` them, review; CI runs `alembic check`.
 - State-changing requests need the `X-Fireplan-Client` header (CSRF guard); the api-client sends it.
+- Planner simulation rules exist twice: the Numba kernel (`engine/.../kernel.py`) and the NumPy
+  reference (`simulate.py` / `plan.py`, also used for the income table). Change both;
+  `engine/tests/test_kernel.py` compares them. Planner assumptions changes need the user's sign-off
+  (`docs/assumptions.md`).
 
 ## Checks before committing
 ```
@@ -54,6 +58,8 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
   which regenerates `.expo/types/router.d.ts` correctly. Don't "fix" the hrefs.
 - The dev DB `fireplan` holds the user's real data. For UI testing, seed the demo
   (`fireplan seed-demo`) into `fireplan_test` and run a separate API on another port.
+- The Numba kernel compiles on first use (~15–20 s; then cached in `__pycache__`, ~1 s). The
+  first engine test or solve in a fresh checkout is slow; that's expected.
 - `.env` holds the user's real config (Google OAuth client, local admin). Never print its values.
 
 ## Outstanding items
@@ -69,11 +75,6 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 - [ ] **Broker samples for M4**: user to put scrubbed AJ Bell and HL exports (transactions + holdings)
       and an IBKR Flex Query sample in `samples/` (git-ignored). Give them the exact Flex Query config
       to create.
-- [ ] **M3 market assumptions**: `docs/assumptions.md` is drafted and in use; the user still has to
-      sign it off (open questions in §7).
-- [ ] **M3 solve speed**: warm 10,000-path solves take ~1.3–1.7 s on a two-person, seven-pot plan
-      (target 300 ms; infeasible Mode B with levers up to ~6 s). Next step is a compiled kernel
-      (Numba) for the monthly loop and yearly planner; needs the user's OK for the dependency.
 - [ ] **Running `pytest` truncates `fireplan_test`**, including a seeded demo household. Re-run
       `seed-demo` there before UI testing.
 - [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).

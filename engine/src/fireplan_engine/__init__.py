@@ -39,7 +39,7 @@ from fireplan_engine.results import (
     YearPoint,
 )
 from fireplan_engine.returns import PathDraws, draw_paths
-from fireplan_engine.simulate import Engine, evaluate, run
+from fireplan_engine.simulate import Engine, evaluate, run, warm_up
 from fireplan_engine.solver import PlanSolver, solve
 
 __version__ = "0.1.0"
@@ -88,4 +88,5 @@ __all__ = [
     "presets",
     "run",
     "solve",
+    "warm_up",
 ]

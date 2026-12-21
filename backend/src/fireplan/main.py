@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import fireplan_engine
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
@@ -20,6 +23,15 @@ from fireplan.logging_config import RequestLogMiddleware, configure_logging
 from fireplan.planner.runner import PlannerRunner
 from fireplan.security.crypto import derive_key
 
+logger = logging.getLogger(__name__)
+
+
+def _warm_planner() -> None:
+    try:
+        fireplan_engine.warm_up()
+    except Exception:  # the first solve compiles instead; never take the app down
+        logger.exception("planner warm-up failed")
+
 
 def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -30,6 +42,8 @@ def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None =
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # Compile (or load from cache) the planner kernel without delaying start-up.
+        threading.Thread(target=_warm_planner, name="planner-warm-up", daemon=True).start()
         yield
         if isinstance(queue, ProcrastinateQueue):
             queue.close()

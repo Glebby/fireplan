@@ -18,10 +18,19 @@ COPY backend backend
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package fireplan-backend --no-editable
 
+# Compile the planner's Numba kernel into its on-disk cache now (~20 s), so containers start
+# with it ready. If the host CPU differs, Numba recompiles once at start-up into the same dir.
+ENV NUMBA_CACHE_DIR=/app/.numba-cache
+RUN /app/.venv/bin/python -c "import fireplan_engine; fireplan_engine.warm_up()"
+
 FROM python:3.13-slim
 RUN useradd --system --uid 10001 --home-dir /app fireplan
 COPY --from=build /app/.venv /app/.venv
+# Must stay writable by the app user: Numba refuses to import cached kernels without a
+# writable cache location.
+COPY --from=build --chown=fireplan:fireplan /app/.numba-cache /app/.numba-cache
 ENV PATH="/app/.venv/bin:$PATH" \
+    NUMBA_CACHE_DIR=/app/.numba-cache \
     PYTHONUNBUFFERED=1 \
     FIREPLAN_ENV=production \
     FIREPLAN_LOG_JSON=true

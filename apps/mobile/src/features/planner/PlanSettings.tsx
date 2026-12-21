@@ -135,6 +135,14 @@ export function PlanSettings({ params, people, onChange }: PlanSettingsProps) {
               hint="Liquid money left at the end, in today's money."
             />
             <ValueField
+              label="Annual fees (%)"
+              value={fractionToPercent(params.fee_rate)}
+              parse={percentIn(0, 0.03)}
+              invalid="Between 0 and 3."
+              onValid={(v) => set({ fee_rate: v })}
+              hint="Platform fee plus fund charges, on every pot except cash."
+            />
+            <ValueField
               label="Latest retirement age"
               value={String(params.max_retirement_age_years)}
               parse={wholeIn(40, 90)}
