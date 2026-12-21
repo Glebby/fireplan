@@ -310,6 +310,7 @@ class StreamPlanner:
         ret_rng = (
             np.maximum.reduceat(retired_f_all, starts) - np.minimum.reduceat(retired_f_all, starts)
         ).tolist()
+        # A plan may have no pots at all (income streams only): nothing to add to.
         add_rng = (
             (
                 np.maximum.reduceat(add_all_all, starts, axis=0)
@@ -317,6 +318,8 @@ class StreamPlanner:
             )
             .max(axis=1)
             .tolist()
+            if self.n_pots
+            else [0.0] * len(starts)
         )
         essential = plan.spending.essential_monthly
 

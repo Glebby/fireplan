@@ -554,6 +554,32 @@ def test_glide_path_narrows_outcomes() -> None:
     assert spreads[1] < 0.6 * spreads[0]
 
 
+def test_plan_without_pots_solves_from_income_alone() -> None:
+    # Regression: a household with no planner pots (no accounts yet) crashed every solve.
+    pension = Stream(
+        "db",
+        StreamKind.DB_PENSION,
+        18_000.0,
+        frequency=Frequency.ANNUAL,
+        person_id="p1",
+        start=Anchor.age("p1", 60),
+    )
+    plan = base_plan(
+        pots=(), streams=(pension,), settings=PlanSettings(n_paths=200, horizon_age_years=95)
+    )
+    res = solve(plan, "spend", retirement_age_years=60.0, n_paths=200)
+    assert res.feasible and res.monthly_spend is not None
+    # Net of income tax, £18,000 a year leaves a little over £1,300 a month.
+    assert 1_250.0 <= res.monthly_spend <= 1_500.0
+    assert res.evaluation is not None and res.evaluation.income and res.evaluation.fan
+    age = solve(plan, "age", monthly_spend=1_000.0, n_paths=200)
+    assert age.feasible and age.retirement_age_years == pytest.approx(60.0, abs=0.1)
+    # The NumPy reference handles it too.
+    eng = Engine(plan)
+    ref = run(eng, None, 216, 1_000.0, deterministic=True, collect_income=True)
+    assert int(ref.failure_month[0]) == -1
+
+
 def test_deterministic_answer_alongside_monte_carlo() -> None:
     plan = base_plan(settings=PlanSettings(n_paths=80, horizon_age_years=90))
     ev = evaluate(

@@ -314,6 +314,8 @@ class RunResult:
 def _row_sum(a: FloatArray) -> FloatArray:
     """Sum over pots (axis 1) without numpy's slow small-axis reduction."""
     n = a.shape[1]
+    if n == 0:
+        return np.zeros(a.shape[0])
     if n == 1:
         return a[:, 0].copy()
     out = a[:, 0].copy()
