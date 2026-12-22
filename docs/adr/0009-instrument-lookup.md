@@ -109,6 +109,23 @@ instrument details by hand.
   offline fake network by default (every call fails like a dropped connection) and fake providers
   where needed; "lookups off" tests fail on any call.
 
+### Prices for new instruments (issue #5, user decision 2026-12-22)
+- A new instrument had no market prices until the next refresh *after* commit (`update_prices`
+  only covers instruments with transactions), so the preview valued it at the last trade price,
+  silently: a fund bought years ago looked far off the broker's figure.
+- **Labels:** `ImportPositionOut.priced_by` (`market` | `trade` | `book_cost`) and `price_date`,
+  with a preview warning for trade-priced positions; `HoldingOut.price_is_trade` on the account
+  holdings. The app shows "trade price, <date>" under such values.
+- **Immediate fetch:** after the import endpoints that change the batch (upload, options,
+  mappings, create instruments) and after `POST /instruments`, Yahoo-priced instruments that
+  have **no prices at all** get their last 14 days of closes (`market_data.prime_prices`):
+  concurrently on the request's HTTP client (5 s timeout), best effort, failures skipped. Only
+  **Yahoo**: EODHD-priced instruments wait for the refresh (free-plan quota). These are price
+  fetches, like the nightly job's, so they don't depend on `instrument_lookup_enabled`.
+- **Commit queues a refresh** (FX, prices, revaluation) instead of a revaluation only, and
+  `update_prices` **backfills** from the first trade when the stored closes start more than a
+  week after it (e.g. only the recent ones fetched at creation).
+
 ## Consequences
 - Imports of funds outside the catalogue get names, ISINs (with EODHD), currencies, Yahoo symbols
   and a plausible split without typing. A guessed split can be wrong; it's visible until saved.

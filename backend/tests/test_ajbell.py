@@ -163,7 +163,13 @@ async def test_preview_shows_the_account_value_before_and_after(
     by_id = {p["instrument_id"]: p for p in effect["positions"]}
     assert Decimal(by_id[robotics["id"]]["quantity_after"]) == 200
     assert Decimal(by_id[robotics["id"]]["value_after_base"]) == 1000
-    assert effect["warnings"] == ["1 row with errors or unmapped instruments aren't included."]
+    assert by_id[robotics["id"]]["priced_by"] == "trade"
+    assert effect["warnings"][0] == "1 row with errors or unmapped instruments aren't included."
+    assert sorted(w.split(" has ")[0] for w in effect["warnings"][1:]) == [
+        "Example Robotics ETF",
+        "Vanguard S&P 500 UCITS ETF (USD) Dist",
+    ]
+    assert all("valued at its last trade price" in w for w in effect["warnings"][1:])
 
     # With a deposit the account tracks cash, and the trades overdraw it.
     await post_ok(

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Query, status
 
 from fireplan.auth.deps import CurrentUserDep
 from fireplan.db import DbSession
-from fireplan.jobs.triggers import JobQueueDep
+from fireplan.jobs.triggers import RefreshDep
 from fireplan.repositories.portfolio import JobRunsRepository
 from fireplan.schemas import JobRunOut, Status
 
@@ -23,8 +23,7 @@ async def list_job_runs(
 
 
 @router.post("/refresh", status_code=status.HTTP_202_ACCEPTED)
-async def refresh_now(user: CurrentUserDep, queue: JobQueueDep) -> Status:
+async def refresh_now(user: CurrentUserDep, refresh: RefreshDep) -> Status:
     """Queue an FX + price refresh and revaluation now (the worker runs it)."""
-    household = str(user.household_id)
-    await queue.defer("refresh", lock=f"refresh:{household}", household_id=household)
+    await refresh(user.household_id)
     return Status(status="queued")

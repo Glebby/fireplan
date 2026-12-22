@@ -369,6 +369,10 @@ class HoldingOut(ApiModel):
     currency: str = Field(description="Instrument quote currency.")
     price: DecimalOut | None
     price_date: date | None
+    price_is_trade: bool = Field(
+        default=False,
+        description="`price` is the last trade price, because there's no market close yet.",
+    )
     value: DecimalOut | None = Field(description="In the instrument's currency.")
     value_base: DecimalOut | None = Field(description="In the household base currency.")
     book_cost_base: DecimalOut = Field(description="Average-cost pool, in the base currency.")

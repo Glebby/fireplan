@@ -320,6 +320,7 @@ export interface paths {
          * @description Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
          *     The format (a broker export or generic CSV) is detected unless `options.source` is given.
          *     Unknown instruments are looked up online unless the household turned that off (ADR 0009).
+         *     Yahoo-priced instruments without prices get their recent closes.
          */
         post: operations["upload_import_api_imports_post"];
         delete?: never;
@@ -365,7 +366,8 @@ export interface paths {
         /**
          * Commit Import
          * @description Adds the batch's new rows to the ledger. Duplicates and ignored rows are always
-         *     skipped.
+         *     skipped. Queues a refresh (FX, prices with the full history of newly held instruments,
+         *     then revaluation).
          */
         post: operations["commit_import_api_imports__batch_id__commit_post"];
         delete?: never;
@@ -411,7 +413,7 @@ export interface paths {
          * Map Instrument
          * @description Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
          *     instrument. A catalogue line or online listing is added to the household's instruments
-         *     first if needed (an online one with a guessed asset-class split).
+         *     first if needed (an online one with a guessed asset-class split), with its recent closes.
          */
         post: operations["map_instrument_api_imports__batch_id__mappings_post"];
         delete?: never;
@@ -491,7 +493,11 @@ export interface paths {
         /** List Instruments */
         get: operations["list_instruments_api_instruments_get"];
         put?: never;
-        /** Create Instrument */
+        /**
+         * Create Instrument
+         * @description Adds an instrument (catalogue line, online search result or custom). A Yahoo-priced one
+         *     gets its recent closes straight away (best effort; the next refresh adds the history).
+         */
         post: operations["create_instrument_api_instruments_post"];
         delete?: never;
         options?: never;
@@ -1489,6 +1495,12 @@ export interface components {
             /** Price Date */
             price_date: string | null;
             /**
+             * Price Is Trade
+             * @description `price` is the last trade price, because there's no market close yet.
+             * @default false
+             */
+            price_is_trade: boolean;
+            /**
              * Quantity
              * @example 1234.56
              */
@@ -1662,6 +1674,16 @@ export interface components {
              * Format: uuid
              */
             instrument_id: string;
+            /**
+             * Price Date
+             * @description Date of the market close or trade price used.
+             */
+            price_date?: string | null;
+            /**
+             * Priced By
+             * @description How value_after_base was found: a market close, the last trade price (no market price yet), or book cost (no price or FX). null when no units are held.
+             */
+            priced_by?: ("market" | "trade" | "book_cost") | null;
             /**
              * Quantity After
              * @example 1234.56

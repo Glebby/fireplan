@@ -5,6 +5,7 @@ Never log URLs: EODHD keys travel in the query string. Errors are reduced to a s
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -35,6 +36,9 @@ EODHD_URL = "https://eodhd.com/api/eod/{symbol}"
 USER_AGENT = "Mozilla/5.0 (compatible; fireplan)"
 FX_LOOKBACK_DAYS = 31  # when nothing needs FX yet
 PRICE_OVERLAP_DAYS = 5  # re-fetch a few recent days (late corrections, holidays)
+BACKFILL_SLACK_DAYS = 7  # stored closes starting later than this after the first trade: backfill
+RECENT_PRICE_DAYS = 14  # what `prime_prices` fetches for a new instrument
+PRIME_CONCURRENCY = 6
 
 # Yahoo reports pence lines as "GBp" (and a few other minor units similarly).
 _YAHOO_CURRENCIES = {"GBp": "GBX", "GBX": "GBX"}
@@ -291,15 +295,16 @@ async def update_prices(
     )
     if not first_trade:
         return result
-    latest = dict(
-        (
+    stored = {
+        iid: (lo, hi)
+        for iid, lo, hi in (
             await db.execute(
-                select(Price.instrument_id, func.max(Price.price_date))
+                select(Price.instrument_id, func.min(Price.price_date), func.max(Price.price_date))
                 .where(Price.household_id == household_id, Price.source != PriceSource.MANUAL)
                 .group_by(Price.instrument_id)
             )
         ).all()
-    )
+    }
     instruments = (
         await db.scalars(
             select(Instrument).where(
@@ -321,9 +326,13 @@ async def update_prices(
             result.failed += 1
             result.errors.append("EODHD prices need FIREPLAN_EODHD_API_KEY")
             continue
-        start = first_trade[instrument.id] - timedelta(days=7)
-        if instrument.id in latest:
-            start = max(start, latest[instrument.id] - timedelta(days=PRICE_OVERLAP_DAYS))
+        first = first_trade[instrument.id]
+        start = first - timedelta(days=7)
+        lo_hi = stored.get(instrument.id)
+        # Continue from the last stored close, unless the stored closes start well after the
+        # first trade (e.g. only the recent ones `prime_prices` fetched): then backfill.
+        if lo_hi is not None and lo_hi[0] <= first + timedelta(days=BACKFILL_SLACK_DAYS):
+            start = max(start, lo_hi[1] - timedelta(days=PRICE_OVERLAP_DAYS))
         if start > today:
             continue
         result.instruments += 1
@@ -338,25 +347,91 @@ async def update_prices(
             result.failed += 1
             result.errors.append(describe(exc))
             continue
-        if not closes:
-            continue
-        stmt = insert(Price).values(
-            [
-                {
-                    "instrument_id": instrument.id,
-                    "price_date": d,
-                    "household_id": household_id,
-                    "close": p,
-                    "source": source,
-                }
-                for d, p in closes
-            ]
-        )
-        stmt = stmt.on_conflict_do_update(
-            index_elements=[Price.instrument_id, Price.price_date],
-            set_={"close": stmt.excluded.close, "source": stmt.excluded.source},
-            where=Price.source != PriceSource.MANUAL,
-        )
-        await db.execute(stmt)
-        result.prices += len(closes)
+        result.prices += await _store_closes(db, household_id, instrument.id, source, closes)
     return result
+
+
+async def _store_closes(
+    db: AsyncSession,
+    household_id: uuid.UUID,
+    instrument_id: uuid.UUID,
+    source: PriceSource,
+    closes: Sequence[tuple[date, Decimal]],
+) -> int:
+    """Upserts closes; manual prices are never overwritten."""
+    if not closes:
+        return 0
+    stmt = insert(Price).values(
+        [
+            {
+                "instrument_id": instrument_id,
+                "price_date": d,
+                "household_id": household_id,
+                "close": p,
+                "source": source,
+            }
+            for d, p in closes
+        ]
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[Price.instrument_id, Price.price_date],
+        set_={"close": stmt.excluded.close, "source": stmt.excluded.source},
+        where=Price.source != PriceSource.MANUAL,
+    )
+    await db.execute(stmt)
+    return len(closes)
+
+
+async def prime_prices(
+    db: AsyncSession,
+    http: httpx.AsyncClient,
+    household_id: uuid.UUID,
+    instruments: Sequence[Instrument],
+    today: date,
+) -> int:
+    """Recent Yahoo closes for instruments that have no prices yet, so a just-created
+    instrument is valued at a market price straight away rather than at its last trade price.
+    The full history follows with the next refresh (`update_prices` backfills it).
+
+    Best effort, while serving a request: the fetches run concurrently on the request's HTTP
+    client (5 s timeout); failures are skipped and the next refresh retries. EODHD-priced
+    instruments wait for the refresh (its free plan allows few calls a day). Returns the
+    number of closes stored."""
+    targets = {
+        i.id: (i, symbol)
+        for i in instruments
+        if i.price_source is PriceSource.YAHOO and (symbol := i.symbol_for(SymbolSource.YAHOO))
+    }
+    if not targets:
+        return 0
+    priced = set(
+        await db.scalars(
+            select(Price.instrument_id)
+            .where(Price.household_id == household_id, Price.instrument_id.in_(list(targets)))
+            .distinct()
+        )
+    )
+    todo = [(i, symbol) for iid, (i, symbol) in targets.items() if iid not in priced]
+    if not todo:
+        return 0
+    start = today - timedelta(days=RECENT_PRICE_DAYS)
+    semaphore = asyncio.Semaphore(PRIME_CONCURRENCY)
+
+    async def fetch(symbol: str) -> PriceSeries:
+        async with semaphore:
+            return await fetch_yahoo(http, symbol, start, today)
+
+    # No DB use while the requests run (the session isn't safe for concurrent use).
+    results = await asyncio.gather(*(fetch(s) for _, s in todo), return_exceptions=True)
+    stored = 0
+    for (instrument, symbol), series in zip(todo, results, strict=True):
+        if isinstance(series, BaseException):
+            if not isinstance(series, (httpx.HTTPError, MarketDataError, ValueError, KeyError)):
+                raise series
+            continue
+        try:
+            closes = _to_instrument_currency(series, instrument.currency, symbol)
+        except MarketDataError:
+            continue
+        stored += await _store_closes(db, household_id, instrument.id, PriceSource.YAHOO, closes)
+    return stored

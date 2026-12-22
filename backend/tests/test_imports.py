@@ -81,7 +81,7 @@ async def test_stage_map_commit_reimport_and_undo(
     assert committed["created"] == 4
     assert committed["batch"]["status"] == "committed"
     assert committed["batch"]["transactions"] == 4
-    assert queue.tasks() == ["revalue"]
+    assert queue.tasks() == ["refresh"]  # prices (with new instruments' history), revaluation
 
     holdings = (
         await client.get(f"/api/accounts/{account['id']}/holdings", params={"as_of": "2025-02-01"})

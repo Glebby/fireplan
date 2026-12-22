@@ -250,7 +250,24 @@ function EffectCard({ preview, effect }: { preview: ImportPreview; effect: Impor
                 title: "Value after",
                 width: 130,
                 align: "right",
-                render: (p) => (p.value_after_base == null ? "—" : formatMoney(p.value_after_base, base)),
+                render: (p) => {
+                  if (p.value_after_base == null) return "—";
+                  const value = formatMoney(p.value_after_base, base);
+                  const note =
+                    p.priced_by === "trade"
+                      ? `trade price${p.price_date ? `, ${formatDate(p.price_date)}` : ""}`
+                      : p.priced_by === "book_cost"
+                        ? "book cost"
+                        : null;
+                  return note ? (
+                    <View className="items-end">
+                      <Text className="text-sm text-slate-900">{value}</Text>
+                      <Text className="text-xs text-amber-700">{note}</Text>
+                    </View>
+                  ) : (
+                    value
+                  );
+                },
               },
             ]}
           />

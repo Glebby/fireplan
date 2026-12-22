@@ -93,8 +93,11 @@ def searched(network: FakeNetwork, host: str = YAHOO_SEARCH_HOST) -> list[str]:
 
 
 def charted(network: FakeNetwork) -> list[str]:
+    """Symbols whose quote currency was checked (chart calls without a price range)."""
     return [
-        r.url.path.rsplit("/", 1)[1] for r in network.requests if r.url.host == YAHOO_CHART_HOST
+        r.url.path.rsplit("/", 1)[1]
+        for r in network.requests
+        if r.url.host == YAHOO_CHART_HOST and "period1" not in r.url.params
     ]
 
 
