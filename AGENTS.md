@@ -3,7 +3,12 @@
 Self-hosted, open-source (AGPL-3.0-only) household portfolio tracker and UK retirement planner.
 Working name; the public name is still to be decided.
 
+## Keep the user involved
+
+If there are ambiguities or few variants of a solution, stop and ask the user.
+
 ## Read first
+
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
 - `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
   is done** (web only; `docs/assumptions.md` signed off). Next: M4 (brokers).
@@ -14,14 +19,16 @@ Working name; the public name is still to be decided.
   explicitly. v2 features each get their own design ("grill") session before building.
 
 ## Layout
+
 `backend/` (FastAPI, package `fireplan`) · `engine/` (pure `fireplan_engine`, no I/O) ·
 `packages/api-client/` (generated) · `apps/mobile/` (Expo SDK 58, Expo Router, NativeWind 4, TanStack Query) ·
 `docker/` · `docs/`. uv workspace (Python) + pnpm workspace (JS).
 
 ## Conventions (enforced by review/CI)
+
 - Money: `NUMERIC(20,6)` / `Decimal` / JSON strings. Floats only inside `engine` (ADR 0002).
   Request fields use the strict `DecimalStr` (rejects >6 places); response fields the server
-  *computes* (FX conversions, average cost) use `DecimalOut`, which rounds to 6 places. The app
+  _computes_ (FX conversions, average cost) use `DecimalOut`, which rounds to 6 places. The app
   formats these strings without floats (`apps/mobile/src/lib/money.ts`).
 - Household-owned tables are accessed only through `repositories/` (ADR 0005), and every new
   household-owned endpoint needs cross-household isolation tests.
@@ -35,12 +42,14 @@ Working name; the public name is still to be decided.
   (`docs/assumptions.md`).
 
 ## Checks before committing
+
 ```
 uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src backend/tests ; uv run pytest
 pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 ```
 
 ## Environment (Windows dev machine)
+
 - Shell is Windows PowerShell 5.1. `Set-Content -Encoding utf8` writes a **BOM**, and `Get-Content`
   round-trips mangle non-ASCII text (em dashes) and break TOML. Edit files with the file tools, or with
   Python `write_text(..., newline="\n")`. Inline `python -c` scripts with quotes or backticks get mangled
@@ -63,6 +72,7 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 - `.env` holds the user's real config (Google OAuth client, local admin). Never print its values.
 
 ## Outstanding items
+
 - [ ] **NativeWind 4.2.7 officially supports Expo SDK ≤ 57.** It works on web with SDK 58, but before
       native builds (v2) either move to NativeWind 5 (RC as of Dec 2026) or pin Expo SDK 57.
 - [ ] **No git remote yet.** When the repo goes to GitHub: replace the placeholder image registry
