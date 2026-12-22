@@ -1232,6 +1232,12 @@
             ],
             "title": "Price Date"
           },
+          "price_is_trade": {
+            "default": false,
+            "description": "`price` is the last trade price, because there's no market close yet.",
+            "title": "Price Is Trade",
+            "type": "boolean"
+          },
           "quantity": {
             "examples": [
               "1234.56"
@@ -1641,6 +1647,36 @@
             "format": "uuid",
             "title": "Instrument Id",
             "type": "string"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date of the market close or trade price used.",
+            "title": "Price Date"
+          },
+          "priced_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "market",
+                  "trade",
+                  "book_cost"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How value_after_base was found: a market close, the last trade price (no market price yet), or book cost (no price or FX). null when no units are held.",
+            "title": "Priced By"
           },
           "quantity_after": {
             "examples": [
@@ -5998,7 +6034,7 @@
         ]
       },
       "post": {
-        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.\nUnknown instruments are looked up online unless the household turned that off (ADR 0009).",
+        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.\nUnknown instruments are looked up online unless the household turned that off (ADR 0009).\nYahoo-priced instruments without prices get their recent closes.",
         "operationId": "upload_import_api_imports_post",
         "requestBody": {
           "content": {
@@ -6124,7 +6160,7 @@
     },
     "/api/imports/{batch_id}/commit": {
       "post": {
-        "description": "Adds the batch's new rows to the ledger. Duplicates and ignored rows are always\nskipped.",
+        "description": "Adds the batch's new rows to the ledger. Duplicates and ignored rows are always\nskipped. Queues a refresh (FX, prices with the full history of newly held instruments,\nthen revaluation).",
         "operationId": "commit_import_api_imports__batch_id__commit_post",
         "parameters": [
           {
@@ -6251,7 +6287,7 @@
     },
     "/api/imports/{batch_id}/mappings": {
       "post": {
-        "description": "Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an\ninstrument. A catalogue line or online listing is added to the household's instruments\nfirst if needed (an online one with a guessed asset-class split).",
+        "description": "Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an\ninstrument. A catalogue line or online listing is added to the household's instruments\nfirst if needed (an online one with a guessed asset-class split), with its recent closes.",
         "operationId": "map_instrument_api_imports__batch_id__mappings_post",
         "parameters": [
           {
@@ -6475,6 +6511,7 @@
         ]
       },
       "post": {
+        "description": "Adds an instrument (catalogue line, online search result or custom). A Yahoo-priced one\ngets its recent closes straight away (best effort; the next refresh adds the history).",
         "operationId": "create_instrument_api_instruments_post",
         "requestBody": {
           "content": {

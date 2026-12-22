@@ -29,3 +29,16 @@ def get_revalue(queue: JobQueueDep) -> Revalue:
 
 
 RevaluateDep = Annotated[Revalue, Depends(get_revalue)]
+
+
+def get_refresh(queue: JobQueueDep) -> Revalue:
+    """Queues FX + prices + revaluation (the "Refresh now" job) for a household."""
+
+    async def refresh(household_id: uuid.UUID) -> None:
+        household = str(household_id)
+        await queue.defer("refresh", lock=f"refresh:{household}", household_id=household)
+
+    return refresh
+
+
+RefreshDep = Annotated[Revalue, Depends(get_refresh)]

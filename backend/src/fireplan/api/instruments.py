@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
@@ -24,7 +25,7 @@ from fireplan.models import (
     PriceSource,
     SymbolSource,
 )
-from fireplan.portfolio import asset_guess, catalogue, creation
+from fireplan.portfolio import asset_guess, catalogue, creation, market_data
 from fireplan.portfolio import lookup as lk
 from fireplan.repositories.portfolio import (
     InstrumentLookupsRepository,
@@ -66,6 +67,23 @@ async def get_lookup(request: Request, user: CurrentUserDep, db: DbSession) -> l
 
 
 LookupDep = Annotated[lk.Lookup, Depends(get_lookup)]
+
+
+def get_http(request: Request) -> httpx.AsyncClient:
+    """The app's client for outbound calls made while serving a request (5 s timeout)."""
+    http: httpx.AsyncClient = request.app.state.http
+    return http
+
+
+HttpDep = Annotated[httpx.AsyncClient, Depends(get_http)]
+
+
+async def price_new(
+    db: DbSession, http: httpx.AsyncClient, household_id: uuid.UUID, instruments: list[Instrument]
+) -> None:
+    """Recent closes for just-created Yahoo-priced instruments (best effort), committed."""
+    if await market_data.prime_prices(db, http, household_id, instruments, date.today()):
+        await db.commit()
 
 
 async def online_hit(lookup: lk.Lookup, ref: OnlineRef) -> lk.Hit:
@@ -171,7 +189,7 @@ async def lookup_instruments(
 
 async def _create_online(
     ref: OnlineRef, lookup: lk.Lookup, user: CurrentUserDep, db: DbSession
-) -> InstrumentOut:
+) -> Instrument:
     hit = await online_hit(lookup, ref)
     try:
         instrument, created = await creation.from_hit(
@@ -183,13 +201,28 @@ async def _create_online(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _CONFLICT) from exc
-    return InstrumentOut.model_validate(instrument)
+    return instrument
 
 
 @router.post("/instruments", status_code=status.HTTP_201_CREATED, responses={409: {}, 422: {}})
 async def create_instrument(
-    body: InstrumentCreate, user: CurrentUserDep, db: DbSession, lookup: LookupDep
+    body: InstrumentCreate,
+    user: CurrentUserDep,
+    db: DbSession,
+    lookup: LookupDep,
+    http: HttpDep,
 ) -> InstrumentOut:
+    """Adds an instrument (catalogue line, online search result or custom). A Yahoo-priced one
+    gets its recent closes straight away (best effort; the next refresh adds the history)."""
+    instrument = await _add_instrument(body, user, db, lookup)
+    out = InstrumentOut.model_validate(instrument)
+    await price_new(db, http, user.household_id, [instrument])
+    return out
+
+
+async def _add_instrument(
+    body: InstrumentCreate, user: CurrentUserDep, db: DbSession, lookup: lk.Lookup
+) -> Instrument:
     if body.online is not None:
         return await _create_online(body.online, lookup, user, db)
     entry = catalogue.find(ticker=body.catalogue_ticker, isin=body.isin)
@@ -239,7 +272,7 @@ async def create_instrument(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _CONFLICT) from exc
-    return InstrumentOut.model_validate(instrument)
+    return instrument
 
 
 @router.get("/instruments/{instrument_id}", responses=_NOT_FOUND)

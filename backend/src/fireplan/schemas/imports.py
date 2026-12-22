@@ -121,6 +121,14 @@ class ImportPositionOut(ApiModel):
     value_after_base: DecimalOut | None = Field(
         description="Units at the latest price, else book cost (as in the total)."
     )
+    priced_by: Literal["market", "trade", "book_cost"] | None = Field(
+        default=None,
+        description="How value_after_base was found: a market close, the last trade price "
+        "(no market price yet), or book cost (no price or FX). null when no units are held.",
+    )
+    price_date: date | None = Field(
+        default=None, description="Date of the market close or trade price used."
+    )
 
 
 class ImportEffectOut(ApiModel):

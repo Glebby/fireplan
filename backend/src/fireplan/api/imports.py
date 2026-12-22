@@ -13,19 +13,20 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
+import httpx
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from fireplan.api.accounts import get_account_or_404
-from fireplan.api.instruments import LookupDep, online_hit
+from fireplan.api.instruments import HttpDep, LookupDep, online_hit, price_new
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
 from fireplan.db import DbSession
-from fireplan.jobs.triggers import RevaluateDep
+from fireplan.jobs.triggers import RefreshDep, RevaluateDep
 from fireplan.models import (
     Account,
     AccountKind,
@@ -166,6 +167,22 @@ async def _stage(
     await db.flush()
     await _resolve(db, batch)
     await _look_up_unmapped(db, batch, lookup)
+
+
+async def _price_new_instruments(
+    db: DbSession, batch: ImportBatch, http: httpx.AsyncClient
+) -> None:
+    """Recent closes for the batch's Yahoo-priced instruments that have no prices yet (just
+    created, typically), so the preview values them at a market price rather than the last
+    trade price. Best effort; committed. Call after the batch's changes are committed."""
+    rows = await ImportBatchesRepository(db, batch.household_id).rows(batch.id)
+    ids = {r.instrument_id for r in rows if r.instrument_id}
+    if not ids:
+        return
+    instruments = [
+        i for i in await InstrumentsRepository(db, batch.household_id).list() if i.id in ids
+    ]
+    await price_new(db, http, batch.household_id, instruments)
 
 
 def _exchange_ticker(u: UnmappedInstrumentOut) -> str | None:
@@ -556,18 +573,31 @@ def _effect(
         q_before = before.positions[iid].quantity if iid in before.positions else Decimal(0)
         q_after = pos_after.quantity if pos_after else Decimal(0)
         value: Decimal | None = Decimal(0)
+        priced_by: Literal["market", "trade", "book_cost"] | None = None
+        quote = valuer_after.prices.quote(iid, today) if q_after else None
         if q_after:
             value = valuer_after.units_value(iid, q_after, today)[0]
-            if value is None and pos_after:
-                value = pos_after.cost_base  # book cost, as in the total
+            if value is None or quote is None:
+                priced_by = "book_cost"
+                if value is None and pos_after:
+                    value = pos_after.cost_base  # book cost, as in the total
+            else:
+                priced_by = "trade" if quote.estimated else "market"
         positions.append(
             ImportPositionOut(
                 instrument_id=iid,
                 quantity_before=q_before,
                 quantity_after=q_after,
                 value_after_base=value,
+                priced_by=priced_by,
+                price_date=quote.price_date if quote and priced_by != "book_cost" else None,
             )
         )
+        if priced_by == "trade" and quote:
+            warnings.append(
+                f"{name(iid)} has no market price yet, so it's valued at its last trade price "
+                f"({quote.price_date:%d %b %Y}). Prices are fetched by the next refresh."
+            )
         if q_after < 0:
             warnings.append(
                 f"{name(iid)}: the account would hold {format_decimal(q_after)} units. More "
@@ -873,11 +903,13 @@ async def upload_import(
     account_id: Annotated[uuid.UUID, Form()],
     file: Annotated[UploadFile, File(description="CSV file (UTF-8 or Windows-1252, max 5 MB)")],
     lookup: LookupDep,
+    http: HttpDep,
     options: Annotated[str | None, Form(description="ImportOptions as JSON")] = None,
 ) -> ImportPreviewOut:
     """Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
     The format (a broker export or generic CSV) is detected unless `options.source` is given.
-    Unknown instruments are looked up online unless the household turned that off (ADR 0009)."""
+    Unknown instruments are looked up online unless the household turned that off (ADR 0009).
+    Yahoo-priced instruments without prices get their recent closes."""
     account = await _account(db, user, account_id)
     try:
         opts = ImportOptions.model_validate(json.loads(options)) if options else ImportOptions()
@@ -899,6 +931,7 @@ async def upload_import(
     )
     await _stage(db, batch, account, opts, lookup)
     await db.commit()
+    await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -917,7 +950,12 @@ async def get_import(
 
 @router.put("/{batch_id}/options", responses={404: {}, 409: {}, 422: {}})
 async def set_import_options(
-    batch_id: uuid.UUID, body: ImportOptions, user: CurrentUserDep, db: DbSession, lookup: LookupDep
+    batch_id: uuid.UUID,
+    body: ImportOptions,
+    user: CurrentUserDep,
+    db: DbSession,
+    lookup: LookupDep,
+    http: HttpDep,
 ) -> ImportPreviewOut:
     """Re-parses the original file with another format, column mapping or date format.
     Without `source`, the batch keeps its current format."""
@@ -928,6 +966,7 @@ async def set_import_options(
         body = body.model_copy(update={"source": _source(batch)})
     await _stage(db, batch, account, body, lookup)
     await db.commit()
+    await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -938,10 +977,11 @@ async def map_instrument(
     user: CurrentUserDep,
     db: DbSession,
     lookup: LookupDep,
+    http: HttpDep,
 ) -> ImportPreviewOut:
     """Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
     instrument. A catalogue line or online listing is added to the household's instruments
-    first if needed (an online one with a guessed asset-class split)."""
+    first if needed (an online one with a guessed asset-class split), with its recent closes."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
     repo = InstrumentsRepository(db, user.household_id)
@@ -974,6 +1014,7 @@ async def map_instrument(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't save the mapping") from exc
+    await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1080,6 +1121,7 @@ async def create_unmapped_instruments(
     user: CurrentUserDep,
     db: DbSession,
     lookup: LookupDep,
+    http: HttpDep,
     body: CreateInstrumentsIn | None = None,
 ) -> ImportPreviewOut:
     """Creates instruments for unmapped keys (`body.keys`, else those with `create_default`).
@@ -1112,6 +1154,7 @@ async def create_unmapped_instruments(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't create the instruments") from exc
+    await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1121,10 +1164,11 @@ async def commit_import(
     body: ImportCommitIn,
     user: CurrentUserDep,
     db: DbSession,
-    revalue: RevaluateDep,
+    refresh: RefreshDep,
 ) -> ImportCommitOut:
     """Adds the batch's new rows to the ledger. Duplicates and ignored rows are always
-    skipped."""
+    skipped. Queues a refresh (FX, prices with the full history of newly held instruments,
+    then revaluation)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
     rows = await _resolve(db, batch)
@@ -1169,7 +1213,7 @@ async def commit_import(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The ledger changed while committing; try again"
         ) from exc
-    await revalue(user.household_id)
+    await refresh(user.household_id)
     return ImportCommitOut(
         batch=await _batch_out(db, batch, list(rows)), created=len(planned), prices_recorded=prices
     )

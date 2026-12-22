@@ -445,6 +445,7 @@ async def get_holdings(
                     currency=instrument.currency,
                     price=quote.price if quote else None,
                     price_date=quote.price_date if quote else None,
+                    price_is_trade=bool(quote and quote.estimated),
                     value=value,
                     value_base=value_base,
                     book_cost_base=pos.cost_base,

@@ -65,6 +65,12 @@ export function HoldingsCard({ account }: { account: Account }) {
         {data.missing.map((m) => (
           <Notice key={m} tone="warning" message={m} />
         ))}
+        {data.holdings.some((h) => h.price_is_trade) ? (
+          <Notice
+            tone="warning"
+            message="Some holdings have no market price yet, so they're valued at their last trade price. Prices are fetched by the evening refresh or Refresh now on the dashboard."
+          />
+        ) : null}
         <DataTable<Holding>
           rows={data.holdings}
           rowKey={(h) => h.instrument_id}
@@ -77,7 +83,19 @@ export function HoldingsCard({ account }: { account: Account }) {
               title: "Price",
               width: 110,
               align: "right",
-              render: (h) => (h.price ? formatPrice(h.price, h.currency) : "—"),
+              render: (h) =>
+                h.price ? (
+                  h.price_is_trade && h.price_date ? (
+                    <View className="items-end">
+                      <Text className="text-sm text-slate-900">{formatPrice(h.price, h.currency)}</Text>
+                      <Text className="text-xs text-amber-700">{`trade price, ${formatDate(h.price_date)}`}</Text>
+                    </View>
+                  ) : (
+                    formatPrice(h.price, h.currency)
+                  )
+                ) : (
+                  "—"
+                ),
             },
             { key: "value", title: "Value", width: 120, align: "right", render: (h) => formatMoney(h.value_base, base) },
             { key: "cost", title: "Book cost", width: 120, align: "right", render: (h) => formatMoney(h.book_cost_base, base) },
