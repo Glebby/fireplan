@@ -3,7 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 
 import { useHousehold, useUpdateHousehold } from "@/api/queries";
-import { Button, Card, ErrorState, LoadingState, Notice, Stat, TextField } from "@/components";
+import { Button, Card, Checkbox, ErrorState, LoadingState, Notice, Stat, TextField } from "@/components";
 import { useIsAdmin } from "@/features/auth/me-context";
 
 const JURISDICTIONS: Record<string, string> = { uk: "United Kingdom" };
@@ -32,10 +32,30 @@ export function HouseholdSection() {
               label="Jurisdiction"
               value={JURISDICTIONS[household.data.jurisdiction.toLowerCase()] ?? household.data.jurisdiction}
             />
+            {isAdmin ? null : (
+              <Stat label="Online instrument lookup" value={household.data.instrument_lookup_enabled ? "On" : "Off"} />
+            )}
           </View>
+          {isAdmin ? <LookupToggle household={household.data} /> : null}
         </View>
       )}
     </Card>
+  );
+}
+
+function LookupToggle({ household }: { household: Household }) {
+  const update = useUpdateHousehold();
+  return (
+    <View className="gap-2">
+      <Checkbox
+        label="Look up instruments online (Yahoo; EODHD if configured)"
+        hint="Fund names, tickers and ISINs from your imports and searches are sent to find listings. Amounts and holdings never are."
+        checked={household.instrument_lookup_enabled}
+        disabled={update.isPending}
+        onChange={(checked) => update.mutate({ instrument_lookup_enabled: checked })}
+      />
+      {update.error ? <Notice tone="error" message={update.error.message} /> : null}
+    </View>
   );
 }
 

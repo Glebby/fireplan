@@ -21,6 +21,7 @@ export const portfolioKeys = {
   tags: ["tags"] as const,
   instruments: ["instruments"] as const,
   catalogue: (q: string) => ["catalogue", q] as const,
+  lookup: (q: string) => ["instrument-lookup", q] as const,
   prices: (instrumentId: string) => ["prices", instrumentId] as const,
   ledger: ["ledger"] as const,
   transactions: (accountId: string, page: number) => ["ledger", "transactions", accountId, page] as const,
@@ -121,6 +122,18 @@ export function useCatalogue(q: string) {
     queryFn: () => unwrap(api.GET("/api/catalogue/instruments", { params: { query: { q: q || null } } })),
     staleTime: Infinity,
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Online search (Yahoo, or EODHD if configured). Runs only for a submitted, non-empty query:
+ * each new query is sent to the provider (the server caches results for 30 days). */
+export function useInstrumentLookup(q: string) {
+  return useQuery({
+    queryKey: portfolioKeys.lookup(q),
+    queryFn: () => unwrap(api.GET("/api/instruments/lookup", { params: { query: { q } } })),
+    enabled: q.length >= 2,
+    staleTime: Infinity,
+    retry: false,
   });
 }
 

@@ -390,9 +390,9 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
             />
             <Text className="text-sm text-slate-500">
               For entries with an ISIN or exchange ticker, and names nothing resembles. Known ETFs get their details from the
-              catalogue, other tickers get Yahoo prices, and the rest are named after the file with manual prices and asset
-              class &quot;other&quot;. Check them on the Instruments page. Names with suggestions are left for you to confirm or
-              create one by one.
+              catalogue, others from an online listing when one is found (unless lookups are off in Settings), and the rest
+              are named after the file. Asset classes not from the catalogue are guessed from the name: check them on the
+              Instruments page. Names with suggestions are left for you to confirm or create one by one.
             </Text>
           </View>
         ) : null}
@@ -424,7 +424,9 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
               <Button
                 title="Map"
                 disabled={!choice[u.key]}
-                loading={map.isPending && map.variables.key === u.key && !map.variables.catalogue_ticker}
+                loading={
+                  map.isPending && map.variables.key === u.key && !map.variables.catalogue_ticker && !map.variables.online
+                }
                 onPress={() => {
                   const instrumentId = choice[u.key];
                   if (instrumentId) map.mutate({ key: u.key, instrument_id: instrumentId });
@@ -438,15 +440,15 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
                 onPress={() => createAll.mutate([u.key])}
               />
             </View>
-            {u.suggestions.length ? (
+            {u.suggestions.some((s) => s.source !== "online") ? (
               <View className="flex-row flex-wrap items-center gap-2">
                 <Text className="text-sm text-slate-500">Looks like:</Text>
-                {u.suggestions.map((s) => (
+                {u.suggestions.filter((s) => s.source !== "online").map((s) => (
                   <Button
                     key={s.instrument_id ?? s.catalogue_ticker ?? s.name}
                     size="sm"
                     variant="secondary"
-                    title={`${s.name} (${s.catalogue_ticker ? `${s.catalogue_ticker}, ` : ""}${s.currency}) · ${s.score}%`}
+                    title={`${s.name} (${[s.catalogue_ticker, s.currency].filter(Boolean).join(", ")}) · ${s.score}%`}
                     accessibilityLabel={
                       s.catalogue_ticker
                         ? `Add ${s.name} from the catalogue and map ${u.key} to it`
@@ -467,6 +469,30 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
                     }
                   />
                 ))}
+              </View>
+            ) : null}
+            {u.suggestions.some((s) => s.source === "online") ? (
+              <View className="gap-1.5">
+                <Text className="text-sm text-slate-500">Found online (creates the instrument, asset class guessed):</Text>
+                {u.suggestions
+                  .filter((s) => s.source === "online" && s.provider && s.symbol)
+                  .map((s) => (
+                    <View key={`${s.provider}:${s.symbol}`} className="flex-row flex-wrap items-center gap-2">
+                      <Badge label="Online" tone="brand" />
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        title={`${s.name} (${[s.ticker, s.exchange, s.currency, s.isin].filter(Boolean).join(" · ")}) · ${s.score}%`}
+                        accessibilityLabel={`Create ${s.name} (${s.symbol}) from the online listing and map ${u.key} to it`}
+                        loading={map.isPending && map.variables.key === u.key && map.variables.online?.symbol === s.symbol}
+                        onPress={() => {
+                          if (s.provider && s.symbol) {
+                            map.mutate({ key: u.key, online: { provider: s.provider, symbol: s.symbol } });
+                          }
+                        }}
+                      />
+                    </View>
+                  ))}
               </View>
             ) : null}
           </View>

@@ -2226,6 +2226,12 @@ export interface components {
             account_ids: string[];
             /** Allocation */
             allocation: components["schemas"]["AllocationOut"][];
+            /**
+             * Allocation Guessed
+             * @description Holds an instrument whose asset-class split was guessed from its name.
+             * @default false
+             */
+            allocation_guessed: boolean;
             /** Cost Basis */
             cost_basis?: string | null;
             /**

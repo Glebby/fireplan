@@ -58,6 +58,11 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   the file with manual prices, asset class `other` and kind `etf` when the name says ETF. Names with
   suggestions are created only one by one ("Create new"), which also works for an already mapped
   name (it replaces the saved mapping).
+  *Amended by ADR 0009:* every key is **looked up online first** (ISIN, else exchange ticker, else
+  name). After the catalogue, the best online listing supplies the instrument; only when nothing is
+  found is it created from the file, now with an asset class **guessed from the name** (flagged
+  until saved) instead of `other`. Online name matches count as suggestions. Exact identifier hits
+  (one LSE sterling listing) are mapped automatically during staging.
 - The preview lists every **mapped** name with "Change". It warns when the file's ticker contradicts
   the instrument's Yahoo symbol, or when the rows' prices are more than 2.5x away from the
   instrument's market closes, its other trades, or (failing both) other names mapped to it

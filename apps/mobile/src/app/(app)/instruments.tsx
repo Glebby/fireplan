@@ -1,8 +1,15 @@
-import type { CatalogueEntry, Instrument } from "@fireplan/api-client";
+import type { CatalogueEntry, Instrument, LookupHit } from "@fireplan/api-client";
 import { useState } from "react";
-import { View } from "react-native";
+import { Text, View } from "react-native";
 
-import { useCatalogue, useCreateInstrument, useDeleteInstrument, useInstruments } from "@/api/portfolio";
+import {
+  useCatalogue,
+  useCreateInstrument,
+  useDeleteInstrument,
+  useInstrumentLookup,
+  useInstruments,
+} from "@/api/portfolio";
+import { useHousehold } from "@/api/queries";
 import {
   Badge,
   Button,
@@ -14,11 +21,12 @@ import {
   LoadingState,
   Notice,
   Screen,
+  SegmentedControl,
   TextField,
 } from "@/components";
 import { InstrumentForm } from "@/features/instruments/InstrumentForm";
 import { PricesPanel } from "@/features/instruments/PricesPanel";
-import { ASSET_CLASS_LABELS, PRICE_SOURCE_LABELS } from "@/lib/labels";
+import { ASSET_CLASS_LABELS, INSTRUMENT_KIND_LABELS, PRICE_SOURCE_LABELS } from "@/lib/labels";
 import { fractionToPercent } from "@/lib/money";
 
 function allocationSummary(allocation: { asset_class: keyof typeof ASSET_CLASS_LABELS; weight: string }[]) {
@@ -32,13 +40,19 @@ export default function InstrumentsScreen() {
   const remove = useDeleteInstrument();
   const [panel, setPanel] = useState<Panel>(null);
   const [deleting, setDeleting] = useState<Instrument | null>(null);
-  const list = instruments.data ?? [];
+  const [filter, setFilter] = useState<"all" | "guessed">("all");
+  const all = instruments.data ?? [];
+  const guessed = all.filter((i) => i.allocation_guessed).length;
+  const list = filter === "guessed" ? all.filter((i) => i.allocation_guessed) : all;
 
   return (
     <Screen title="Instruments" subtitle="Funds, ETFs, shares and bonds you hold, with their asset-class split.">
-      <CatalogueCard owned={list} onCustom={() => setPanel({ mode: "custom" })} />
+      <AddInstrumentCard owned={all} onCustom={() => setPanel({ mode: "custom" })} />
 
-      <Card title="Your instruments">
+      <Card
+        title="Your instruments"
+        action={guessed ? <Badge label={`${guessed} asset class${guessed === 1 ? "" : "es"} to check`} tone="warning" /> : undefined}
+      >
         {panel ? (
           <View className="mb-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
             {panel.mode === "prices" ? (
@@ -50,6 +64,25 @@ export default function InstrumentsScreen() {
                 onDone={() => setPanel(null)}
               />
             )}
+          </View>
+        ) : null}
+        {guessed ? (
+          <View className="mb-3 gap-2">
+            <SegmentedControl
+              label="Show"
+              options={[
+                { value: "all", label: `All (${all.length})` },
+                { value: "guessed", label: `Asset class guessed (${guessed})` },
+              ]}
+              value={filter}
+              onChange={setFilter}
+            />
+            {filter === "guessed" ? (
+              <Text className="text-sm text-slate-600">
+                These splits were guessed from the instrument&apos;s name. Check each one with Edit and save it, so the
+                planner uses the right asset classes.
+              </Text>
+            ) : null}
           </View>
         ) : null}
         {instruments.isPending ? (
@@ -73,9 +106,12 @@ export default function InstrumentsScreen() {
                 ]
                   .filter(Boolean)
                   .join(" · ")}
-                badges={instrument.symbols.map((s) => (
-                  <Badge key={`${s.source}:${s.symbol}`} label={s.symbol} />
-                ))}
+                badges={[
+                  ...(instrument.allocation_guessed
+                    ? [<Badge key="guessed" label="Asset class guessed — check" tone="warning" />]
+                    : []),
+                  ...instrument.symbols.map((s) => <Badge key={`${s.source}:${s.symbol}`} label={s.symbol} />),
+                ]}
                 actions={
                   <>
                     <Button title="Prices" size="sm" variant="ghost" onPress={() => setPanel({ mode: "prices", instrument })} />
@@ -112,25 +148,56 @@ export default function InstrumentsScreen() {
   );
 }
 
-function CatalogueCard({ owned, onCustom }: { owned: Instrument[]; onCustom: () => void }) {
+function AddInstrumentCard({ owned, onCustom }: { owned: Instrument[]; onCustom: () => void }) {
   const [query, setQuery] = useState("");
+  const [searched, setSearched] = useState("");
   const catalogue = useCatalogue(query.trim());
+  const household = useHousehold();
+  const lookupEnabled = household.data?.instrument_lookup_enabled ?? false;
+  const online = useInstrumentLookup(lookupEnabled ? searched : "");
   const create = useCreateInstrument();
   const has = (e: CatalogueEntry) => owned.some((i) => i.isin === e.isin && i.currency === e.currency);
+  const hasHit = (h: LookupHit) =>
+    owned.some((i) =>
+      i.symbols.some((s) => s.symbol === h.symbol || (h.exchange === "LSE" && s.source === "yahoo" && s.symbol === `${h.ticker}.L`)),
+    );
+  const search = () => setSearched(query.trim());
+  const hits = online.data?.hits ?? [];
 
   return (
     <Card
       title="Add an instrument"
-      description="Common UK ETFs and funds come with their ISIN, Yahoo symbol and asset-class split filled in."
+      description="Common UK ETFs and funds come with their ISIN, Yahoo symbol and asset-class split filled in. For anything else, search online."
       action={<Button title="Custom instrument" size="sm" variant="secondary" onPress={onCustom} />}
     >
       <View className="gap-3">
-        <TextField label="Search the catalogue" value={query} onChangeText={setQuery} placeholder="Name, ticker or ISIN" />
+        <View className="flex-row flex-wrap items-end gap-3">
+          <TextField
+            label="Search the catalogue"
+            value={query}
+            onChangeText={setQuery}
+            onSubmitEditing={lookupEnabled ? search : undefined}
+            placeholder="Name, ticker or ISIN"
+            className="min-w-[240px] flex-1"
+          />
+          {lookupEnabled ? (
+            <Button
+              title="Search online"
+              variant="secondary"
+              disabled={query.trim().length < 2}
+              loading={online.isFetching}
+              onPress={search}
+            />
+          ) : null}
+        </View>
+        {!lookupEnabled && household.data ? (
+          <Text className="text-sm text-slate-500">Online search is turned off in Settings.</Text>
+        ) : null}
         {create.error ? <Notice tone="error" message={create.error.message} /> : null}
         {(catalogue.data ?? []).slice(0, query.trim() ? 20 : 6).map((entry, index, rows) => (
           <ListRow
             key={entry.ticker}
-            last={index === rows.length - 1}
+            last={index === rows.length - 1 && !searched}
             title={`${entry.ticker} · ${entry.name}`}
             subtitle={`${entry.isin} · ${entry.currency} · ${allocationSummary(entry.allocation)}`}
             actions={
@@ -147,6 +214,44 @@ function CatalogueCard({ owned, onCustom }: { owned: Instrument[]; onCustom: () 
             }
           />
         ))}
+        {lookupEnabled && searched ? (
+          <View className="gap-2 border-t border-slate-200 pt-3">
+            <Text className="text-sm font-medium text-slate-700">{`Found online for “${searched}”`}</Text>
+            {online.isError ? <Notice tone="error" message={online.error.message} /> : null}
+            {online.isSuccess && hits.length === 0 ? (
+              <Text className="text-sm text-slate-500">Nothing found. Try the ticker or ISIN, or add a custom instrument.</Text>
+            ) : null}
+            {hits.slice(0, 10).map((hit, index, rows) => (
+              <ListRow
+                key={`${hit.provider}:${hit.symbol}`}
+                last={index === rows.length - 1}
+                title={hit.name}
+                subtitle={[
+                  [hit.ticker, hit.exchange, hit.currency].filter(Boolean).join(" · "),
+                  hit.isin,
+                  INSTRUMENT_KIND_LABELS[hit.kind],
+                  `${allocationSummary(hit.allocation)} (guessed)`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                badges={[<Badge key="online" label="Online" tone="brand" />]}
+                actions={
+                  hasHit(hit) ? (
+                    <Badge label="Added" tone="success" />
+                  ) : (
+                    <Button
+                      title="Add"
+                      size="sm"
+                      accessibilityLabel={`Add ${hit.name} (${hit.symbol})`}
+                      loading={create.isPending && create.variables.online?.symbol === hit.symbol}
+                      onPress={() => create.mutate({ online: { provider: hit.provider, symbol: hit.symbol } })}
+                    />
+                  )
+                }
+              />
+            ))}
+          </View>
+        ) : null}
       </View>
     </Card>
   );

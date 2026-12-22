@@ -50,12 +50,15 @@ takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious 
 - [x] AJ Bell transaction-history parser (from samples)
 - [x] Import preview: account value now vs after, mapped names with "Change", price/ticker checks
 - [x] AJ Bell holdings (portfolio) CSV: reconcile units and cash, create instruments from tickers
+- [x] Online instrument lookup (Yahoo; EODHD first if configured): suggestions, auto-map of exact
+      identifier hits, lookup-first creation, guessed asset classes, household opt-out (ADR 0009)
 - [ ] Providers table (replaces free-text `accounts.provider`)
 - [ ] IBKR Flex Web Service sync (query config documented) + Flex XML upload
 - [ ] HL CSV parser (from samples)
 - [ ] Split/consolidation tool + instrument merge (duplicates) and dated conversion
 
-Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md`.
+Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md` and
+`docs/adr/0009-instrument-lookup.md`.
 
 ### M5 — Dashboard polish
 - [ ] XIRR / TWR, allocation breakdowns, income chart, merged holdings

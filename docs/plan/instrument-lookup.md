@@ -1,6 +1,8 @@
 # Spec: online instrument lookup (M4 follow-up)
 
-**Status:** agreed in planning, 2026-12-22. Ready to build in a new session.
+**Status:** built (issue #3). The decisions as implemented are in
+`docs/adr/0009-instrument-lookup.md`; this plan is kept for history.
+Agreed in planning, 2026-12-22.
 **Repo:** `C:\Repos\fireplan`. Read `AGENTS.md`, `docs/adr/0008-broker-imports-and-cash-tracking.md`
 and this file first. Copy this spec to `docs/` (e.g. as the basis for ADR 0009) when building.
 

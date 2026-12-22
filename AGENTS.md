@@ -13,7 +13,8 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 - `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
   is done** (web only; `docs/assumptions.md` signed off). Next: M4 (brokers).
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
-  `docs/adr/0007-planner-engine.md`.
+  `docs/adr/0007-planner-engine.md`; M4 in `docs/adr/0008-broker-imports-and-cash-tracking.md` and
+  `docs/adr/0009-instrument-lookup.md` (online instrument lookup).
 - `docs/development.md`: setup, checks, migrations, API client generation.
 - Decisions were made in a design session with the user. Don't relitigate them; raise concerns
   explicitly. v2 features each get their own design ("grill") session before building.
@@ -36,6 +37,9 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 - After any API change: `pnpm api:generate` and commit `openapi.json` + `schema.ts` (CI checks freshness).
 - Migrations: autogenerate, `ruff format` them, review; CI runs `alembic check`.
 - State-changing requests need the `X-Fireplan-Client` header (CSRF guard); the api-client sends it.
+- Outbound calls made while serving a request (online instrument lookups, ADR 0009) go through
+  `app.state.http`; tests get an offline fake network (`network` fixture), so no test touches the
+  real internet. Lookups respect the household's `instrument_lookup_enabled`.
 - Planner simulation rules exist twice: the Numba kernel (`engine/.../kernel.py`) and the NumPy
   reference (`simulate.py` / `plan.py`, also used for the income table). Change both;
   `engine/tests/test_kernel.py` compares them. Planner assumptions changes need the user's sign-off

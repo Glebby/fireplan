@@ -43,6 +43,8 @@ _RULES: tuple[tuple[re.Pattern[str], Allocation], ...] = (
 )
 
 _EQUITY_KINDS = frozenset({InstrumentKind.ETF, InstrumentKind.FUND, InstrumentKind.STOCK})
+# For file-only instruments, whose kind is only known when the name says ETF.
+_EQUITY_WORDS = re.compile(r"\betfs?\b|\bfunds?\b|\bequity\b|\bequities\b")
 
 
 def normalise(name: str) -> str:
@@ -57,6 +59,6 @@ def guess(name: str, kind: InstrumentKind) -> Allocation:
     for pattern, allocation in _RULES:
         if pattern.search(text):
             return dict(allocation)
-    if kind in _EQUITY_KINDS:
+    if kind in _EQUITY_KINDS or _EQUITY_WORDS.search(text):
         return {AssetClass.GLOBAL_EQUITY: Decimal(1)}
     return {AssetClass.OTHER: Decimal(1)}

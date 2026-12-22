@@ -240,6 +240,8 @@ def test_auto_map_needs_exactly_one_lse_sterling_listing() -> None:
             {AssetClass.GLOBAL_EQUITY: 1},
         ),
         ("Example Goldman Growth Fund", InstrumentKind.FUND, {AssetClass.GLOBAL_EQUITY: 1}),
+        # File-only instruments have kind "other" unless the name says ETF: the name decides.
+        ("Example Closed Fund Acc GBP", InstrumentKind.OTHER, {AssetClass.GLOBAL_EQUITY: 1}),
         ("Example Structured Note", InstrumentKind.OTHER, {AssetClass.OTHER: 1}),
     ],
 )

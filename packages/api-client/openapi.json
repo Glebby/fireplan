@@ -3177,6 +3177,12 @@
             "title": "Allocation",
             "type": "array"
           },
+          "allocation_guessed": {
+            "default": false,
+            "description": "Holds an instrument whose asset-class split was guessed from its name.",
+            "title": "Allocation Guessed",
+            "type": "boolean"
+          },
           "cost_basis": {
             "anyOf": [
               {

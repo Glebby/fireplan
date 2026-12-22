@@ -39,6 +39,8 @@ class PotData:
     by_class: dict[AssetClass, Decimal] = field(default_factory=dict)
     account_ids: list[uuid.UUID] = field(default_factory=list)
     estimated: bool = False
+    # Holds an instrument whose asset-class split was guessed from its name (ADR 0009).
+    allocation_guessed: bool = False
 
     def weights(self) -> dict[AssetClass, Decimal]:
         total = sum((v for v in self.by_class.values() if v > 0), ZERO)
@@ -53,6 +55,7 @@ class _AccountSnapshot:
     cost_basis: Decimal
     by_class: dict[AssetClass, Decimal]
     estimated: bool
+    allocation_guessed: bool = False
 
 
 def _ledger_account(ledger: HouseholdLedger, account: Account, on: date) -> _AccountSnapshot:
@@ -62,6 +65,7 @@ def _ledger_account(ledger: HouseholdLedger, account: Account, on: date) -> _Acc
     value = ZERO
     cost = ZERO
     estimated = bool(state.missing)
+    guessed = False
     for iid, pos in state.positions.items():
         if not pos.quantity:
             continue
@@ -73,6 +77,7 @@ def _ledger_account(ledger: HouseholdLedger, account: Account, on: date) -> _Acc
         cost += pos.cost_base
         instrument = ledger.instruments.get(iid)
         alloc = instrument.allocation if instrument is not None else []
+        guessed = guessed or bool(instrument and instrument.allocation_guessed and units_value > 0)
         if alloc:
             for a in alloc:
                 by_class[a.asset_class] = by_class.get(a.asset_class, ZERO) + units_value * a.weight
@@ -88,7 +93,7 @@ def _ledger_account(ledger: HouseholdLedger, account: Account, on: date) -> _Acc
         value += cash
         cost += cash
         by_class[AssetClass.CASH] = by_class.get(AssetClass.CASH, ZERO) + cash
-    return _AccountSnapshot(value, cost, by_class, estimated)
+    return _AccountSnapshot(value, cost, by_class, estimated, guessed)
 
 
 def live_pots(
@@ -140,6 +145,7 @@ def live_pots(
                 pot.by_class[c] = pot.by_class.get(c, ZERO) + v * share
             pot.account_ids.append(account.id)
             pot.estimated = pot.estimated or snap.estimated
+            pot.allocation_guessed = pot.allocation_guessed or snap.allocation_guessed
     out = []
     for pot in pots.values():
         if pot.value < 0:  # e.g. an overdrawn cash balance; the engine needs >= 0

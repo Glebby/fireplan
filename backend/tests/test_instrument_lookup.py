@@ -223,7 +223,8 @@ async def test_create_instruments_looks_up_first_then_falls_back_to_the_file(
     client: AsyncClient, login_as: LoginAs, network: FakeNetwork
 ) -> None:
     await login_as(client)
-    account = await make_account(client, name="AJ Bell ISA")
+    person = await post_ok(client, "/api/people", {"name": "Me", "date_of_birth": "1980-01-01"})
+    account = await make_account(client, name="AJ Bell ISA", owner_person_id=person["id"])
     network.handler = Providers(
         search={"example fallen angels high yield corp bond": [quote("EXFA.L", FALLEN)]},
         currencies={"EXFA.L": "GBp"},
@@ -245,7 +246,7 @@ async def test_create_instruments_looks_up_first_then_falls_back_to_the_file(
         "other",
         True,
     )
-    assert allocation(closed) == {"other": "1"}
+    assert allocation(closed) == {"global_equity": "1"}  # "Fund" in the name
 
     # "Create new" for the name with an online match: created from that listing.
     key = "Example Fallen Angels High Yield Corp Bond ETF USD Dist GBP"
@@ -262,6 +263,17 @@ async def test_create_instruments_looks_up_first_then_falls_back_to_the_file(
     await post_ok(client, f"/api/imports/{batch}/commit", {}, status=200)
     txs = (await client.get(f"/api/accounts/{account['id']}/transactions")).json()["items"]
     assert {t["external_id"]: t["price"] for t in txs}["EX23F1"] == "500"  # £5.00 in pence
+
+    # The planner flags pots holding instruments with guessed splits, until they're saved.
+    [pot] = (await client.get("/api/planner/pots")).json()
+    assert pot["allocation_guessed"] is True
+    for instrument in (fallen, closed):
+        await client.patch(
+            f"/api/instruments/{instrument['id']}",
+            json={"allocation": [{"asset_class": "corporate_bonds", "weight": "1"}]},
+        )
+    [pot] = (await client.get("/api/planner/pots")).json()
+    assert pot["allocation_guessed"] is False
 
 
 ISIN_CSV = (
