@@ -55,7 +55,11 @@ def matches(headers: Sequence[str]) -> bool:
     return all(r in names for r in _REQUIRED) and _amount_header(headers) is not None
 
 
-def parse(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[ParsedRow]:
+def parse(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    preamble: Sequence[Sequence[str]] = (),
+) -> list[ParsedRow]:
     amount = _amount_header(headers)
     assert amount is not None, "not an AJ Bell transaction history"
     amount_header, currency = amount

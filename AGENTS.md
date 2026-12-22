@@ -109,9 +109,10 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 - [ ] **Public project name**: "FIREPlan" / "FIRE Plan" already exist as apps in the same category;
       choose a distinct name before the first public release.
 - [ ] **CLA process** (e.g. CLA Assistant) before accepting external contributions.
-- [ ] **Broker samples for M4**: user to put scrubbed AJ Bell and HL exports (transactions + holdings)
-      and an IBKR Flex Query sample in `samples/` (git-ignored). Give them the exact Flex Query config
-      to create.
+- [ ] **Broker samples for M4**: AJ Bell and HL (SIPP) exports are in `samples/` (git-ignored) and
+      parsed. Still needed: an IBKR Flex Query sample (give the user the exact Flex Query config to
+      create), and HL ISA/fund-account exports for row types a SIPP doesn't have (unknown HL rows
+      are error rows until then).
 - [ ] **Planner request latency**: each `/planner/solve` rebuilds the live pots from the ledger
       (~0.25–0.5 s on the demo) before the ~0.2–0.3 s solve. Cache pots per household and ledger
       state if this feels slow on real data.

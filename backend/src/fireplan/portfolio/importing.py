@@ -33,13 +33,15 @@ class ImportSource(enum.StrEnum):
     GENERIC_CSV = "generic_csv"
     AJBELL = "ajbell"
     AJBELL_PORTFOLIO = "ajbell_portfolio"
+    HL = "hl"
+    HL_PORTFOLIO = "hl_portfolio"
 
 
 SOURCE_GENERIC_CSV = ImportSource.GENERIC_CSV.value
 
 # Holdings snapshots (positions + cash on a date) rather than transactions: committing one
 # reconciles the account to it (ADR 0008).
-SNAPSHOT_SOURCES = frozenset({ImportSource.AJBELL_PORTFOLIO})
+SNAPSHOT_SOURCES = frozenset({ImportSource.AJBELL_PORTFOLIO, ImportSource.HL_PORTFOLIO})
 
 # Where remembered instrument mappings for each source live (`instrument_symbols.source`).
 # A broker's transaction and holdings exports share one namespace: they use the same names.
@@ -47,6 +49,8 @@ MAPPING_SOURCE: dict[ImportSource, SymbolSource] = {
     ImportSource.GENERIC_CSV: SymbolSource.CSV,
     ImportSource.AJBELL: SymbolSource.AJBELL,
     ImportSource.AJBELL_PORTFOLIO: SymbolSource.AJBELL,
+    ImportSource.HL: SymbolSource.HL,
+    ImportSource.HL_PORTFOLIO: SymbolSource.HL,
 }
 
 
@@ -182,7 +186,8 @@ def decode(raw: bytes) -> str:
     raise ImportFileError("The file isn't text (UTF-8 or Windows-1252)")
 
 
-def read_table(raw: bytes) -> tuple[list[str], list[list[str]]]:
+def read_rows(raw: bytes) -> list[list[str]]:
+    """The file's non-blank rows (header and any preamble lines included)."""
     if len(raw) > MAX_BYTES:
         raise ImportFileError("The file is larger than 5 MB")
     text = decode(raw)
@@ -192,12 +197,26 @@ def read_table(raw: bytes) -> tuple[list[str], list[list[str]]]:
     except csv.Error:
         dialect = csv.excel
     rows = [r for r in csv.reader(io.StringIO(text), dialect) if any(c.strip() for c in r)]
-    if len(rows) < 2:
-        raise ImportFileError("The file needs a header row and at least one data row")
     if len(rows) - 1 > MAX_ROWS:
         raise ImportFileError(f"The file has more than {MAX_ROWS} rows")
-    headers = [h.strip() for h in rows[0]]
-    return headers, rows[1:]
+    return rows
+
+
+def split_table(
+    rows: Sequence[Sequence[str]], header_at: int = 0
+) -> tuple[list[list[str]], list[str], list[list[str]]]:
+    """(preamble lines, header, data rows) with the header on row `header_at`."""
+    if len(rows) - header_at < 2:
+        raise ImportFileError("The file needs a header row and at least one data row")
+    headers = [h.strip() for h in rows[header_at]]
+    return [list(r) for r in rows[:header_at]], headers, [list(r) for r in rows[header_at + 1 :]]
+
+
+def read_table(raw: bytes) -> tuple[list[str], list[list[str]]]:
+    """Header (the first row) and data rows. Broker exports with preamble lines before the
+    header are read with `fireplan.portfolio.brokers.read_table`."""
+    _, headers, rows = split_table(read_rows(raw))
+    return headers, rows
 
 
 def detect_mapping(headers: Sequence[str]) -> dict[ImportField, str]:

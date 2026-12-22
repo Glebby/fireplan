@@ -54,7 +54,7 @@ takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious 
       identifier hits, lookup-first creation, guessed asset classes, household opt-out (ADR 0009)
 - [ ] Providers table (replaces free-text `accounts.provider`)
 - [ ] IBKR Flex Web Service sync (query config documented) + Flex XML upload
-- [ ] HL CSV parser (from samples)
+- [x] HL CSV parsers (from samples): transaction history and holdings
 - [ ] Split/consolidation tool + instrument merge (duplicates) and dated conversion
 
 Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md` and

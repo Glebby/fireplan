@@ -36,7 +36,7 @@ export default function ImportsScreen() {
     <Screen title="Imports" subtitle="Bring in transactions from CSV exports. Nothing is added until you commit.">
       <Card
         title="Upload a CSV"
-        description="AJ Bell transaction-history and holdings (portfolio) exports are recognised automatically; a holdings file checks the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
+        description="AJ Bell and Hargreaves Lansdown (HL) transaction-history and holdings exports are recognised automatically; a holdings file checks the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
       >
         <View className="gap-4">
           <Select

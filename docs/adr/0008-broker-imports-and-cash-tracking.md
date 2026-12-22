@@ -27,7 +27,7 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   balance").
 
 ### Import formats
-- An import batch has a **source** (`generic_csv`, `ajbell`, ...). The format is **detected from
+- An import batch has a **source** (`generic_csv`, `ajbell`, `hl`, ...). The format is **detected from
   the header** (broker formats first, else the generic column-mapped importer) and can be switched
   in the preview. Broker parsers (`fireplan.portfolio.brokers`) produce the same normalised rows as
   the generic parser.
@@ -96,6 +96,42 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
 - `Amount` includes dealing charges and becomes the cash amount, so the charges are part of the
   book cost. The `Price` column is a rounded average, so the charge can't be split out exactly.
 - `Reference` is unique per row and becomes `external_id`, so overlapping exports dedupe.
+
+### Preamble lines
+- Some exports (HL's) start with account details, dates and totals before the header. The header
+  is the first of the top 30 rows that a broker format recognises (or that the chosen format
+  recognises, when switched in the preview); without one, row 1 is the header (generic CSV).
+  Broker parsers also receive the preamble lines.
+
+### Hargreaves Lansdown (agreed with the user on 2026-12-22)
+- **Transaction history** (`source = hl`): `Trade date, Settle date, Reference, Description,
+  Unit cost (p), Quantity, Value (£)`. Windows-1252, dd/mm/yyyy, signed values, prices in pence.
+  Unlike AJ Bell it has every cash movement, so the account tracks cash from its first deposit or
+  transfer in.
+- Trades name the instrument only in the description: `<name> <quantity> @ <price>`, sometimes
+  with a note (`<name> Fee Sale - <quantity> @ <price>`). The value's sign tells buy from sell; it
+  includes charges.
+- Cash rows: `Sipp Contribution` → deposit; `Sipp Transfer (BACS)` → cash `transfer_in` (money from
+  other pensions); reference `MANAGE FEE` (platform fee, outstanding fees) → fee; `Interest` →
+  interest; `Income Re-Investment <payer>` and `Unit Rebate Re-Investment <payer>` (loyalty bonus)
+  → **dividend** on the instrument. Amounts keep the file's sign, so an unexpected sign is an error,
+  not flipped. Any other row is an error until a sample shows what it means (ISA and fund-account
+  exports will need more types).
+- Dividend payers are short or truncated names ("Vanguard Funds Plc", "… Class B (Ac"). A payer is
+  linked to the **one** instrument name traded in the same file that starts with its words
+  (trailing share-class marks dropped, the last word may be cut short). Otherwise it stays a name
+  of its own to map. Only names in the file are candidates, and the result is still a name the
+  user maps, so this doesn't break "nothing is mapped automatically".
+- Only deal references (`B…`, `S…`) are unique; they become `external_id`. Fee, interest, transfer
+  and dividend rows repeat theirs (`MANAGE FEE`, `INTEREST`, `BACS`, `DRIB…`), so they dedupe by
+  content hash.
+- **Holdings** (`source = hl_portfolio`): `Code, Stock, Units held, Price (pence), Value (£),
+  Cost (£), …`, with the date (`Spreadsheet created at`) and the cash in the preamble. The cash is
+  **"Total cash"**, not "Amount available to invest" (which nets off money HL holds back).
+  `Stock` is the transaction history's name, so mappings are shared (`source = hl`). `Code` is the
+  LSE ticker for shares, trusts and ETFs (an identifier, like AJ Bell's `LSE:VUSA`), else a SEDOL
+  for funds (kept on the row for reference; not used to match yet). The totals line and the closing
+  note are ignored rows. Reconciled like AJ Bell's holdings file.
 
 ### Other M4 decisions (not built yet)
 - **Providers** become a per-household table (name, integration none/ajbell/hl/ibkr) with a

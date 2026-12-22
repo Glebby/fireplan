@@ -111,10 +111,12 @@ export const IMPORT_SOURCE_LABELS: Record<ImportSource, string> = {
   generic_csv: "Generic CSV",
   ajbell: "AJ Bell transaction history",
   ajbell_portfolio: "AJ Bell holdings (portfolio)",
+  hl: "HL transaction history",
+  hl_portfolio: "HL holdings",
 };
 
 /** Holdings snapshots are reconciled against the ledger rather than added to it. */
-export const SNAPSHOT_SOURCES: ReadonlySet<ImportSource> = new Set<ImportSource>(["ajbell_portfolio"]);
+export const SNAPSHOT_SOURCES: ReadonlySet<ImportSource> = new Set<ImportSource>(["ajbell_portfolio", "hl_portfolio"]);
 
 /** Row statuses as worded for holdings files. */
 export const SNAPSHOT_STATUS_LABELS: Record<ImportRowStatus, string> = {
