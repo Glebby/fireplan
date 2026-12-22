@@ -56,6 +56,9 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
   by PowerShell; write a temp script instead.
 - `uv` may not be on PATH: use `python -m uv ...` (unless the venv is activated, in which case call
   tools directly, e.g. `uvicorn ...`).
+- GitHub CLI (`gh`) is installed via winget. If a shell started before the install can't find it,
+  refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`.
+  The user runs `gh auth login` themselves; anything that publishes (repo create, push, PRs, issues) needs their go-ahead.
 - Use `127.0.0.1`, not `localhost`, in DB URLs (IPv6 resolution makes each connection take ~2 s).
 - Node 26 LTS (`.node-version`). TypeScript 7 (the native port) lacks the compiler API, so
   `packages/api-client` pins `typescript@^5` for openapi-typescript; the app uses TS ~6.0 (Expo SDK 58).
