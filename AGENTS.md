@@ -48,6 +48,25 @@ uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src 
 pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 ```
 
+## GitHub workflow (user decision, Dec 2026)
+
+Repo: `Glebby/fireplan` (private). Every task gets an issue, and changes reach `main` only through a PR.
+Free-plan private repos can't enforce branch protection, so this is a convention: follow it.
+
+1. **Issue first.** For each new task, create an issue with `gh issue create`: context, acceptance
+   criteria as a checklist, and labels (`bug`, `enhancement`, `documentation`, ...). Tell the user its
+   number. If the task already has an issue, use that one. Spin-off work found mid-task gets its own issue.
+2. **Branch** off up-to-date `origin/main`, named `<type>/<issue>-<slug>` (e.g. `feat/12-hl-import`,
+   `fix/15-fx-rounding`). Never commit to `main` directly. If the main checkout has someone else's
+   uncommitted changes, work in a separate `git worktree` instead of switching its branch.
+3. **Commit** with `type(scope): summary` messages (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
+   Run the checks above before pushing.
+4. **PR**: `gh pr create`. Use a `type(scope): summary` title. The body says what changed and why, how it
+   was tested, and `Closes #N`.
+5. **Merge**: when CI is green, squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need
+   to ask each time. If CI fails, fix it on the branch. Don't merge red or skip checks. Then update the
+   local `main` and remove any worktree you created.
+
 ## Environment (Windows dev machine)
 
 - Shell is Windows PowerShell 5.1. `Set-Content -Encoding utf8` writes a **BOM**, and `Get-Content`
@@ -58,7 +77,8 @@ pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
   tools directly, e.g. `uvicorn ...`).
 - GitHub CLI (`gh`) is installed via winget. If a shell started before the install can't find it,
   refresh PATH: `$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')`.
-  The user runs `gh auth login` themselves; anything that publishes (repo create, push, PRs, issues) needs their go-ahead.
+  The user runs `gh auth login` themselves. Issues, branches, PRs and merges follow "GitHub workflow" above;
+  anything else that publishes (repo settings, visibility, releases, tags) needs their go-ahead.
 - Use `127.0.0.1`, not `localhost`, in DB URLs (IPv6 resolution makes each connection take ~2 s).
 - Node 26 LTS (`.node-version`). TypeScript 7 (the native port) lacks the compiler API, so
   `packages/api-client` pins `typescript@^5` for openapi-typescript; the app uses TS ~6.0 (Expo SDK 58).
