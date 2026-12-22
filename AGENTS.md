@@ -65,11 +65,19 @@ Free-plan private repos can't enforce branch protection, so this is a convention
    uncommitted changes, work in a separate `git worktree` instead of switching its branch.
 3. **Commit** with `type(scope): summary` messages (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
    Run the checks above before pushing.
-4. **PR**: `gh pr create`. Use a `type(scope): summary` title. The body says what changed and why, how it
-   was tested, and `Closes #N`.
-5. **Merge**: when CI is green, squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need
-   to ask each time. If CI fails, fix it on the branch. Don't merge red or skip checks. Then update the
-   local `main` and remove any worktree you created.
+4. **PR**: `gh pr create --reviewer @copilot`. Use a `type(scope): summary` title. The body says what
+   changed and why, how it was tested, and `Closes #N`. The user's account setting also requests Copilot
+   automatically (and again on new pushes). Rulesets aren't available on this free private repo, so the
+   flag is the fallback.
+5. **Copilot review gates the merge.** Wait for Copilot's review (`gh pr view N --json reviews`; author
+   `copilot-pull-request-reviewer`). Address every comment: fix it on the branch, or reply in the thread
+   explaining why not. Then resolve the thread. If a push triggers a new review, handle its comments too.
+   If no review shows up within ~15 min, say so in the PR and tell the user, and don't merge: the PR waits
+   until a review arrives or the user explicitly says to merge without one.
+6. **Merge**: when CI is green, Copilot has reviewed, and none of its comments is left unaddressed,
+   squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need to ask each time. If CI
+   fails, fix it on the branch. Don't merge red or skip checks. Then update the local `main` and remove
+   any worktree you created.
 
 ## Environment (Windows dev machine)
 
