@@ -17,6 +17,8 @@ class Household(UUIDPrimaryKey, CreatedAt, Base):
     name: Mapped[str] = mapped_column(String(120))
     base_currency: Mapped[str] = mapped_column(String(3), default="GBP", server_default="GBP")
     jurisdiction: Mapped[str] = mapped_column(String(8), default="UK", server_default="UK")
+    # Look up unknown instruments online (Yahoo; EODHD if configured). ADR 0009.
+    instrument_lookup_enabled: Mapped[bool] = mapped_column(default=True, server_default=true())
 
 
 class UserRole(enum.StrEnum):

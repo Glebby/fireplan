@@ -37,11 +37,16 @@ class HouseholdOut(ApiModel):
     name: str
     base_currency: str
     jurisdiction: str
+    instrument_lookup_enabled: bool = Field(
+        description="Look up unknown instruments online (Yahoo; EODHD if configured). Sends fund "
+        "names, tickers and ISINs only, never amounts or holdings."
+    )
 
 
 class HouseholdUpdate(ApiModel):
     name: Name | None = None
     base_currency: CurrencyCode | None = None
+    instrument_lookup_enabled: bool | None = None
 
 
 class UserOut(ApiModel):

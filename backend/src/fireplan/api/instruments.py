@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from fireplan.auth.deps import CurrentUserDep
@@ -15,6 +15,7 @@ from fireplan.db import DbSession
 from fireplan.jobs.triggers import RevaluateDep
 from fireplan.models import (
     AssetClass,
+    Household,
     Instrument,
     InstrumentAllocation,
     InstrumentKind,
@@ -23,15 +24,23 @@ from fireplan.models import (
     PriceSource,
     SymbolSource,
 )
-from fireplan.portfolio import catalogue
-from fireplan.repositories.portfolio import InstrumentsRepository, PricesRepository
+from fireplan.portfolio import asset_guess, catalogue, creation
+from fireplan.portfolio import lookup as lk
+from fireplan.repositories.portfolio import (
+    InstrumentLookupsRepository,
+    InstrumentsRepository,
+    PricesRepository,
+)
 from fireplan.schemas import (
     AllocationIn,
     AllocationOut,
     CatalogueEntryOut,
     InstrumentCreate,
+    InstrumentLookupOut,
     InstrumentOut,
     InstrumentUpdate,
+    LookupHitOut,
+    OnlineRef,
     PriceIn,
     PriceOut,
     SymbolIn,
@@ -41,6 +50,51 @@ router = APIRouter(tags=["instruments"])
 
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "Instrument not found"}}
 _CONFLICT = "An instrument with this ISIN and currency, or one of these symbols, already exists"
+LOOKUP_DISABLED = "Online instrument lookups are turned off in Settings"
+
+
+async def get_lookup(request: Request, user: CurrentUserDep, db: DbSession) -> lk.Lookup:
+    """Online instrument lookup for the caller's household (ADR 0009)."""
+    household = await db.get_one(Household, user.household_id)
+    key = request.app.state.settings.eodhd_api_key
+    return lk.Lookup(
+        request.app.state.http,
+        InstrumentLookupsRepository(db, user.household_id),
+        enabled=household.instrument_lookup_enabled,
+        eodhd_api_key=key.get_secret_value() if key else None,
+    )
+
+
+LookupDep = Annotated[lk.Lookup, Depends(get_lookup)]
+
+
+async def online_hit(lookup: lk.Lookup, ref: OnlineRef) -> lk.Hit:
+    """The cached search result `ref` points at, with its quote currency resolved."""
+    if not lookup.enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, LOOKUP_DISABLED)
+    hit = await lookup.find(ref.provider, ref.symbol)
+    if hit is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That search result has expired; search again"
+        )
+    return await lookup.with_currency(hit)
+
+
+def hit_out(hit: lk.Hit) -> LookupHitOut:
+    return LookupHitOut(
+        provider=hit.provider,
+        symbol=hit.symbol,
+        ticker=hit.ticker,
+        exchange=hit.exchange,
+        name=hit.name,
+        kind=hit.kind,
+        currency=hit.currency,
+        isin=hit.isin,
+        allocation=[
+            AllocationOut(asset_class=c, weight=w)
+            for c, w in asset_guess.guess(hit.name, hit.kind).items()
+        ],
+    )
 
 
 async def get_instrument_or_404(
@@ -101,10 +155,43 @@ async def list_instruments(user: CurrentUserDep, db: DbSession) -> list[Instrume
     return [InstrumentOut.model_validate(i) for i in instruments]
 
 
+@router.get("/instruments/lookup", responses={409: {"description": LOOKUP_DISABLED}})
+async def lookup_instruments(
+    lookup: LookupDep, db: DbSession, q: str = Query(min_length=2, max_length=100)
+) -> InstrumentLookupOut:
+    """Searches online (EODHD first when configured, else Yahoo) for a name, ticker or ISIN.
+    Results are cached per household for 30 days. Only the query is sent."""
+    if not lookup.enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, LOOKUP_DISABLED)
+    query = lk.text_query(q)
+    hits = lk.rank(await lookup.search(query))
+    await db.commit()
+    return InstrumentLookupOut(query=query, hits=[hit_out(h) for h in hits])
+
+
+async def _create_online(
+    ref: OnlineRef, lookup: lk.Lookup, user: CurrentUserDep, db: DbSession
+) -> InstrumentOut:
+    hit = await online_hit(lookup, ref)
+    try:
+        instrument, created = await creation.from_hit(
+            InstrumentsRepository(db, user.household_id), hit
+        )
+        if not created:
+            raise HTTPException(status.HTTP_409_CONFLICT, _CONFLICT)
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _CONFLICT) from exc
+    return InstrumentOut.model_validate(instrument)
+
+
 @router.post("/instruments", status_code=status.HTTP_201_CREATED, responses={409: {}, 422: {}})
 async def create_instrument(
-    body: InstrumentCreate, user: CurrentUserDep, db: DbSession
+    body: InstrumentCreate, user: CurrentUserDep, db: DbSession, lookup: LookupDep
 ) -> InstrumentOut:
+    if body.online is not None:
+        return await _create_online(body.online, lookup, user, db)
     entry = catalogue.find(ticker=body.catalogue_ticker, isin=body.isin)
     if body.catalogue_ticker and entry is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown catalogue ticker")
@@ -185,6 +272,7 @@ async def update_instrument(
         instrument.allocation.clear()
         await db.flush()
         instrument.allocation.extend(_allocation(_alloc_dict(body.allocation)))
+        instrument.allocation_guessed = False  # the user has now saved a split
 
     nullable = {"isin", "coupon_rate", "maturity_date"}
     for field, value in changes.items():

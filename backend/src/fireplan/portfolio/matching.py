@@ -35,7 +35,7 @@ MAX_SUGGESTIONS = 3
 @dataclass(frozen=True)
 class Candidate:
     name: str
-    currency: str
+    currency: str | None  # None: not known (an online listing before its currency is resolved)
     isin: str | None = None
     instrument_id: uuid.UUID | None = None  # a household instrument ...
     catalogue_ticker: str | None = None  # ... or a catalogue line not yet in the household
@@ -64,7 +64,7 @@ def _compatible(a: str, b: str) -> bool:
     return a == b or (a in _STERLING and b in _STERLING)
 
 
-def _weights(candidates: Sequence[Candidate]) -> dict[str, float]:
+def weights(candidates: Sequence[Candidate]) -> dict[str, float]:
     """Inverse document frequency of each token across the candidates: issuer names and share
     classes ("ishares", "acc") weigh little, distinctive words ("robotics", "japan") a lot."""
     df: Counter[str] = Counter()
@@ -74,17 +74,17 @@ def _weights(candidates: Sequence[Candidate]) -> dict[str, float]:
     return {t: math.log(1 + n / k) for t, k in df.items()}
 
 
-def score(name: str, candidate: Candidate, weights: Mapping[str, float] | None = None) -> int:
+def score(name: str, candidate: Candidate, idf: Mapping[str, float] | None = None) -> int:
     mine, line_currency = split_line_currency(name)
     theirs = tokens(candidate.name)
     a = {t for t in mine if t not in _CURRENCIES}
     b = {t for t in theirs if t not in _CURRENCIES}
     if not a or not b:
         return 0
-    unseen = max(weights.values(), default=1.0) if weights else 1.0
+    unseen = max(idf.values(), default=1.0) if idf else 1.0
 
     def w(group: set[str]) -> float:
-        return sum((weights or {}).get(t, unseen) for t in group)
+        return sum((idf or {}).get(t, unseen) for t in group)
 
     jaccard = w(a & b) / w(a | b)
     ratio = SequenceMatcher(None, " ".join(mine), " ".join(theirs)).ratio()
@@ -92,7 +92,7 @@ def score(name: str, candidate: Candidate, weights: Mapping[str, float] | None =
     share_classes = {"acc", "dist"}
     if (a & share_classes) and (b & share_classes) and not (a & b & share_classes):
         value *= 0.6  # Acc vs Dist: a different share class
-    if line_currency:
+    if line_currency and candidate.currency:
         if _compatible(line_currency, candidate.currency):
             value += 0.05
         else:
@@ -101,8 +101,8 @@ def score(name: str, candidate: Candidate, weights: Mapping[str, float] | None =
 
 
 def suggest(name: str, candidates: Sequence[Candidate]) -> list[Suggestion]:
-    weights = _weights(candidates)
-    scored = [Suggestion(c, score(name, c, weights)) for c in candidates]
+    idf = weights(candidates)
+    scored = [Suggestion(c, score(name, c, idf)) for c in candidates]
     scored = [s for s in scored if s.score >= MIN_SCORE]
     # Best first; household instruments before catalogue lines on a tie.
     scored.sort(key=lambda s: (-s.score, s.candidate.instrument_id is None, s.candidate.name))

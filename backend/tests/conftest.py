@@ -80,6 +80,27 @@ class RecordingQueue:
         return [task for task, _ in self.calls]
 
 
+def _offline(request: httpx.Request) -> httpx.Response:
+    raise httpx.ConnectError("offline (tests)", request=request)
+
+
+class FakeNetwork:
+    """The internet as seen by API requests (online instrument lookups). Offline by default:
+    every call fails like a dropped connection. Set `handler` to answer, or call
+    `forbid()` to fail the test on any call."""
+
+    def __init__(self) -> None:
+        self.handler: Callable[[httpx.Request], httpx.Response] = _offline
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        return self.handler(request)
+
+    def forbid(self) -> None:
+        self.handler = _no_network
+
+
 AppFactory = Callable[..., FastAPI]
 
 
@@ -88,12 +109,19 @@ async def app_factory() -> AsyncIterator[AppFactory]:
     apps: list[FastAPI] = []
 
     def factory(**overrides: Any) -> FastAPI:
-        app = create_app(make_settings(**overrides), job_queue=RecordingQueue())
+        network = FakeNetwork()
+        app = create_app(
+            make_settings(**overrides),
+            job_queue=RecordingQueue(),
+            http_transport=httpx.MockTransport(network),
+        )
+        app.state.network = network
         apps.append(app)
         return app
 
     yield factory
     for app in apps:
+        await app.state.http.aclose()
         await app.state.engine.dispose()
 
 
@@ -138,6 +166,12 @@ class JobRunner:
 @pytest.fixture
 def jobs(app: FastAPI) -> JobRunner:
     return JobRunner(app)
+
+
+@pytest.fixture
+def network(app: FastAPI) -> FakeNetwork:
+    fake: FakeNetwork = app.state.network
+    return fake
 
 
 def make_client(app: FastAPI, *, csrf_header: bool = True) -> AsyncClient:

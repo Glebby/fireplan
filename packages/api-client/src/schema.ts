@@ -319,6 +319,7 @@ export interface paths {
          * Upload Import
          * @description Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
          *     The format (a broker export or generic CSV) is detected unless `options.source` is given.
+         *     Unknown instruments are looked up online unless the household turned that off (ADR 0009).
          */
         post: operations["upload_import_api_imports_post"];
         delete?: never;
@@ -336,7 +337,8 @@ export interface paths {
         };
         /**
          * Get Import
-         * @description The preview, re-resolved against the current ledger and instrument mappings.
+         * @description The preview, re-resolved against the current ledger and instrument mappings. Online
+         *     suggestions come from earlier lookups only.
          */
         get: operations["get_import_api_imports__batch_id__get"];
         put?: never;
@@ -383,10 +385,11 @@ export interface paths {
         put?: never;
         /**
          * Create Unmapped Instruments
-         * @description Creates instruments for unmapped keys (`body.keys`, else those with `create_default`):
-         *     from the catalogue where the ISIN or ticker is known, with a Yahoo symbol for other exchange
-         *     tickers, else manually priced and named after the file. Keys without an ISIN are remembered
-         *     as mappings to the new instruments.
+         * @description Creates instruments for unmapped keys (`body.keys`, else those with `create_default`).
+         *     Each is looked up first (ISIN, else exchange ticker, else name; ADR 0009): from the
+         *     catalogue where the ISIN or ticker is known, else from the best online listing, else named
+         *     after the file (Yahoo-priced for exchange tickers, else manually) with a guessed split. Keys
+         *     without an ISIN are remembered as mappings to the new instruments.
          */
         post: operations["create_unmapped_instruments_api_imports__batch_id__instruments_post"];
         delete?: never;
@@ -407,7 +410,8 @@ export interface paths {
         /**
          * Map Instrument
          * @description Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
-         *     instrument. A catalogue line is added to the household's instruments first if needed.
+         *     instrument. A catalogue line or online listing is added to the household's instruments
+         *     first if needed (an online one with a guessed asset-class split).
          */
         post: operations["map_instrument_api_imports__batch_id__mappings_post"];
         delete?: never;
@@ -489,6 +493,27 @@ export interface paths {
         put?: never;
         /** Create Instrument */
         post: operations["create_instrument_api_instruments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Instruments
+         * @description Searches online (EODHD first when configured, else Yahoo) for a name, ticker or ISIN.
+         *     Results are cached per household for 30 days. Only the query is sent.
+         */
+        get: operations["lookup_instruments_api_instruments_lookup_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1488,6 +1513,11 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Instrument Lookup Enabled
+             * @description Look up unknown instruments online (Yahoo; EODHD if configured). Sends fund names, tickers and ISINs only, never amounts or holdings.
+             */
+            instrument_lookup_enabled: boolean;
             /** Jurisdiction */
             jurisdiction: string;
             /** Name */
@@ -1497,6 +1527,8 @@ export interface components {
         HouseholdUpdate: {
             /** Base Currency */
             base_currency?: string | null;
+            /** Instrument Lookup Enabled */
+            instrument_lookup_enabled?: boolean | null;
             /** Name */
             name?: string | null;
         };
@@ -1780,7 +1812,8 @@ export interface components {
         /**
          * InstrumentCreate
          * @description Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
-         *     matches a catalogue entry.
+         *     matches a catalogue entry. With `online`, everything comes from that search result (the
+         *     asset-class split is guessed) and the other fields are ignored.
          */
         InstrumentCreate: {
             /** Allocation */
@@ -1798,6 +1831,7 @@ export interface components {
             maturity_date?: string | null;
             /** Name */
             name?: string | null;
+            online?: components["schemas"]["OnlineRef"] | null;
             price_source?: components["schemas"]["PriceSource"] | null;
             /** Symbols */
             symbols?: components["schemas"]["SymbolIn"][] | null;
@@ -1807,10 +1841,23 @@ export interface components {
          * @enum {string}
          */
         InstrumentKind: "etf" | "fund" | "stock" | "bond" | "other";
+        /** InstrumentLookupOut */
+        InstrumentLookupOut: {
+            /**
+             * Hits
+             * @description LSE listings first, then sterling ones.
+             */
+            hits: components["schemas"]["LookupHitOut"][];
+            /**
+             * Query
+             * @description What was searched for (normalised).
+             */
+            query: string;
+        };
         /**
          * InstrumentMappingIn
-         * @description Map `key` to a household instrument, or to a catalogue line (the instrument is created
-         *     from the catalogue first if the household doesn't have it).
+         * @description Map `key` to a household instrument, a catalogue line, or a listing found online (the
+         *     instrument is created first if the household doesn't have it).
          */
         InstrumentMappingIn: {
             /** Catalogue Ticker */
@@ -1819,11 +1866,17 @@ export interface components {
             instrument_id?: string | null;
             /** Key */
             key: string;
+            online?: components["schemas"]["OnlineRef"] | null;
         };
         /** InstrumentOut */
         InstrumentOut: {
             /** Allocation */
             allocation: components["schemas"]["AllocationOut"][];
+            /**
+             * Allocation Guessed
+             * @description The asset-class split was guessed from the name; saving one clears it.
+             */
+            allocation_guessed: boolean;
             /** Coupon Rate */
             coupon_rate: string | null;
             /** Currency */
@@ -1846,24 +1899,55 @@ export interface components {
         };
         /**
          * InstrumentSuggestionOut
-         * @description A likely instrument for an unmapped name: a household instrument or a catalogue line.
+         * @description A likely instrument for an unmapped key: a household instrument, a catalogue line, or a
+         *     listing found online (ADR 0009).
          */
         InstrumentSuggestionOut: {
             /** Catalogue Ticker */
             catalogue_ticker: string | null;
-            /** Currency */
-            currency: string;
+            /**
+             * Currency
+             * @description Quote currency; null for an online listing whose currency isn't known yet.
+             */
+            currency: string | null;
+            /**
+             * Exchange
+             * @description Online only.
+             */
+            exchange?: string | null;
             /** Instrument Id */
             instrument_id: string | null;
             /** Isin */
             isin: string | null;
+            /** @description Online only. */
+            kind?: components["schemas"]["InstrumentKind"] | null;
             /** Name */
             name: string;
             /**
+             * Provider
+             * @description Online only.
+             */
+            provider?: ("yahoo" | "eodhd") | null;
+            /**
              * Score
-             * @description Rough name similarity, 0-100.
+             * @description Rough name similarity, 0-100 (100: same ISIN or ticker).
              */
             score: number;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "household" | "catalogue" | "online";
+            /**
+             * Symbol
+             * @description Online only: the provider's symbol.
+             */
+            symbol?: string | null;
+            /**
+             * Ticker
+             * @description Online only.
+             */
+            ticker?: string | null;
         };
         /** InstrumentUpdate */
         InstrumentUpdate: {
@@ -1953,6 +2037,38 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** LookupHitOut */
+        LookupHitOut: {
+            /**
+             * Allocation
+             * @description Asset-class split guessed from the name.
+             */
+            allocation: components["schemas"]["AllocationOut"][];
+            /**
+             * Currency
+             * @description Quote currency; null when the search didn't say.
+             */
+            currency: string | null;
+            /** Exchange */
+            exchange: string | null;
+            /** Isin */
+            isin: string | null;
+            kind: components["schemas"]["InstrumentKind"];
+            /** Name */
+            name: string;
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "yahoo" | "eodhd";
+            /**
+             * Symbol
+             * @description Provider-native symbol, e.g. VUSA.L (Yahoo), VUSA.LSE.
+             */
+            symbol: string;
+            /** Ticker */
+            ticker: string;
+        };
         /**
          * MappedInstrumentOut
          * @description A name, symbol or ISIN in this file that resolved to an instrument.
@@ -2011,6 +2127,19 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /**
+         * OnlineRef
+         * @description A listing from an earlier online search (`GET /instruments/lookup` or an import).
+         */
+        OnlineRef: {
+            /**
+             * Provider
+             * @enum {string}
+             */
+            provider: "yahoo" | "eodhd";
+            /** Symbol */
+            symbol: string;
         };
         /** PersonCreate */
         PersonCreate: {
@@ -2677,7 +2806,7 @@ export interface components {
         UnmappedInstrumentOut: {
             /**
              * Create Default
-             * @description Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing resembles its name.
+             * @description Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing (online either) resembles its name.
              */
             create_default: boolean;
             /**
@@ -2700,7 +2829,7 @@ export interface components {
             rows: number;
             /**
              * Suggestions
-             * @description Name matches for keys without an ISIN (a catalogue line with the same ticker first); never applied automatically.
+             * @description Name matches for keys without an ISIN (a catalogue line with the same ticker first), then listings found online; never applied automatically.
              */
             suggestions: components["schemas"]["InstrumentSuggestionOut"][];
             /** Symbol */
@@ -4021,6 +4150,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    lookup_instruments_api_instruments_lookup_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstrumentLookupOut"];
+                };
+            };
+            /** @description Online instrument lookups are turned off in Settings */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from fireplan.models import ImportRowStatus, ImportStatus
+from fireplan.models import ImportRowStatus, ImportStatus, InstrumentKind
 from fireplan.portfolio.importing import DATE_FORMATS, ImportField, ImportSource
-from fireplan.schemas.portfolio import CashBalanceOut
+from fireplan.schemas.portfolio import CashBalanceOut, OnlineRef
 from fireplan.schemas.types import ApiModel, DecimalOut
 
 
@@ -62,14 +62,25 @@ class ImportRowOut(ApiModel):
 
 
 class InstrumentSuggestionOut(ApiModel):
-    """A likely instrument for an unmapped name: a household instrument or a catalogue line."""
+    """A likely instrument for an unmapped key: a household instrument, a catalogue line, or a
+    listing found online (ADR 0009)."""
 
+    source: Literal["household", "catalogue", "online"]
     instrument_id: uuid.UUID | None
     catalogue_ticker: str | None
     name: str
-    currency: str
+    currency: str | None = Field(
+        description="Quote currency; null for an online listing whose currency isn't known yet."
+    )
     isin: str | None
-    score: int = Field(ge=0, le=100, description="Rough name similarity, 0-100.")
+    score: int = Field(
+        ge=0, le=100, description="Rough name similarity, 0-100 (100: same ISIN or ticker)."
+    )
+    provider: Literal["yahoo", "eodhd"] | None = Field(default=None, description="Online only.")
+    symbol: str | None = Field(default=None, description="Online only: the provider's symbol.")
+    ticker: str | None = Field(default=None, description="Online only.")
+    exchange: str | None = Field(default=None, description="Online only.")
+    kind: InstrumentKind | None = Field(default=None, description="Online only.")
 
 
 class UnmappedInstrumentOut(ApiModel):
@@ -83,11 +94,11 @@ class UnmappedInstrumentOut(ApiModel):
     rows: int
     suggestions: list[InstrumentSuggestionOut] = Field(
         description="Name matches for keys without an ISIN (a catalogue line with the same "
-        "ticker first); never applied automatically."
+        "ticker first), then listings found online; never applied automatically."
     )
     create_default: bool = Field(
         description="Included when 'create instruments' is called without keys: it has an "
-        "ISIN or ticker, or nothing resembles its name."
+        "ISIN or ticker, or nothing (online either) resembles its name."
     )
 
 
@@ -147,19 +158,21 @@ class ImportPreviewOut(ApiModel):
 
 
 class InstrumentMappingIn(ApiModel):
-    """Map `key` to a household instrument, or to a catalogue line (the instrument is created
-    from the catalogue first if the household doesn't have it)."""
+    """Map `key` to a household instrument, a catalogue line, or a listing found online (the
+    instrument is created first if the household doesn't have it)."""
 
     key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
     instrument_id: uuid.UUID | None = None
     catalogue_ticker: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)] | None
     ) = None
+    online: OnlineRef | None = None
 
     @model_validator(mode="after")
     def _one_target(self) -> InstrumentMappingIn:
-        if (self.instrument_id is None) == (self.catalogue_ticker is None):
-            raise ValueError("give either instrument_id or catalogue_ticker")
+        targets = (self.instrument_id, self.catalogue_ticker, self.online)
+        if sum(t is not None for t in targets) != 1:
+            raise ValueError("give exactly one of instrument_id, catalogue_ticker or online")
         return self
 
 

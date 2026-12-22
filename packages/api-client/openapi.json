@@ -1297,6 +1297,11 @@
             "title": "Id",
             "type": "string"
           },
+          "instrument_lookup_enabled": {
+            "description": "Look up unknown instruments online (Yahoo; EODHD if configured). Sends fund names, tickers and ISINs only, never amounts or holdings.",
+            "title": "Instrument Lookup Enabled",
+            "type": "boolean"
+          },
           "jurisdiction": {
             "title": "Jurisdiction",
             "type": "string"
@@ -1310,7 +1315,8 @@
           "id",
           "name",
           "base_currency",
-          "jurisdiction"
+          "jurisdiction",
+          "instrument_lookup_enabled"
         ],
         "title": "HouseholdOut",
         "type": "object"
@@ -1328,6 +1334,17 @@
               }
             ],
             "title": "Base Currency"
+          },
+          "instrument_lookup_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Lookup Enabled"
           },
           "name": {
             "anyOf": [
@@ -1966,7 +1983,7 @@
         "type": "object"
       },
       "InstrumentCreate": {
-        "description": "Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)\nmatches a catalogue entry.",
+        "description": "Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)\nmatches a catalogue entry. With `online`, everything comes from that search result (the\nasset-class split is guessed) and the other fields are ignored.",
         "properties": {
           "allocation": {
             "anyOf": [
@@ -2069,6 +2086,16 @@
             ],
             "title": "Name"
           },
+          "online": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "price_source": {
             "anyOf": [
               {
@@ -2108,8 +2135,31 @@
         "title": "InstrumentKind",
         "type": "string"
       },
+      "InstrumentLookupOut": {
+        "properties": {
+          "hits": {
+            "description": "LSE listings first, then sterling ones.",
+            "items": {
+              "$ref": "#/components/schemas/LookupHitOut"
+            },
+            "title": "Hits",
+            "type": "array"
+          },
+          "query": {
+            "description": "What was searched for (normalised).",
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "hits"
+        ],
+        "title": "InstrumentLookupOut",
+        "type": "object"
+      },
       "InstrumentMappingIn": {
-        "description": "Map `key` to a household instrument, or to a catalogue line (the instrument is created\nfrom the catalogue first if the household doesn't have it).",
+        "description": "Map `key` to a household instrument, a catalogue line, or a listing found online (the\ninstrument is created first if the household doesn't have it).",
         "properties": {
           "catalogue_ticker": {
             "anyOf": [
@@ -2141,6 +2191,16 @@
             "minLength": 1,
             "title": "Key",
             "type": "string"
+          },
+          "online": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OnlineRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2157,6 +2217,11 @@
             },
             "title": "Allocation",
             "type": "array"
+          },
+          "allocation_guessed": {
+            "description": "The asset-class split was guessed from the name; saving one clears it.",
+            "title": "Allocation Guessed",
+            "type": "boolean"
           },
           "coupon_rate": {
             "anyOf": [
@@ -2233,13 +2298,14 @@
           "coupon_rate",
           "maturity_date",
           "symbols",
-          "allocation"
+          "allocation",
+          "allocation_guessed"
         ],
         "title": "InstrumentOut",
         "type": "object"
       },
       "InstrumentSuggestionOut": {
-        "description": "A likely instrument for an unmapped name: a household instrument or a catalogue line.",
+        "description": "A likely instrument for an unmapped key: a household instrument, a catalogue line, or a\nlisting found online (ADR 0009).",
         "properties": {
           "catalogue_ticker": {
             "anyOf": [
@@ -2253,8 +2319,28 @@
             "title": "Catalogue Ticker"
           },
           "currency": {
-            "title": "Currency",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quote currency; null for an online listing whose currency isn't known yet.",
+            "title": "Currency"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online only.",
+            "title": "Exchange"
           },
           "instrument_id": {
             "anyOf": [
@@ -2279,19 +2365,80 @@
             ],
             "title": "Isin"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstrumentKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online only."
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
+          "provider": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yahoo",
+                  "eodhd"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online only.",
+            "title": "Provider"
+          },
           "score": {
-            "description": "Rough name similarity, 0-100.",
+            "description": "Rough name similarity, 0-100 (100: same ISIN or ticker).",
             "maximum": 100.0,
             "minimum": 0.0,
             "title": "Score",
             "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "household",
+              "catalogue",
+              "online"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online only: the provider's symbol.",
+            "title": "Symbol"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Online only.",
+            "title": "Ticker"
           }
         },
         "required": [
+          "source",
           "instrument_id",
           "catalogue_ticker",
           "name",
@@ -2569,6 +2716,89 @@
         "title": "LocalLoginRequest",
         "type": "object"
       },
+      "LookupHitOut": {
+        "properties": {
+          "allocation": {
+            "description": "Asset-class split guessed from the name.",
+            "items": {
+              "$ref": "#/components/schemas/AllocationOut"
+            },
+            "title": "Allocation",
+            "type": "array"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quote currency; null when the search didn't say.",
+            "title": "Currency"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InstrumentKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "enum": [
+              "yahoo",
+              "eodhd"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "symbol": {
+            "description": "Provider-native symbol, e.g. VUSA.L (Yahoo), VUSA.LSE.",
+            "title": "Symbol",
+            "type": "string"
+          },
+          "ticker": {
+            "title": "Ticker",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "symbol",
+          "ticker",
+          "exchange",
+          "name",
+          "kind",
+          "currency",
+          "isin",
+          "allocation"
+        ],
+        "title": "LookupHitOut",
+        "type": "object"
+      },
       "MappedInstrumentOut": {
         "description": "A name, symbol or ISIN in this file that resolved to an instrument.",
         "properties": {
@@ -2710,6 +2940,31 @@
           "name"
         ],
         "title": "OidcProvider",
+        "type": "object"
+      },
+      "OnlineRef": {
+        "description": "A listing from an earlier online search (`GET /instruments/lookup` or an import).",
+        "properties": {
+          "provider": {
+            "enum": [
+              "yahoo",
+              "eodhd"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "symbol"
+        ],
+        "title": "OnlineRef",
         "type": "object"
       },
       "PersonCreate": {
@@ -4440,7 +4695,7 @@
       "UnmappedInstrumentOut": {
         "properties": {
           "create_default": {
-            "description": "Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing resembles its name.",
+            "description": "Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing (online either) resembles its name.",
             "title": "Create Default",
             "type": "boolean"
           },
@@ -4499,7 +4754,7 @@
             "type": "integer"
           },
           "suggestions": {
-            "description": "Name matches for keys without an ISIN (a catalogue line with the same ticker first); never applied automatically.",
+            "description": "Name matches for keys without an ISIN (a catalogue line with the same ticker first), then listings found online; never applied automatically.",
             "items": {
               "$ref": "#/components/schemas/InstrumentSuggestionOut"
             },
@@ -5737,7 +5992,7 @@
         ]
       },
       "post": {
-        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.",
+        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.\nUnknown instruments are looked up online unless the household turned that off (ADR 0009).",
         "operationId": "upload_import_api_imports_post",
         "requestBody": {
           "content": {
@@ -5816,7 +6071,7 @@
         ]
       },
       "get": {
-        "description": "The preview, re-resolved against the current ledger and instrument mappings.",
+        "description": "The preview, re-resolved against the current ledger and instrument mappings. Online\nsuggestions come from earlier lookups only.",
         "operationId": "get_import_api_imports__batch_id__get",
         "parameters": [
           {
@@ -5923,7 +6178,7 @@
     },
     "/api/imports/{batch_id}/instruments": {
       "post": {
-        "description": "Creates instruments for unmapped keys (`body.keys`, else those with `create_default`):\nfrom the catalogue where the ISIN or ticker is known, with a Yahoo symbol for other exchange\ntickers, else manually priced and named after the file. Keys without an ISIN are remembered\nas mappings to the new instruments.",
+        "description": "Creates instruments for unmapped keys (`body.keys`, else those with `create_default`).\nEach is looked up first (ISIN, else exchange ticker, else name; ADR 0009): from the\ncatalogue where the ISIN or ticker is known, else from the best online listing, else named\nafter the file (Yahoo-priced for exchange tickers, else manually) with a guessed split. Keys\nwithout an ISIN are remembered as mappings to the new instruments.",
         "operationId": "create_unmapped_instruments_api_imports__batch_id__instruments_post",
         "parameters": [
           {
@@ -5990,7 +6245,7 @@
     },
     "/api/imports/{batch_id}/mappings": {
       "post": {
-        "description": "Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an\ninstrument. A catalogue line is added to the household's instruments first if needed.",
+        "description": "Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an\ninstrument. A catalogue line or online listing is added to the household's instruments\nfirst if needed (an online one with a guessed asset-class split).",
         "operationId": "map_instrument_api_imports__batch_id__mappings_post",
         "parameters": [
           {
@@ -6244,6 +6499,54 @@
           }
         },
         "summary": "Create Instrument",
+        "tags": [
+          "instruments"
+        ]
+      }
+    },
+    "/api/instruments/lookup": {
+      "get": {
+        "description": "Searches online (EODHD first when configured, else Yahoo) for a name, ticker or ISIN.\nResults are cached per household for 30 days. Only the query is sent.",
+        "operationId": "lookup_instruments_api_instruments_lookup_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstrumentLookupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Online instrument lookups are turned off in Settings"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Instruments",
         "tags": [
           "instruments"
         ]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
@@ -146,13 +146,42 @@ class InstrumentOut(ApiModel):
     maturity_date: date | None
     symbols: list[SymbolOut]
     allocation: list[AllocationOut]
+    allocation_guessed: bool = Field(
+        description="The asset-class split was guessed from the name; saving one clears it."
+    )
+
+
+class OnlineRef(ApiModel):
+    """A listing from an earlier online search (`GET /instruments/lookup` or an import)."""
+
+    provider: Literal["yahoo", "eodhd"]
+    symbol: Symbol
+
+
+class LookupHitOut(ApiModel):
+    provider: Literal["yahoo", "eodhd"]
+    symbol: str = Field(description="Provider-native symbol, e.g. VUSA.L (Yahoo), VUSA.LSE.")
+    ticker: str
+    exchange: str | None
+    name: str
+    kind: InstrumentKind
+    currency: str | None = Field(description="Quote currency; null when the search didn't say.")
+    isin: str | None
+    allocation: list[AllocationOut] = Field(description="Asset-class split guessed from the name.")
+
+
+class InstrumentLookupOut(ApiModel):
+    query: str = Field(description="What was searched for (normalised).")
+    hits: list[LookupHitOut] = Field(description="LSE listings first, then sterling ones.")
 
 
 class InstrumentCreate(ApiModel):
     """Omitted fields are filled from the built-in catalogue when the ISIN (or `catalogue_ticker`)
-    matches a catalogue entry."""
+    matches a catalogue entry. With `online`, everything comes from that search result (the
+    asset-class split is guessed) and the other fields are ignored."""
 
     catalogue_ticker: Symbol | None = None
+    online: OnlineRef | None = None
     name: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
         | None
@@ -168,6 +197,12 @@ class InstrumentCreate(ApiModel):
 
     _alloc = field_validator("allocation")(_check_allocation)
     _symbols = field_validator("symbols")(_check_symbols)
+
+    @model_validator(mode="after")
+    def _one_source(self) -> InstrumentCreate:
+        if self.online is not None and self.catalogue_ticker is not None:
+            raise ValueError("give catalogue_ticker or online, not both")
+        return self
 
 
 class InstrumentUpdate(ApiModel):
