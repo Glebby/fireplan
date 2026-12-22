@@ -62,7 +62,11 @@ def _date(text: str) -> str:
     raise ValueError(f"'{text.strip()}' is not a date")
 
 
-def parse(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> list[ParsedRow]:
+def parse(
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    preamble: Sequence[Sequence[str]] = (),
+) -> list[ParsedRow]:
     index = {h: i for i, h in enumerate(headers)}
     value_header = _value_header(headers, "Value")
     cost_header = _value_header(headers, "Cost")

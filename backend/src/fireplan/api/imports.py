@@ -116,10 +116,10 @@ async def _stage(
     """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
     unmapped instruments online (ADR 0009)."""
     try:
-        headers, table = imp.read_table(batch.raw)
+        found = brokers.read_table(batch.raw, options.source)
     except imp.ImportFileError as exc:
         raise HTTPException(_422, str(exc)) from exc
-    source = options.source or brokers.detect(headers)
+    source, headers, table = found.source, found.headers, found.rows
     fmt = brokers.FORMATS.get(source)
     if fmt is None:
         mapping = options.mapping or imp.detect_mapping(headers)
@@ -136,7 +136,7 @@ async def _stage(
     else:
         if not fmt.matches(headers):
             raise HTTPException(_422, f"This file isn't in the {source.value} format")
-        mapping, parsed = {}, fmt.parse(headers, table)
+        mapping, parsed = {}, fmt.parse(headers, table, found.preamble)
     batch.source = source.value
     batch.options = {
         "headers": headers,

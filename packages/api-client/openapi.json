@@ -1873,7 +1873,9 @@
         "enum": [
           "generic_csv",
           "ajbell",
-          "ajbell_portfolio"
+          "ajbell_portfolio",
+          "hl",
+          "hl_portfolio"
         ],
         "title": "ImportSource",
         "type": "string"

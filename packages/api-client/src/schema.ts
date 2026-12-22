@@ -1752,7 +1752,7 @@ export interface components {
          * @description File format of an import. Stored on the batch; broker formats are auto-detected.
          * @enum {string}
          */
-        ImportSource: "generic_csv" | "ajbell" | "ajbell_portfolio";
+        ImportSource: "generic_csv" | "ajbell" | "ajbell_portfolio" | "hl" | "hl_portfolio";
         /**
          * ImportStatus
          * @enum {string}
