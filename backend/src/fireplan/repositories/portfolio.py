@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, ClassVar
 
 from sqlalchemy import Select, delete, func, insert, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fireplan.models import (
@@ -15,6 +16,7 @@ from fireplan.models import (
     ImportBatch,
     ImportRow,
     Instrument,
+    InstrumentLookup,
     InstrumentSymbol,
     JobRun,
     Price,
@@ -275,6 +277,51 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
         if account_id:
             stmt = stmt.where(ImportBatch.account_id == account_id)
         return (await self.db.scalars(stmt)).all()
+
+
+class InstrumentLookupsRepository(HouseholdScopedRepository[InstrumentLookup]):
+    """The household's cached online instrument searches (ADR 0009)."""
+
+    model = InstrumentLookup
+    default_order: ClassVar = (InstrumentLookup.fetched_at.desc(),)
+
+    async def fresh(self, provider: str, query: str, max_age: timedelta) -> InstrumentLookup | None:
+        obj: InstrumentLookup | None = await self.db.scalar(
+            self.select().where(
+                InstrumentLookup.provider == provider,
+                InstrumentLookup.query == query,
+                InstrumentLookup.fetched_at > func.now() - max_age,
+            )
+        )
+        return obj
+
+    async def save(self, provider: str, query: str, results: Any) -> None:
+        stmt = pg_insert(InstrumentLookup).values(
+            id=uuid.uuid4(),
+            household_id=self.household_id,
+            provider=provider,
+            query=query,
+            results=results,
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[
+                InstrumentLookup.household_id,
+                InstrumentLookup.provider,
+                InstrumentLookup.query,
+            ],
+            set_={"results": stmt.excluded.results, "fetched_at": func.now()},
+        )
+        await self.db.execute(stmt)
+
+    async def containing(self, provider: str, symbol: str, max_age: timedelta) -> list[Any]:
+        """Results of fresh searches that include a hit with this provider and symbol."""
+        stmt = select(InstrumentLookup.results).where(
+            InstrumentLookup.household_id == self.household_id,
+            InstrumentLookup.provider == provider,
+            InstrumentLookup.fetched_at > func.now() - max_age,
+            InstrumentLookup.results.contains([{"provider": provider, "symbol": symbol}]),
+        )
+        return list(await self.db.scalars(stmt))
 
 
 class JobRunsRepository:

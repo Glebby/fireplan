@@ -174,6 +174,12 @@ export function PotsCard({
             message={`This scenario uses pots frozen on ${formatDate(pinnedAt.slice(0, 10))}, not your live portfolio.`}
           />
         ) : null}
+        {pots.some((p) => p.allocation_guessed) ? (
+          <Notice
+            tone="warning"
+            message="Some holdings have asset classes guessed from their names. Check them on the Instruments page (filter: asset class guessed) so the projection uses the right mix."
+          />
+        ) : null}
         <DataTable
           rows={pots}
           rowKey={(p) => `${p.owner_person_id}:${p.wrapper}`}

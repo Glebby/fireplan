@@ -220,6 +220,8 @@ class Instrument(UUIDPrimaryKey, CreatedAt, Base):
     price_source: Mapped[PriceSource] = mapped_column(str_enum(PriceSource, "price_source"))
     coupon_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))  # % per year
     maturity_date: Mapped[date | None]
+    # The asset-class split was guessed from the name (ADR 0009) and the user hasn't saved one.
+    allocation_guessed: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
     symbols: Mapped[list[InstrumentSymbol]] = relationship(
@@ -282,6 +284,22 @@ class Price(Base):
     )
     close: Mapped[Money]
     source: Mapped[PriceSource] = mapped_column(str_enum(PriceSource, "price_source"))
+
+
+class InstrumentLookup(UUIDPrimaryKey, Base):
+    """Cached online instrument search results (ADR 0009). Holds only what was sent (a fund
+    name, ticker or ISIN) and the provider's public listing data; entries expire after 30 days."""
+
+    __tablename__ = "instrument_lookups"
+    __table_args__ = (UniqueConstraint("household_id", "provider", "query"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(16))
+    query: Mapped[str] = mapped_column(String(200))  # normalised
+    results: Mapped[Any] = mapped_column(JSONB)
+    fetched_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class FxRate(Base):

@@ -7,7 +7,6 @@ CSV importer with a column mapping (ADR 0008)."""
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from collections import Counter
 from collections.abc import Sequence
@@ -22,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from fireplan.api.accounts import get_account_or_404
+from fireplan.api.instruments import LookupDep, online_hit
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
 from fireplan.db import DbSession
@@ -29,14 +29,11 @@ from fireplan.jobs.triggers import RevaluateDep
 from fireplan.models import (
     Account,
     AccountKind,
-    AssetClass,
     ImportBatch,
     ImportRow,
     ImportRowStatus,
     ImportStatus,
     Instrument,
-    InstrumentAllocation,
-    InstrumentKind,
     InstrumentSymbol,
     Price,
     PriceSource,
@@ -44,8 +41,9 @@ from fireplan.models import (
     Transaction,
     TransactionType,
 )
-from fireplan.portfolio import brokers, catalogue, matching, price_check, snapshot
+from fireplan.portfolio import brokers, catalogue, creation, matching, price_check, snapshot
 from fireplan.portfolio import importing as imp
+from fireplan.portfolio import lookup as lk
 from fireplan.portfolio.holdings import TxRow, Valuer, replay, value_state
 from fireplan.portfolio.service import HouseholdLedger, load_ledger
 from fireplan.repositories.portfolio import (
@@ -78,6 +76,10 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
 _HIDDEN_KEYS = ("parse_error", "ignored")
+_CATALOGUE_CANDIDATES = [
+    matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
+    for e in catalogue.CATALOGUE
+]
 
 
 async def _get_batch(repo: ImportBatchesRepository, batch_id: uuid.UUID) -> ImportBatch:
@@ -108,9 +110,10 @@ def _mapping_source(batch: ImportBatch) -> SymbolSource:
 
 
 async def _stage(
-    db: DbSession, batch: ImportBatch, account: Account, options: ImportOptions
+    db: DbSession, batch: ImportBatch, account: Account, options: ImportOptions, lookup: lk.Lookup
 ) -> None:
-    """(Re-)parse the raw file into staged rows using `options`, then resolve them."""
+    """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
+    unmapped instruments online (ADR 0009)."""
     try:
         headers, table = imp.read_table(batch.raw)
     except imp.ImportFileError as exc:
@@ -162,6 +165,101 @@ async def _stage(
         )
     await db.flush()
     await _resolve(db, batch)
+    await _look_up_unmapped(db, batch, lookup)
+
+
+def _exchange_ticker(u: UnmappedInstrumentOut) -> str | None:
+    """The row's exchange ticker when it's an identifier (an LSE ticker, as AJ Bell gives)."""
+    return u.ticker if u.ticker and imp.yahoo_symbol(u.ticker, u.exchange) else None
+
+
+def _query_for(u: UnmappedInstrumentOut) -> str | None:
+    """What to search online for an unmapped key: its ISIN, else its exchange ticker, else a
+    bare symbol, else its name."""
+    if u.isin:
+        return lk.isin_query(u.isin)
+    if ticker := _exchange_ticker(u):
+        return lk.ticker_query(ticker)
+    if u.symbol and not u.name:
+        return lk.ticker_query(u.symbol)
+    name = u.name or u.symbol
+    return (lk.clean_name(name) or None) if name else None
+
+
+def _catalogue_knows(u: UnmappedInstrumentOut) -> bool:
+    """Identifiers the built-in catalogue already covers (suggested and created as before)."""
+    if u.isin:
+        return catalogue.find(isin=u.isin) is not None
+    ticker = _exchange_ticker(u)
+    return bool(ticker and catalogue.find(ticker=ticker))
+
+
+def _online_matches(u: UnmappedInstrumentOut, hits: Sequence[lk.Hit]) -> list[tuple[lk.Hit, int]]:
+    """Online listings for `u`, best first, with a 0-100 score: identifiers need an exact match
+    (LSE sterling lines first); names are scored like other suggestions, keeping LSE listings
+    when there are any good ones."""
+    if u.isin:
+        same = lk.exact(hits, isin=u.isin)
+        return [(h, 100) for h in sorted(lk.rank(same), key=lambda h: not _fits(h, u.currency))]
+    if ticker := _exchange_ticker(u):
+        return [(h, 100) for h in lk.rank(lk.exact(hits, ticker=ticker))]
+    if u.symbol and not u.name:
+        return [(h, 90) for h in lk.rank(h for h in hits if h.ticker.upper() == u.symbol.upper())]
+    name = u.name or u.symbol
+    if not name:
+        return []
+    candidates = [matching.Candidate(h.name, h.currency, h.isin) for h in hits]
+    # Token rarity across the catalogue too, so a handful of similar hits still weigh well.
+    idf = matching.weights([*candidates, *_CATALOGUE_CANDIDATES])
+    scored = [(h, matching.score(name, c, idf)) for h, c in zip(hits, candidates, strict=True)]
+    good = [(h, s) for h, s in scored if s >= matching.MIN_SCORE]
+    if any(h.is_lse for h, _ in good):
+        good = [(h, s) for h, s in good if h.is_lse]
+    order = {id(h): i for i, h in enumerate(lk.rank(h for h, _ in good))}
+    return sorted(good, key=lambda hs: (-hs[1], order[id(hs[0])]))
+
+
+def _fits(hit: lk.Hit, currency: str | None) -> bool:
+    if hit.currency is None or currency is None:
+        return True
+    return hit.currency == currency or {hit.currency, currency} <= lk.STERLING
+
+
+async def _look_up_unmapped(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> None:
+    """On upload or re-staging: one online lookup per unmapped key (filling the cache the
+    preview's suggestions read), and auto-mapping of identifiers (ISIN or exchange ticker) with
+    exactly one LSE listing in GBP/GBX (ADR 0009). Names are never mapped automatically."""
+    if not lookup.enabled:
+        return
+    rows = list(await ImportBatchesRepository(db, batch.household_id).rows(batch.id))
+    unmapped = _unmapped(rows)
+    queries = {
+        key: q
+        for key, u in unmapped.items()
+        if key and not _catalogue_knows(u) and (q := _query_for(u))
+    }
+    if not queries:
+        return
+    found = await lookup.search_many(queries.values())
+    repo = InstrumentsRepository(db, batch.household_id)
+    mapped = False
+    for key, q in queries.items():
+        u = unmapped[key]
+        if not (u.isin or _exchange_ticker(u)):
+            continue
+        hit = lk.single_lse_sterling(lk.exact(found[q], isin=u.isin, ticker=_exchange_ticker(u)))
+        if hit is None:
+            continue
+        hit = await lookup.with_currency(hit)
+        if hit.currency not in lk.STERLING:
+            continue
+        instrument, _ = await creation.from_hit(repo, hit)
+        if not u.isin or instrument.isin != u.isin:
+            await _remember(db, batch, key, instrument.id)
+        mapped = True
+    if mapped:
+        await db.flush()
+        await _resolve(db, batch)
 
 
 def _is_snapshot(batch: ImportBatch) -> bool:
@@ -247,6 +345,7 @@ def _suggestions(
         return []
     return [
         InstrumentSuggestionOut(
+            source="household" if s.candidate.instrument_id else "catalogue",
             instrument_id=s.candidate.instrument_id,
             catalogue_ticker=s.candidate.catalogue_ticker,
             name=s.candidate.name,
@@ -256,6 +355,88 @@ def _suggestions(
         )
         for s in matching.suggest(name, candidates)
     ]
+
+
+MAX_ONLINE_SUGGESTIONS = 3
+
+
+def _online_suggestions(
+    u: UnmappedInstrumentOut,
+    matches: Sequence[tuple[lk.Hit, int]],
+    instruments: Sequence[Instrument],
+) -> list[InstrumentSuggestionOut]:
+    """Online listings as suggestions. A listing the household already has (same symbol, or
+    ISIN and currency) or the catalogue knows is offered as that instead, once."""
+    by_symbol = {
+        (s.source, s.symbol.upper()): i
+        for i in instruments
+        for s in i.symbols
+        if s.source in (SymbolSource.YAHOO, SymbolSource.EODHD)
+    }
+    by_isin = {(i.isin, i.currency): i for i in instruments if i.isin}
+    seen_ids = {s.instrument_id for s in u.suggestions if s.instrument_id}
+    seen_tickers = {s.catalogue_ticker for s in u.suggestions if s.catalogue_ticker}
+    out: list[InstrumentSuggestionOut] = []
+    online = 0
+    for hit, score in matches:
+        held = (
+            by_symbol.get((SymbolSource.YAHOO, (hit.yahoo_symbol or "").upper()))
+            or by_symbol.get((SymbolSource.EODHD, (hit.eodhd_symbol or "").upper()))
+            or (by_isin.get((hit.isin, hit.currency)) if hit.isin and hit.currency else None)
+        )
+        entry = creation.catalogue_entry(hit)
+        if held is None and entry is not None:
+            held = by_isin.get((entry.isin, entry.currency))
+        if held is not None:
+            if held.id not in seen_ids:
+                seen_ids.add(held.id)
+                out.append(
+                    InstrumentSuggestionOut(
+                        source="household",
+                        instrument_id=held.id,
+                        catalogue_ticker=None,
+                        name=held.name,
+                        currency=held.currency,
+                        isin=held.isin,
+                        score=score,
+                    )
+                )
+            continue
+        if entry is not None:
+            if entry.ticker not in seen_tickers:
+                seen_tickers.add(entry.ticker)
+                out.append(
+                    InstrumentSuggestionOut(
+                        source="catalogue",
+                        instrument_id=None,
+                        catalogue_ticker=entry.ticker,
+                        name=entry.name,
+                        currency=entry.currency,
+                        isin=entry.isin,
+                        score=score,
+                    )
+                )
+            continue
+        if online >= MAX_ONLINE_SUGGESTIONS:
+            continue
+        online += 1
+        out.append(
+            InstrumentSuggestionOut(
+                source="online",
+                instrument_id=None,
+                catalogue_ticker=None,
+                name=hit.name,
+                currency=hit.currency,
+                isin=hit.isin,
+                score=score,
+                provider=hit.provider,
+                symbol=hit.symbol,
+                ticker=hit.ticker,
+                exchange=hit.exchange,
+                kind=hit.kind,
+            )
+        )
+    return out
 
 
 def _cash_out(cash: dict[str, Decimal], valuer: Valuer, on: date) -> list[CashBalanceOut]:
@@ -425,6 +606,7 @@ def _ticker_suggestion(u: UnmappedInstrumentOut) -> InstrumentSuggestionOut | No
     if entry is None:
         return None
     return InstrumentSuggestionOut(
+        source="catalogue",
         instrument_id=None,
         catalogue_ticker=entry.ticker,
         name=entry.name,
@@ -465,10 +647,15 @@ def _unmapped(
 
 
 async def _with_suggestions(
-    db: DbSession, batch: ImportBatch, unmapped: dict[str, UnmappedInstrumentOut]
-) -> None:
+    db: DbSession,
+    batch: ImportBatch,
+    unmapped: dict[str, UnmappedInstrumentOut],
+    lookup: lk.Lookup,
+) -> dict[str, list[tuple[lk.Hit, int]]]:
+    """Fills each key's suggestions and `create_default`. Returns the online matches per key
+    (from `lookup`: pass a cache-only one where no provider should be called)."""
+    instruments = await InstrumentsRepository(db, batch.household_id).list()
     if any(u.isin is None for u in unmapped.values()):
-        instruments = await InstrumentsRepository(db, batch.household_id).list()
         candidates = matching.candidates(
             [(i.id, i.name, i.currency, i.isin) for i in instruments],
             [(e.ticker, e.name, e.currency, e.isin) for e in catalogue.CATALOGUE],
@@ -481,12 +668,22 @@ async def _with_suggestions(
                     u.suggestions = [by_ticker] + [
                         s for s in u.suggestions if s.catalogue_ticker != by_ticker.catalogue_ticker
                     ]
+    queries = {
+        key: q for key, u in unmapped.items() if not _catalogue_knows(u) and (q := _query_for(u))
+    }
+    found = await lookup.search_many(queries.values()) if queries else {}
+    matches: dict[str, list[tuple[lk.Hit, int]]] = {}
+    for key, q in queries.items():
+        u = unmapped[key]
+        matches[key] = _online_matches(u, found.get(q, []))
+        u.suggestions = [*u.suggestions, *_online_suggestions(u, matches[key], instruments)]
     for u in unmapped.values():
         # The one-click "create instruments" covers identifiers and names nothing resembles;
         # a name with suggestions might be one of them, so it's created only on request.
         u.create_default = bool(
             u.isin or imp.yahoo_symbol(u.ticker, u.exchange) or not u.suggestions
         )
+    return matches
 
 
 def _row_price(r: ImportRow, instruments: dict[uuid.UUID, Instrument]) -> Decimal | None:
@@ -599,12 +796,14 @@ async def _snapshot_notes(db: DbSession, batch: ImportBatch) -> list[str]:
     ]
 
 
-async def _preview(db: DbSession, batch: ImportBatch) -> ImportPreviewOut:
+async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> ImportPreviewOut:
+    """The preview. Online suggestions come from the lookup cache only: providers are called on
+    upload, re-staging, "create instruments" and explicit searches, never here."""
     rows = list(await ImportBatchesRepository(db, batch.household_id).rows(batch.id))
     options = batch.options or {}
     mapping = {imp.ImportField(k): v for k, v in (options.get("mapping") or {}).items()}
     unmapped = _unmapped(rows)
-    await _with_suggestions(db, batch, unmapped)
+    await _with_suggestions(db, batch, unmapped, lookup.offline())
     instruments = {i.id: i for i in await InstrumentsRepository(db, batch.household_id).list()}
     ledger = await _ledger_for(db, batch, rows) if batch.status in _EDITABLE else None
     mapped, price_warnings = _mapped(
@@ -634,26 +833,6 @@ async def _preview(db: DbSession, batch: ImportBatch) -> ImportPreviewOut:
         unmapped=sorted(unmapped.values(), key=lambda u: u.key),
         mapped=mapped,
         effect=effect,
-    )
-
-
-def _catalogue_instrument(entry: catalogue.CatalogueEntry, household_id: uuid.UUID) -> Instrument:
-    return Instrument(
-        name=entry.name,
-        isin=entry.isin,
-        kind=entry.kind,
-        currency=entry.currency,
-        price_source=PriceSource.YAHOO if entry.yahoo_symbol else PriceSource.MANUAL,
-        symbols=[
-            InstrumentSymbol(
-                household_id=household_id, source=SymbolSource.YAHOO, symbol=entry.yahoo_symbol
-            )
-        ]
-        if entry.yahoo_symbol
-        else [],
-        allocation=[
-            InstrumentAllocation(asset_class=c, weight=w) for c, w in entry.allocation.items()
-        ],
     )
 
 
@@ -693,10 +872,12 @@ async def upload_import(
     db: DbSession,
     account_id: Annotated[uuid.UUID, Form()],
     file: Annotated[UploadFile, File(description="CSV file (UTF-8 or Windows-1252, max 5 MB)")],
+    lookup: LookupDep,
     options: Annotated[str | None, Form(description="ImportOptions as JSON")] = None,
 ) -> ImportPreviewOut:
     """Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
-    The format (a broker export or generic CSV) is detected unless `options.source` is given."""
+    The format (a broker export or generic CSV) is detected unless `options.source` is given.
+    Unknown instruments are looked up online unless the household turned that off (ADR 0009)."""
     account = await _account(db, user, account_id)
     try:
         opts = ImportOptions.model_validate(json.loads(options)) if options else ImportOptions()
@@ -716,24 +897,27 @@ async def upload_import(
             created_by_id=user.id,
         )
     )
-    await _stage(db, batch, account, opts)
+    await _stage(db, batch, account, opts, lookup)
     await db.commit()
-    return await _preview(db, batch)
+    return await _preview(db, batch, lookup)
 
 
 @router.get("/{batch_id}", responses={404: {}})
-async def get_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> ImportPreviewOut:
-    """The preview, re-resolved against the current ledger and instrument mappings."""
+async def get_import(
+    batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession, lookup: LookupDep
+) -> ImportPreviewOut:
+    """The preview, re-resolved against the current ledger and instrument mappings. Online
+    suggestions come from earlier lookups only."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     if batch.status in _EDITABLE:
         await _resolve(db, batch)
         await db.commit()
-    return await _preview(db, batch)
+    return await _preview(db, batch, lookup)
 
 
 @router.put("/{batch_id}/options", responses={404: {}, 409: {}, 422: {}})
 async def set_import_options(
-    batch_id: uuid.UUID, body: ImportOptions, user: CurrentUserDep, db: DbSession
+    batch_id: uuid.UUID, body: ImportOptions, user: CurrentUserDep, db: DbSession, lookup: LookupDep
 ) -> ImportPreviewOut:
     """Re-parses the original file with another format, column mapping or date format.
     Without `source`, the batch keeps its current format."""
@@ -742,17 +926,22 @@ async def set_import_options(
     account = await _account(db, user, batch.account_id)
     if body.source is None:
         body = body.model_copy(update={"source": _source(batch)})
-    await _stage(db, batch, account, body)
+    await _stage(db, batch, account, body, lookup)
     await db.commit()
-    return await _preview(db, batch)
+    return await _preview(db, batch, lookup)
 
 
 @router.post("/{batch_id}/mappings", responses={404: {}, 409: {}, 422: {}})
 async def map_instrument(
-    batch_id: uuid.UUID, body: InstrumentMappingIn, user: CurrentUserDep, db: DbSession
+    batch_id: uuid.UUID,
+    body: InstrumentMappingIn,
+    user: CurrentUserDep,
+    db: DbSession,
+    lookup: LookupDep,
 ) -> ImportPreviewOut:
     """Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
-    instrument. A catalogue line is added to the household's instruments first if needed."""
+    instrument. A catalogue line or online listing is added to the household's instruments
+    first if needed (an online one with a guessed asset-class split)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
     repo = InstrumentsRepository(db, user.household_id)
@@ -763,7 +952,14 @@ async def map_instrument(
         held = await repo.get_by_isin(entry.isin, entry.currency)
         instrument = held[0] if held else None
         if instrument is None:
-            instrument = await repo.add(_catalogue_instrument(entry, user.household_id))
+            instrument = await repo.add(creation.catalogue_instrument(entry, user.household_id))
+        instrument_id = instrument.id
+    elif body.online is not None:
+        hit = await online_hit(lookup, body.online)
+        rows = await ImportBatchesRepository(db, user.household_id).rows(batch.id)
+        item = _unmapped(rows, {body.key}).get(body.key)
+        fallback = (item.currency if item else None) or "GBP"
+        instrument, _ = await creation.from_hit(repo, hit, fallback_currency=fallback)
         instrument_id = instrument.id
     else:
         assert body.instrument_id is not None
@@ -778,7 +974,7 @@ async def map_instrument(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't save the mapping") from exc
-    return await _preview(db, batch)
+    return await _preview(db, batch, lookup)
 
 
 async def _remember(db: DbSession, batch: ImportBatch, key: str, instrument_id: uuid.UUID) -> None:
@@ -805,18 +1001,17 @@ async def _remember(db: DbSession, batch: ImportBatch, key: str, instrument_id: 
     await db.flush()
 
 
-def _guess_kind(name: str) -> InstrumentKind:
-    return (
-        InstrumentKind.ETF if re.search(r"\bETF\b", name, re.IGNORECASE) else InstrumentKind.OTHER
-    )
-
-
 async def _instrument_for_name(
-    db: DbSession, batch: ImportBatch, item: UnmappedInstrumentOut
+    db: DbSession,
+    batch: ImportBatch,
+    item: UnmappedInstrumentOut,
+    matches: Sequence[tuple[lk.Hit, int]],
+    lookup: lk.Lookup,
 ) -> Instrument:
-    """A new (or the household's matching catalogue) instrument for a key without an ISIN:
-    from the catalogue or a Yahoo symbol when the file gives an exchange ticker, else a manually
-    priced one named after the file."""
+    """A new (or the household's matching) instrument for a key without an ISIN: from the
+    catalogue or an existing instrument when the file's exchange ticker is known, else from the
+    best online listing, else named after the file (priced from Yahoo when it gives an exchange
+    ticker, else manually) with a guessed split."""
     household_id = batch.household_id
     repo = InstrumentsRepository(db, household_id)
     yahoo = imp.yahoo_symbol(item.ticker, item.exchange)
@@ -829,22 +1024,54 @@ async def _instrument_for_name(
         held = await repo.get_by_isin(entry.isin, entry.currency)
         if held:
             return held[0]
-        return await repo.add(_catalogue_instrument(entry, household_id))
-    name = (item.name or item.symbol or item.key)[:200]
+        return await repo.add(creation.catalogue_instrument(entry, household_id))
+    if matches:
+        hit = await lookup.with_currency(matches[0][0])
+        instrument, _ = await creation.from_hit(repo, hit, fallback_currency=item.currency or "GBP")
+        return instrument
     return await repo.add(
-        Instrument(
-            name=name,
-            kind=_guess_kind(name),
+        creation.from_file(
+            household_id,
+            name=item.name or item.symbol or item.key,
             currency=item.currency or "GBP",
-            price_source=PriceSource.YAHOO if yahoo else PriceSource.MANUAL,
-            symbols=[
-                InstrumentSymbol(household_id=household_id, source=SymbolSource.YAHOO, symbol=yahoo)
-            ]
-            if yahoo
-            else [],
-            allocation=[InstrumentAllocation(asset_class=AssetClass.OTHER, weight=Decimal(1))],
+            yahoo_symbol=yahoo,
         )
     )
+
+
+async def _instrument_for_isin(
+    repo: InstrumentsRepository,
+    item: UnmappedInstrumentOut,
+    matches: Sequence[tuple[lk.Hit, int]],
+    lookup: lk.Lookup,
+) -> Instrument | None:
+    """A new instrument for an ISIN key (None when the household already has that line): the
+    catalogue line (in the row's currency if there is one), else the best online listing, else
+    named after the file with manual prices and a guessed split."""
+    assert item.isin is not None
+    entry = catalogue.find(isin=item.isin)
+    if entry and item.currency and item.currency in ("GBP", "GBX", "USD", "EUR"):
+        # Prefer the catalogue line quoted in the row's currency, if there is one.
+        same = [
+            e for e in catalogue.CATALOGUE if e.isin == item.isin and e.currency == item.currency
+        ]
+        entry = same[0] if same else entry
+    if entry:
+        instrument = creation.catalogue_instrument(entry, repo.household_id)
+    elif matches:
+        hit = await lookup.with_currency(matches[0][0])
+        found, _ = await creation.from_hit(repo, hit, fallback_currency=item.currency or "GBP")
+        return found
+    else:
+        instrument = creation.from_file(
+            repo.household_id,
+            name=item.name or item.isin,
+            currency=item.currency or "GBP",
+            isin=item.isin,
+        )
+    if await repo.get_by_isin(instrument.isin or "", instrument.currency):
+        return None
+    return await repo.add(instrument)
 
 
 @router.post("/{batch_id}/instruments", responses={404: {}, 409: {}})
@@ -852,49 +1079,32 @@ async def create_unmapped_instruments(
     batch_id: uuid.UUID,
     user: CurrentUserDep,
     db: DbSession,
+    lookup: LookupDep,
     body: CreateInstrumentsIn | None = None,
 ) -> ImportPreviewOut:
-    """Creates instruments for unmapped keys (`body.keys`, else those with `create_default`):
-    from the catalogue where the ISIN or ticker is known, with a Yahoo symbol for other exchange
-    tickers, else manually priced and named after the file. Keys without an ISIN are remembered
-    as mappings to the new instruments."""
+    """Creates instruments for unmapped keys (`body.keys`, else those with `create_default`).
+    Each is looked up first (ISIN, else exchange ticker, else name; ADR 0009): from the
+    catalogue where the ISIN or ticker is known, else from the best online listing, else named
+    after the file (Yahoo-priced for exchange tickers, else manually) with a guessed split. Keys
+    without an ISIN are remembered as mappings to the new instruments."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
     rows = list(await ImportBatchesRepository(db, user.household_id).rows(batch.id))
     wanted = set(body.keys) if body and body.keys is not None else None
     unmapped = _unmapped(rows, wanted)
-    await _with_suggestions(db, batch, unmapped)
+    matches = await _with_suggestions(db, batch, unmapped, lookup)
     repo = InstrumentsRepository(db, user.household_id)
     for item in unmapped.values():
         if wanted is None and not item.create_default:
             continue
+        found = matches.get(item.key, [])
         if not item.isin:
-            instrument = await _instrument_for_name(db, batch, item)
+            instrument = await _instrument_for_name(db, batch, item, found, lookup)
             await _remember(db, batch, item.key, instrument.id)
             continue
-        entry = catalogue.find(isin=item.isin)
-        if entry and item.currency and item.currency in ("GBP", "GBX", "USD", "EUR"):
-            # Prefer the catalogue line quoted in the row's currency, if there is one.
-            same = [
-                e
-                for e in catalogue.CATALOGUE
-                if e.isin == item.isin and e.currency == item.currency
-            ]
-            entry = same[0] if same else entry
-        if entry:
-            instrument = _catalogue_instrument(entry, user.household_id)
-        else:
-            instrument = Instrument(
-                name=(item.name or item.isin)[:200],
-                isin=item.isin,
-                kind=InstrumentKind.OTHER,
-                currency=item.currency or "GBP",
-                price_source=PriceSource.MANUAL,
-                allocation=[InstrumentAllocation(asset_class=AssetClass.OTHER, weight=Decimal(1))],
-            )
-        if await repo.get_by_isin(instrument.isin or "", instrument.currency):
-            continue
-        await repo.add(instrument)
+        created = await _instrument_for_isin(repo, item, found, lookup)
+        if created is not None and created.isin != item.isin:
+            await _remember(db, batch, item.key, created.id)  # an existing line, another ISIN
     try:
         await db.flush()
         await _resolve(db, batch)
@@ -902,7 +1112,7 @@ async def create_unmapped_instruments(
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't create the instruments") from exc
-    return await _preview(db, batch)
+    return await _preview(db, batch, lookup)
 
 
 @router.post("/{batch_id}/commit", responses={404: {}, 409: {}})

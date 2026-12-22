@@ -56,6 +56,7 @@ def pots_to_out(pots: Sequence[PotData]) -> list[PotOut]:
             ],
             account_ids=list(p.account_ids),
             estimated=p.estimated,
+            allocation_guessed=p.allocation_guessed,
         )
         for p in pots
     ]
@@ -74,6 +75,7 @@ def pots_from_out(pots: Sequence[PotOut]) -> list[PotData]:
                 by_class={a.asset_class: p.value * a.weight for a in p.allocation},
                 account_ids=list(p.account_ids),
                 estimated=p.estimated,
+                allocation_guessed=p.allocation_guessed,
             )
         )
     return out

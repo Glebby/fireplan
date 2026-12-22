@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import fireplan_engine
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -47,12 +48,20 @@ async def _check_schema(engine: AsyncEngine) -> None:
         logger.error("schema out of date: %s", schema.message())
 
 
-def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    job_queue: JobQueue | None = None,
+    http_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """`http_transport` replaces the network for outbound calls made while serving requests
+    (online instrument lookups); tests pass a mock."""
     settings = settings or get_settings()
     configure_logging(settings)
 
     engine = create_engine(settings.database_url)
     queue: JobQueue = job_queue or ProcrastinateQueue(settings)
+    http = httpx.AsyncClient(timeout=httpx.Timeout(5.0), transport=http_transport)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -62,6 +71,7 @@ def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None =
         yield
         if isinstance(queue, ProcrastinateQueue):
             queue.close()
+        await http.aclose()
         await engine.dispose()
 
     app = FastAPI(
@@ -77,6 +87,7 @@ def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None =
     app.state.engine = engine
     app.state.sessionmaker = create_sessionmaker(engine)
     app.state.job_queue = queue
+    app.state.http = http
     app.state.oauth = oauth
     app.state.oidc_providers = providers
     app.state.planner = PlannerRunner()

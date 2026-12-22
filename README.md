@@ -75,6 +75,13 @@ recalculates daily valuations after every change. *Refresh now* on the dashboard
 demand. For instruments Yahoo doesn't cover, set `FIREPLAN_EODHD_API_KEY` and choose EODHD as
 the instrument's price source, or enter prices manually.
 
+**Outbound calls.** Besides the price and FX fetches above, fireplan looks up instruments it
+doesn't know online when you import a file, create instruments from it, or use *Search online* on
+the Instruments page. Yahoo Finance's search is used, and EODHD's first when
+`FIREPLAN_EODHD_API_KEY` is set (it returns ISINs). Only fund names, tickers and ISINs are sent,
+never amounts or holdings. Results are cached for 30 days. A household admin can turn lookups
+off in Settings; fireplan then makes no lookup calls at all.
+
 To try fireplan with fictional data first, create a separate demo household, then log in as
 `demo@example.com` using the local admin login (set `FIREPLAN_LOCAL_ADMIN_EMAIL` to that address):
 

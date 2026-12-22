@@ -268,6 +268,10 @@ class PotOut(ApiModel):
     allocation: list[AllocationOut]
     account_ids: list[uuid.UUID]
     estimated: bool = Field(description="Some value is a book-cost or missing-price estimate.")
+    allocation_guessed: bool = Field(
+        default=False,
+        description="Holds an instrument whose asset-class split was guessed from its name.",
+    )
 
 
 class ScenarioOut(ApiModel):
