@@ -1,0 +1,112 @@
+# ADR 0008 — Broker imports and cash tracking
+
+**Status:** accepted · 2026-12 (M4, in progress)
+
+Implementation choices for M4 (spec §4 "Import", decisions 15, 34, 41, 51), agreed with the user
+on 2026-12-21/22. Amends ADR 0006 (cash balances).
+
+## Decision
+
+### Cash tracking per account
+- Broker exports often contain **trades only** (AJ Bell's transaction history has no
+  subscriptions, dividends, interest or fees). Always tracking cash would turn every buy into
+  negative cash.
+- An account therefore **tracks cash from the date of its first cash event**: a deposit,
+  withdrawal, cash transfer, opening cash balance or `cash_adjustment` (see
+  `holdings.cash_tracked_from`). This is derived from the ledger; there is no flag to set.
+- **Before that date** the account's cash is unknown, so every cash amount counts as money
+  entering or leaving the account: a buy is a contribution, a sale or dividend a withdrawal. The
+  account's value is its holdings alone. The materialised daily valuations and planner pots follow
+  the same rule.
+- New ledger type **`cash_adjustment`**: no instrument or quantity, any amount (including 0). It
+  counts as an external flow. The **"Set cash balance"** tool
+  (`POST /accounts/{id}/cash-balance`) adds one for the difference between the balance fireplan
+  derives for that day and the one the broker shows. On an untracked account it starts tracking on
+  that date, even with a zero difference. Adjustment rows can be deleted but not edited.
+- This mirrors established trackers (e.g. Capitally's "enable cash tracking from the first cash
+  balance").
+
+### Import formats
+- An import batch has a **source** (`generic_csv`, `ajbell`, ...). The format is **detected from
+  the header** (broker formats first, else the generic column-mapped importer) and can be switched
+  in the preview. Broker parsers (`fireplan.portfolio.brokers`) produce the same normalised rows as
+  the generic parser.
+- Rows can be **ignored**: recognised, shown in the preview with the reason, never committed, and
+  they don't block the commit. AJ Bell's `ERI Distribution` rows (notional excess reportable
+  income) are ignored, per decision 34.
+- **Instruments without an ISIN or ticker** are keyed by name. Mappings are remembered per source
+  (`instrument_symbols.source = ajbell`, symbols up to 200 characters).
+- For such names the preview **suggests** household instruments and catalogue lines (token overlap
+  weighted by rarity, string similarity, share class and line currency). **Nothing is mapped
+  automatically**: the user confirms each one. Picking a catalogue line adds it to the household's
+  instruments first.
+- A broker's price column may be in a different unit from the instrument's quote currency (AJ
+  Bell always gives pounds). Parsers state the price currency, and the commit converts GBP ↔ GBX
+  or drops the (informational) price.
+
+- The preview shows the **effect on the account**: its calculated value now (exactly as on the
+  account page) and after committing the new rows, per-instrument units, the cash after (or "not
+  tracked"), and warnings for negative holdings, negative tracked cash, unpriced instruments and
+  rows left out. "After" may use the staged rows' trade prices for unpriced instruments.
+
+### Mappings: identifiers, creation, checks
+- An **exchange ticker** in a file (AJ Bell's `LSE:VUSA`) is an identifier like an ISIN: it matches
+  a household instrument with that Yahoo symbol, and a catalogue line with that ticker is offered
+  first (score 100). Saved mappings still take priority over ISINs and tickers.
+- **Create instruments** (one click) covers unmapped keys with an ISIN or a ticker, and names that
+  nothing resembles: catalogue line if known, else a Yahoo symbol for an LSE ticker, else named after
+  the file with manual prices, asset class `other` and kind `etf` when the name says ETF. Names with
+  suggestions are created only one by one ("Create new"), which also works for an already mapped
+  name (it replaces the saved mapping).
+- The preview lists every **mapped** name with "Change". It warns when the file's ticker contradicts
+  the instrument's Yahoo symbol, or when the rows' prices are more than 2.5x away from the
+  instrument's market closes, its other trades, or (failing both) other names mapped to it
+  (`portfolio/price_check.py`).
+- A **repeated header line** (two exports pasted together) is an ignored row.
+
+### Holdings snapshots (AJ Bell portfolio CSV)
+- Uploaded on the same Imports page (`source = ajbell_portfolio`); names are the transaction
+  history's descriptions plus ` (EXCHANGE:TICKER)`, so mappings are shared (`source = ajbell`).
+- Each row is compared with the ledger **on the file's date** (`portfolio/snapshot.py`): `duplicate`
+  ("Matches") when fireplan agrees, else `new` ("Change"). Applying adds, on that date, an
+  `opening_position` (broker's proportional book cost, the file's price) for missing units, a
+  `transfer_out` of units for extra ones, and a `cash_adjustment` to the broker's cash (which starts
+  cash tracking). Re-applying the same file changes nothing.
+- It also saves the names it resolved by ticker as mappings, and the file's prices as manual prices
+  for manually priced instruments (Yahoo-priced ones are left to Yahoo). Undo removes the
+  transactions; mappings and prices stay.
+- The preview warns when a transaction import for the account is still staged, since its units
+  would otherwise be added twice. Negative cash in the file isn't flagged (it's the broker's figure).
+
+### Schema version check
+- The API logs an error at start-up, and `/readyz` returns 503, when the database isn't at the
+  code's latest migration (new code against an un-migrated dev DB otherwise fails on some write).
+  Docker runs `fireplan migrate` before starting the API, so production isn't affected.
+
+### AJ Bell transaction history
+- Layout: `Date, Transaction, Description, Quantity, Price, Amount (GBP), Reference`. UTF-8 with
+  a BOM, dd/mm/yyyy, newest first, unsigned amounts.
+- `Purchase` → buy, `Sale` → sell, `ERI Distribution` → ignored. Any other type is an error row
+  until a sample shows what it means.
+- `Amount` includes dealing charges and becomes the cash amount, so the charges are part of the
+  book cost. The `Price` column is a rounded average, so the charge can't be split out exactly.
+- `Reference` is unique per row and becomes `external_id`, so overlapping exports dedupe.
+
+### Other M4 decisions (not built yet)
+- **Providers** become a per-household table (name, integration none/ajbell/hl/ibkr) with a
+  built-in list to pick from. Existing free-text values are migrated. IBKR credentials are stored
+  encrypted on the provider row.
+- **IBKR Flex** scheduled syncs **auto-commit when every row resolves**, and otherwise stay staged
+  and are flagged. Older history comes from uploaded Flex XML files (same parser, deduped on IBKR
+  IDs).
+- **Instrument merge** has two tools: *merge duplicates* (repoint everything from A to B and
+  delete A) and a dated *conversion* A→B with a ratio that carries book cost and isn't a
+  contribution (a new linked ledger type).
+
+## Consequences
+- Accounts that had buys without deposits change value: they're now worth their holdings, with no
+  negative cash, and their net contributions include the purchases.
+- A trades-only account whose sale proceeds stayed in the account is understated until its cash
+  balance is set.
+- Dividends and fees missing from a trades-only export are simply absent; returns computed from
+  such an account exclude them.

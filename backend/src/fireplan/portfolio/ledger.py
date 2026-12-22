@@ -16,6 +16,12 @@ Every transaction is signed: `quantity` is the change in units held, `amount` th
 | transfer_out     | cash: -, amount < 0;  units: required, quantity < 0, amount = 0 |
 | opening_position | cash: -, amount != 0; units: required, quantity > 0, amount = 0 |
 | split            | required   | != 0     | = 0             |
+| cash_adjustment  | -          | -        | any (may be 0)  |
+
+Cash tracking (ADR 0008): an account tracks cash from the date of its first cash event
+(`CASH_EVENT_TYPES` without units). Before that, its cash isn't known, so each cash amount counts
+as money entering or leaving the account (a buy is a contribution, a sale a withdrawal) and the
+account's value is its holdings alone.
 """
 
 from __future__ import annotations
@@ -33,8 +39,23 @@ ZERO = Decimal(0)
 
 # External flows: money or units entering/leaving the portfolio (contributions).
 EXTERNAL_FLOW_TYPES = frozenset(
-    {T.DEPOSIT, T.WITHDRAWAL, T.TRANSFER_IN, T.TRANSFER_OUT, T.OPENING_POSITION}
+    {
+        T.DEPOSIT,
+        T.WITHDRAWAL,
+        T.TRANSFER_IN,
+        T.TRANSFER_OUT,
+        T.OPENING_POSITION,
+        T.CASH_ADJUSTMENT,
+    }
 )
+# Cash movements that show the account's cash is known (when they carry no instrument).
+CASH_EVENT_TYPES = EXTERNAL_FLOW_TYPES
+
+
+def is_cash_event(tx_type: T, instrument_id: uuid.UUID | None) -> bool:
+    return tx_type in CASH_EVENT_TYPES and instrument_id is None
+
+
 _UNIT_TYPES = frozenset({T.BUY, T.SELL, T.SPLIT})
 _EITHER_TYPES = frozenset({T.TRANSFER_IN, T.TRANSFER_OUT, T.OPENING_POSITION})
 _INSTRUMENT_OPTIONAL = frozenset({T.DIVIDEND, T.FEE})
@@ -119,6 +140,11 @@ def validate(entry: LedgerEntry) -> str | None:
             return "a transfer out has a negative quantity"
         if t in (T.TRANSFER_IN, T.OPENING_POSITION) and qty < 0:
             return f"a {t.value} has a positive quantity"
+        return None
+
+    if t is T.CASH_ADJUSTMENT:
+        if inst is not None or qty is not None:
+            return "a cash adjustment has no instrument or quantity"
         return None
 
     # Cash-only types.

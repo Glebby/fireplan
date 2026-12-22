@@ -44,6 +44,28 @@ export interface paths {
         patch: operations["update_account_api_accounts__account_id__patch"];
         trace?: never;
     };
+    "/api/accounts/{account_id}/cash-balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Cash Balance
+         * @description Reconciles the account's cash to a known balance on a date by adding a `cash_adjustment`
+         *     for the difference. On an account whose cash isn't tracked yet, this starts tracking it from
+         *     that date (ADR 0008).
+         */
+        post: operations["set_cash_balance_api_accounts__account_id__cash_balance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/accounts/{account_id}/fx": {
         parameters: {
             query?: never;
@@ -296,6 +318,7 @@ export interface paths {
         /**
          * Upload Import
          * @description Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
+         *     The format (a broker export or generic CSV) is detected unless `options.source` is given.
          */
         post: operations["upload_import_api_imports_post"];
         delete?: never;
@@ -339,7 +362,8 @@ export interface paths {
         put?: never;
         /**
          * Commit Import
-         * @description Adds the batch's new rows to the ledger. Duplicates are always skipped.
+         * @description Adds the batch's new rows to the ledger. Duplicates and ignored rows are always
+         *     skipped.
          */
         post: operations["commit_import_api_imports__batch_id__commit_post"];
         delete?: never;
@@ -359,7 +383,10 @@ export interface paths {
         put?: never;
         /**
          * Create Unmapped Instruments
-         * @description Creates an instrument for every unmapped ISIN (catalogue defaults where known).
+         * @description Creates instruments for unmapped keys (`body.keys`, else those with `create_default`):
+         *     from the catalogue where the ISIN or ticker is known, with a Yahoo symbol for other exchange
+         *     tickers, else manually priced and named after the file. Keys without an ISIN are remembered
+         *     as mappings to the new instruments.
          */
         post: operations["create_unmapped_instruments_api_imports__batch_id__instruments_post"];
         delete?: never;
@@ -379,7 +406,8 @@ export interface paths {
         put?: never;
         /**
          * Map Instrument
-         * @description Remembers that `key` (a symbol or ISIN in import files) means `instrument_id`.
+         * @description Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
+         *     instrument. A catalogue line is added to the household's instruments first if needed.
          */
         post: operations["map_instrument_api_imports__batch_id__mappings_post"];
         delete?: never;
@@ -398,7 +426,8 @@ export interface paths {
         get?: never;
         /**
          * Set Import Options
-         * @description Re-parses the original file with a different column mapping or date format.
+         * @description Re-parses the original file with another format, column mapping or date format.
+         *     Without `source`, the batch keeps its current format.
          */
         put: operations["set_import_options_api_imports__batch_id__options_put"];
         post?: never;
@@ -858,7 +887,7 @@ export interface paths {
         };
         /**
          * Readyz
-         * @description Readiness: the database is reachable.
+         * @description Readiness: the database is reachable and migrated to the code's latest revision.
          */
         get: operations["readyz_api_readyz_get"];
         put?: never;
@@ -987,6 +1016,11 @@ export interface components {
             base_currency: string;
             /** Cash */
             cash: components["schemas"]["CashBalanceOut"][];
+            /**
+             * Cash Tracked From
+             * @description First day the account's cash is tracked; null = cash isn't tracked (buys count as money in, sales as money out). See ADR 0008.
+             */
+            cash_tracked_from: string | null;
             /** Holdings */
             holdings: components["schemas"]["HoldingOut"][];
             /**
@@ -1221,6 +1255,29 @@ export interface components {
             /** Years */
             years: number;
         };
+        /**
+         * CashBalanceIn
+         * @description The account's actual cash balance in `currency` at the end of `balance_date`.
+         */
+        CashBalanceIn: {
+            /**
+             * Balance
+             * @example 1234.56
+             */
+            balance: string;
+            /**
+             * Balance Date
+             * Format: date
+             */
+            balance_date: string;
+            /**
+             * Currency
+             * @description Defaults to the account's.
+             */
+            currency?: string | null;
+            /** Description */
+            description?: string | null;
+        };
         /** CashBalanceOut */
         CashBalanceOut: {
             /**
@@ -1232,6 +1289,17 @@ export interface components {
             amount_base: string | null;
             /** Currency */
             currency: string;
+        };
+        /** CashBalanceResultOut */
+        CashBalanceResultOut: {
+            /** @description The cash_adjustment added; null when the balance already matched. */
+            adjustment: components["schemas"]["TransactionOut"] | null;
+            /**
+             * Previous
+             * @description Cash fireplan had for that day (0 when cash wasn't tracked yet).
+             * @example 1234.56
+             */
+            previous: string;
         };
         /** CatalogueEntryOut */
         CatalogueEntryOut: {
@@ -1248,6 +1316,14 @@ export interface components {
             ticker: string;
             /** Yahoo Symbol */
             yahoo_symbol: string | null;
+        };
+        /** CreateInstrumentsIn */
+        CreateInstrumentsIn: {
+            /**
+             * Keys
+             * @description Unmapped keys to create instruments for; omit for those with `create_default`.
+             */
+            keys?: string[] | null;
         };
         /** EvaluationOut */
         EvaluationOut: {
@@ -1449,8 +1525,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Source */
-            source: string;
+            source: components["schemas"]["ImportSource"];
             status: components["schemas"]["ImportStatus"];
             /**
              * Transactions
@@ -1474,6 +1549,57 @@ export interface components {
             batch: components["schemas"]["ImportBatchOut"];
             /** Created */
             created: number;
+            /**
+             * Prices Recorded
+             * @description Holdings files: broker prices saved for manually priced funds.
+             * @default 0
+             */
+            prices_recorded: number;
+        };
+        /**
+         * ImportEffectOut
+         * @description The account's calculated value now and after committing the batch's new rows, valued at
+         *     the latest prices on `as_of` (as on the account page).
+         */
+        ImportEffectOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Cash After */
+            cash_after: components["schemas"]["CashBalanceOut"][];
+            /** Cash Before */
+            cash_before: components["schemas"]["CashBalanceOut"][];
+            /**
+             * Cash Tracked From After
+             * @description null = the account still won't track cash after the import (ADR 0008).
+             */
+            cash_tracked_from_after: string | null;
+            /**
+             * Estimated
+             * @description Some value used a trade price, book cost or no FX.
+             */
+            estimated: boolean;
+            /**
+             * Positions
+             * @description Instruments held before or after, or touched by the import.
+             */
+            positions: components["schemas"]["ImportPositionOut"][];
+            /**
+             * Value After
+             * @example 1234.56
+             */
+            value_after: string;
+            /**
+             * Value Before
+             * @example 1234.56
+             */
+            value_before: string;
+            /** Warnings */
+            warnings: string[];
         };
         /**
          * ImportField
@@ -1484,24 +1610,53 @@ export interface components {
         ImportOptions: {
             /**
              * Date Format
-             * @description strftime pattern; omit to try common formats (UK first).
+             * @description Generic CSV only: strftime pattern; omit to try common formats (UK first).
              */
             date_format?: string | null;
             /**
              * Mapping
-             * @description Column header for each field; omit to auto-detect.
+             * @description Generic CSV only: column header for each field; omit to auto-detect.
              */
             mapping?: {
                 [key: string]: string;
             } | null;
+            /** @description File format; omit to detect it from the header (broker formats first, else the generic CSV importer). */
+            source?: components["schemas"]["ImportSource"] | null;
+        };
+        /** ImportPositionOut */
+        ImportPositionOut: {
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /**
+             * Quantity After
+             * @example 1234.56
+             */
+            quantity_after: string;
+            /**
+             * Quantity Before
+             * @example 1234.56
+             */
+            quantity_before: string;
+            /**
+             * Value After Base
+             * @description Units at the latest price, else book cost (as in the total).
+             */
+            value_after_base: string | null;
         };
         /** ImportPreviewOut */
         ImportPreviewOut: {
             batch: components["schemas"]["ImportBatchOut"];
             /** Date Format */
             date_format: string | null;
+            /** @description Account value now vs after commit; null once committed or undone. */
+            effect: components["schemas"]["ImportEffectOut"] | null;
             /** Headers */
             headers: string[];
+            /** Mapped */
+            mapped: components["schemas"]["MappedInstrumentOut"][];
             /** Mapping */
             mapping: {
                 [key: string]: string;
@@ -1537,7 +1692,13 @@ export interface components {
          * ImportRowStatus
          * @enum {string}
          */
-        ImportRowStatus: "new" | "duplicate" | "unmapped" | "error";
+        ImportRowStatus: "new" | "duplicate" | "unmapped" | "error" | "ignored";
+        /**
+         * ImportSource
+         * @description File format of an import. Stored on the batch; broker formats are auto-detected.
+         * @enum {string}
+         */
+        ImportSource: "generic_csv" | "ajbell" | "ajbell_portfolio";
         /**
          * ImportStatus
          * @enum {string}
@@ -1646,13 +1807,16 @@ export interface components {
          * @enum {string}
          */
         InstrumentKind: "etf" | "fund" | "stock" | "bond" | "other";
-        /** InstrumentMappingIn */
+        /**
+         * InstrumentMappingIn
+         * @description Map `key` to a household instrument, or to a catalogue line (the instrument is created
+         *     from the catalogue first if the household doesn't have it).
+         */
         InstrumentMappingIn: {
-            /**
-             * Instrument Id
-             * Format: uuid
-             */
-            instrument_id: string;
+            /** Catalogue Ticker */
+            catalogue_ticker?: string | null;
+            /** Instrument Id */
+            instrument_id?: string | null;
             /** Key */
             key: string;
         };
@@ -1679,6 +1843,27 @@ export interface components {
             price_source: components["schemas"]["PriceSource"];
             /** Symbols */
             symbols: components["schemas"]["SymbolOut"][];
+        };
+        /**
+         * InstrumentSuggestionOut
+         * @description A likely instrument for an unmapped name: a household instrument or a catalogue line.
+         */
+        InstrumentSuggestionOut: {
+            /** Catalogue Ticker */
+            catalogue_ticker: string | null;
+            /** Currency */
+            currency: string;
+            /** Instrument Id */
+            instrument_id: string | null;
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Score
+             * @description Rough name similarity, 0-100.
+             */
+            score: number;
         };
         /** InstrumentUpdate */
         InstrumentUpdate: {
@@ -1767,6 +1952,31 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /**
+         * MappedInstrumentOut
+         * @description A name, symbol or ISIN in this file that resolved to an instrument.
+         */
+        MappedInstrumentOut: {
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /** Key */
+            key: string;
+            /**
+             * Remembered
+             * @description Via a saved mapping (else an ISIN or ticker); saving one overrides either.
+             */
+            remembered: boolean;
+            /** Rows */
+            rows: number;
+            /**
+             * Warning
+             * @description Set when the rows' prices don't fit the instrument.
+             */
+            warning: string | null;
         };
         /**
          * MarketPreset
@@ -2433,7 +2643,7 @@ export interface components {
          * TransactionType
          * @enum {string}
          */
-        TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split";
+        TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split" | "cash_adjustment";
         /**
          * TransferIn
          * @description Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.
@@ -2465,21 +2675,41 @@ export interface components {
         };
         /** UnmappedInstrumentOut */
         UnmappedInstrumentOut: {
-            /** Currency */
+            /**
+             * Create Default
+             * @description Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing resembles its name.
+             */
+            create_default: boolean;
+            /**
+             * Currency
+             * @description Quote currency the file suggests.
+             */
             currency: string | null;
+            /** Exchange */
+            exchange: string | null;
             /** Isin */
             isin: string | null;
             /**
              * Key
-             * @description ISIN, or the symbol when there is no ISIN.
+             * @description ISIN, else the symbol, else the name.
              */
             key: string;
             /** Name */
             name: string | null;
             /** Rows */
             rows: number;
+            /**
+             * Suggestions
+             * @description Name matches for keys without an ISIN (a catalogue line with the same ticker first); never applied automatically.
+             */
+            suggestions: components["schemas"]["InstrumentSuggestionOut"][];
             /** Symbol */
             symbol: string | null;
+            /**
+             * Ticker
+             * @description Exchange ticker, when the file gives one.
+             */
+            ticker: string | null;
         };
         /** UserOut */
         UserOut: {
@@ -2729,6 +2959,46 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_cash_balance_api_accounts__account_id__cash_balance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashBalanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashBalanceResultOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3479,7 +3749,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CreateInstrumentsIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4820,7 +5094,7 @@ export interface operations {
                     "application/json": components["schemas"]["Status"];
                 };
             };
-            /** @description Database unavailable */
+            /** @description Database unavailable or its schema is out of date */
             503: {
                 headers: {
                     [name: string]: unknown;

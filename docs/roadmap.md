@@ -45,10 +45,17 @@ request also rebuilds the live pots from the ledger (~0.25–0.5 s on the demo),
 takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious next step.
 
 ### M4 — Brokers
-- [ ] IBKR Flex Web Service sync (query config documented)
-- [ ] AJ Bell CSV parser (from samples)
+- [x] Per-account cash tracking (trades-only exports) + "set cash balance" tool
+- [x] Import format detection, ignored rows, name-keyed mappings with suggestions
+- [x] AJ Bell transaction-history parser (from samples)
+- [x] Import preview: account value now vs after, mapped names with "Change", price/ticker checks
+- [x] AJ Bell holdings (portfolio) CSV: reconcile units and cash, create instruments from tickers
+- [ ] Providers table (replaces free-text `accounts.provider`)
+- [ ] IBKR Flex Web Service sync (query config documented) + Flex XML upload
 - [ ] HL CSV parser (from samples)
-- [ ] Split/consolidation + instrument rename/merge
+- [ ] Split/consolidation tool + instrument merge (duplicates) and dated conversion
+
+Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md`.
 
 ### M5 — Dashboard polish
 - [ ] XIRR / TWR, allocation breakdowns, income chart, merged holdings

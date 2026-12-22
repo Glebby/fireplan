@@ -40,6 +40,8 @@ export type FxConversionIn = Schemas["FxConversionIn"];
 export type TransferIn = Schemas["TransferIn"];
 export type Valuation = Schemas["ValuationOut"];
 export type AccountHoldings = Schemas["AccountHoldingsOut"];
+export type CashBalanceIn = Schemas["CashBalanceIn"];
+export type CashBalanceResult = Schemas["CashBalanceResultOut"];
 export type Holding = Schemas["HoldingOut"];
 export type PortfolioSummary = Schemas["PortfolioSummaryOut"];
 export type PortfolioSeries = Schemas["PortfolioSeriesOut"];
@@ -48,10 +50,15 @@ export type JobRun = Schemas["JobRunOut"];
 // Imports
 export type ImportBatch = Schemas["ImportBatchOut"];
 export type ImportPreview = Schemas["ImportPreviewOut"];
+export type ImportEffect = Schemas["ImportEffectOut"];
 export type ImportRow = Schemas["ImportRowOut"];
 export type ImportRowStatus = Schemas["ImportRowStatus"];
 export type ImportField = Schemas["ImportField"];
 export type ImportOptions = Schemas["ImportOptions"];
+export type ImportSource = Schemas["ImportSource"];
+export type InstrumentMappingIn = Schemas["InstrumentMappingIn"];
+export type InstrumentSuggestion = Schemas["InstrumentSuggestionOut"];
+export type UnmappedInstrument = Schemas["UnmappedInstrumentOut"];
 
 // Planner
 export type Scenario = Schemas["ScenarioOut"];

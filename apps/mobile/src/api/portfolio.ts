@@ -1,9 +1,11 @@
 import type {
   AccountCreate,
   AccountUpdate,
+  CashBalanceIn,
   FxConversionIn,
   ImportOptions,
   InstrumentCreate,
+  InstrumentMappingIn,
   InstrumentUpdate,
   TransactionIn,
   TransferIn,
@@ -278,6 +280,17 @@ export function useCreateTransfer(accountId: string) {
   });
 }
 
+export function useSetCashBalance(accountId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CashBalanceIn) =>
+      unwrap(
+        api.POST("/api/accounts/{account_id}/cash-balance", { params: { path: { account_id: accountId } }, body }),
+      ),
+    onSuccess: () => invalidateLedger(queryClient),
+  });
+}
+
 export function useValuations(accountId: string) {
   return useQuery({
     queryKey: portfolioKeys.valuations(accountId),
@@ -415,7 +428,7 @@ export function useImportOptions(id: string) {
 export function useMapImportInstrument(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: { key: string; instrument_id: string }) =>
+    mutationFn: (body: InstrumentMappingIn) =>
       unwrap(api.POST("/api/imports/{batch_id}/mappings", { params: { path: { batch_id: id } }, body })),
     onSuccess: (preview) => {
       queryClient.setQueryData(portfolioKeys.importPreview(id), preview);
@@ -428,8 +441,14 @@ export function useMapImportInstrument(id: string) {
 export function useCreateImportInstruments(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/imports/{batch_id}/instruments", { params: { path: { batch_id: id } } })),
+    /** `keys` omitted: the unmapped keys with `create_default`. */
+    mutationFn: (keys?: string[]) =>
+      unwrap(
+        api.POST("/api/imports/{batch_id}/instruments", {
+          params: { path: { batch_id: id } },
+          body: { keys: keys ?? null },
+        }),
+      ),
     onSuccess: (preview) => {
       queryClient.setQueryData(portfolioKeys.importPreview(id), preview);
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.instruments });

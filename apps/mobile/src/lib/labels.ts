@@ -3,6 +3,7 @@ import type {
   AssetClass,
   ImportField,
   ImportRowStatus,
+  ImportSource,
   InstrumentKind,
   PriceSource,
   SymbolSource,
@@ -44,6 +45,7 @@ export const TX_TYPE_LABELS: Record<TransactionType, string> = {
   transfer_out: "Transfer out",
   opening_position: "Opening position",
   split: "Split / consolidation",
+  cash_adjustment: "Cash adjustment",
 };
 
 export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
@@ -102,6 +104,23 @@ export const IMPORT_STATUS_LABELS: Record<ImportRowStatus, string> = {
   duplicate: "Duplicate",
   unmapped: "Unmapped",
   error: "Error",
+  ignored: "Ignored",
+};
+
+export const IMPORT_SOURCE_LABELS: Record<ImportSource, string> = {
+  generic_csv: "Generic CSV",
+  ajbell: "AJ Bell transaction history",
+  ajbell_portfolio: "AJ Bell holdings (portfolio)",
+};
+
+/** Holdings snapshots are reconciled against the ledger rather than added to it. */
+export const SNAPSHOT_SOURCES: ReadonlySet<ImportSource> = new Set<ImportSource>(["ajbell_portfolio"]);
+
+/** Row statuses as worded for holdings files. */
+export const SNAPSHOT_STATUS_LABELS: Record<ImportRowStatus, string> = {
+  ...IMPORT_STATUS_LABELS,
+  new: "Change",
+  duplicate: "Matches",
 };
 
 export function options<T extends string>(labels: Record<T, string>, order?: T[]) {

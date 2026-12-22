@@ -1,7 +1,8 @@
-"""Generic CSV import: parse -> stage rows -> resolve (instruments, validity, duplicates).
+"""CSV import: parse -> stage rows -> resolve (instruments, validity, duplicates).
 
 Parsing is pure. Resolution reads the household's instruments and the account's existing
-transactions. Broker-specific parsers (M4) produce the same normalised row data.
+transactions. Broker-specific parsers (`fireplan.portfolio.brokers`) produce the same normalised
+row data as the generic parser here.
 """
 
 from __future__ import annotations
@@ -18,13 +19,35 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from fireplan.models import ImportRowStatus, Instrument, TransactionType
+from fireplan.models import ImportRowStatus, Instrument, SymbolSource, TransactionType
 from fireplan.portfolio import ledger
 from fireplan.schemas.types import format_decimal
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 20_000
-SOURCE_GENERIC_CSV = "generic_csv"
+
+
+class ImportSource(enum.StrEnum):
+    """File format of an import. Stored on the batch; broker formats are auto-detected."""
+
+    GENERIC_CSV = "generic_csv"
+    AJBELL = "ajbell"
+    AJBELL_PORTFOLIO = "ajbell_portfolio"
+
+
+SOURCE_GENERIC_CSV = ImportSource.GENERIC_CSV.value
+
+# Holdings snapshots (positions + cash on a date) rather than transactions: committing one
+# reconciles the account to it (ADR 0008).
+SNAPSHOT_SOURCES = frozenset({ImportSource.AJBELL_PORTFOLIO})
+
+# Where remembered instrument mappings for each source live (`instrument_symbols.source`).
+# A broker's transaction and holdings exports share one namespace: they use the same names.
+MAPPING_SOURCE: dict[ImportSource, SymbolSource] = {
+    ImportSource.GENERIC_CSV: SymbolSource.CSV,
+    ImportSource.AJBELL: SymbolSource.AJBELL,
+    ImportSource.AJBELL_PORTFOLIO: SymbolSource.AJBELL,
+}
 
 
 class ImportField(enum.StrEnum):
@@ -122,6 +145,7 @@ _TYPE_ALIASES: dict[str, TransactionType] = {
         TransactionType.TRANSFER_OUT: ("transferout", "transfer_out", "stocktransferout"),
         TransactionType.OPENING_POSITION: ("opening", "openingposition", "openingbalance"),
         TransactionType.SPLIT: ("split", "consolidation", "stocksplit"),
+        TransactionType.CASH_ADJUSTMENT: ("cashadjustment", "balanceadjustment"),
     }.items()
     for alias in aliases
 }
@@ -238,6 +262,17 @@ class ParsedRow:
     row_number: int  # 1-based data row (header excluded)
     data: dict[str, Any]
     error: str | None = None
+    ignored: str | None = None  # why a recognised row is never imported
+
+
+REPEATED_HEADER = "Repeated header line (files joined together?); skipped"
+
+
+def is_repeated_header(cells: Sequence[str], headers: Sequence[str]) -> bool:
+    """A copy of the header inside the data, e.g. when two exports are pasted together."""
+    named = [h for h in headers if h]
+    stripped = [c.strip().lstrip("\ufeff").strip() for c in cells[: len(headers)]]
+    return bool(named) and [s for s in stripped if s] == named
 
 
 def parse_rows(
@@ -259,8 +294,12 @@ def parse_rows(
             value = cells[index[header]].strip()
             return value or None
 
+        raw = {h: (cells[i] if i < len(cells) else "") for h, i in index.items() if h}
+        if is_repeated_header(cells, headers):
+            out.append(ParsedRow(n, {"raw": raw}, ignored=REPEATED_HEADER))
+            continue
         data: dict[str, Any] = {
-            "raw": {h: (cells[i] if i < len(cells) else "") for h, i in index.items() if h},
+            "raw": raw,
             "isin": (cell(ImportField.ISIN) or "").upper() or None,
             "symbol": cell(ImportField.SYMBOL),
             "name": cell(ImportField.NAME),
@@ -314,8 +353,37 @@ _UNIT_OR_CASH_TYPES = {
 
 
 def instrument_key(data: dict[str, Any]) -> str | None:
-    """The identifier shown to the user for mapping: ISIN when present, else the symbol."""
-    return data.get("isin") or data.get("symbol")
+    """The identifier shown to the user for mapping: the ISIN when present, else the symbol,
+    else the name (some brokers, e.g. AJ Bell, give only a description)."""
+    return data.get("isin") or data.get("symbol") or data.get("name")
+
+
+@dataclass(frozen=True)
+class PlannedTx:
+    """A transaction committing an import row will add (shared by the preview's effect and the
+    commit, so both see the same thing)."""
+
+    type: TransactionType
+    trade_date: date
+    instrument_id: uuid.UUID | None
+    quantity: Decimal | None
+    amount: Decimal
+    currency: str
+    price: Decimal | None = None
+    book_cost: Decimal | None = None
+    description: str | None = None
+    external_id: str | None = None
+
+    def dedupe_hash(self, account_id: uuid.UUID) -> str:
+        return ledger.dedupe_hash(
+            account_id=account_id,
+            trade_date=self.trade_date,
+            tx_type=self.type,
+            instrument_id=self.instrument_id,
+            quantity=self.quantity,
+            amount=self.amount,
+            currency=self.currency,
+        )
 
 
 @dataclass
@@ -326,25 +394,41 @@ class Resolution:
     dedupe_hash: str | None = None
 
 
+def yahoo_symbol(ticker: str | None, exchange: str | None) -> str | None:
+    """Yahoo symbol for a broker's exchange:ticker pair (only the LSE for now)."""
+    if ticker and exchange == "LSE":
+        return f"{ticker}.L"
+    return None
+
+
 @dataclass
 class InstrumentIndex:
     by_isin: dict[str, list[Instrument]] = field(default_factory=dict)
-    by_csv_symbol: dict[str, uuid.UUID] = field(default_factory=dict)
+    # Remembered mappings (symbol, ISIN or name -> instrument) for the import's source.
+    by_mapping: dict[str, uuid.UUID] = field(default_factory=dict)
+    by_yahoo: dict[str, uuid.UUID] = field(default_factory=dict)
 
     @classmethod
     def build(
-        cls, instruments: Sequence[Instrument], csv_symbols: dict[str, uuid.UUID]
+        cls, instruments: Sequence[Instrument], mappings: dict[str, uuid.UUID]
     ) -> InstrumentIndex:
-        index = cls(by_csv_symbol=dict(csv_symbols))
+        index = cls(by_mapping=dict(mappings))
         for inst in instruments:
             if inst.isin:
                 index.by_isin.setdefault(inst.isin, []).append(inst)
+            yahoo = inst.symbol_for(SymbolSource.YAHOO)
+            if yahoo:
+                index.by_yahoo.setdefault(yahoo.upper(), inst.id)
         return index
 
     def find(self, data: dict[str, Any]) -> uuid.UUID | None:
-        for key in (data.get("symbol"), data.get("isin")):
-            if key and key in self.by_csv_symbol:
-                return self.by_csv_symbol[key]
+        for key in (data.get("symbol"), data.get("isin"), data.get("name")):
+            if key and key in self.by_mapping:
+                return self.by_mapping[key]
+        # An exchange ticker (e.g. AJ Bell's "LSE:VUSA") is an identifier, like an ISIN.
+        yahoo = yahoo_symbol(data.get("ticker"), data.get("exchange"))
+        if yahoo and yahoo.upper() in self.by_yahoo:
+            return self.by_yahoo[yahoo.upper()]
         isin = data.get("isin")
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
@@ -368,11 +452,15 @@ def resolve(
     existing_hashes: dict[str, int],
     existing_external_ids: set[str],
 ) -> list[Resolution]:
-    """Status for each (data, parse_error) row, in order."""
+    """Status for each (data, parse_error) row, in order. Rows whose data carries an `ignored`
+    reason are reported as ignored."""
     out: list[Resolution] = []
     seen_hashes: Counter[str] = Counter()
     seen_ids: set[str] = set()
     for data, parse_error in parsed:
+        if data.get("ignored"):
+            out.append(Resolution(ImportRowStatus.IGNORED, str(data["ignored"])))
+            continue
         if parse_error:
             out.append(Resolution(ImportRowStatus.ERROR, parse_error))
             continue

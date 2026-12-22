@@ -15,7 +15,7 @@ from decimal import Decimal
 
 from fireplan.models import TransactionType
 from fireplan.portfolio.fx import FxTable
-from fireplan.portfolio.ledger import EXTERNAL_FLOW_TYPES
+from fireplan.portfolio.ledger import EXTERNAL_FLOW_TYPES, is_cash_event
 
 ZERO = Decimal(0)
 
@@ -64,6 +64,21 @@ class PriceBook:
         i = bisect.bisect_right(dates, on) - 1
         return (dates[i], values[i]) if i >= 0 else None
 
+    def with_trades(self, transactions: Iterable[TxRow]) -> PriceBook:
+        """The same market prices, with trade prices taken from `transactions` instead."""
+        book = PriceBook({})
+        book._market = self._market
+        book._trades = {
+            i: ([d for d, _ in s], [p for _, p in s])
+            for i, s in self.trade_prices(transactions).items()
+        }
+        return book
+
+    def market_close(self, instrument_id: uuid.UUID, on: date) -> Decimal | None:
+        """Latest market close on or before `on` (no trade-price fallback)."""
+        hit = self._find(self._market, instrument_id, on)
+        return hit[1] if hit else None
+
     def quote(self, instrument_id: uuid.UUID, on: date) -> PriceQuote | None:
         hit = self._find(self._market, instrument_id, on)
         if hit:
@@ -94,6 +109,18 @@ class LedgerState:
     cash: dict[str, Decimal] = field(default_factory=dict)
     net_contributions: Decimal = ZERO  # base currency
     missing: set[str] = field(default_factory=set)
+    # First day the account's cash is tracked; None = not tracked (ADR 0008).
+    cash_from: date | None = None
+
+    def tracks_cash(self, on: date) -> bool:
+        return self.cash_from is not None and on >= self.cash_from
+
+
+def cash_tracked_from(transactions: Iterable[TxRow]) -> date | None:
+    """Date of the account's first cash event (deposit, withdrawal, cash transfer, opening cash,
+    cash adjustment). Earlier transactions don't move a cash balance."""
+    dates = [t.trade_date for t in transactions if is_cash_event(t.type, t.instrument_id)]
+    return min(dates) if dates else None
 
 
 @dataclass(frozen=True)
@@ -122,7 +149,15 @@ class Valuer:
 def apply(state: LedgerState, tx: TxRow, valuer: Valuer) -> None:
     """Fold one transaction into the state. Book cost uses a pooled average cost."""
     if tx.amount:
-        state.cash[tx.currency] = state.cash.get(tx.currency, ZERO) + tx.amount
+        if state.tracks_cash(tx.trade_date):
+            state.cash[tx.currency] = state.cash.get(tx.currency, ZERO) + tx.amount
+        else:
+            # Untracked cash: the money came from (or went to) outside the account.
+            outside = valuer.to_base(-tx.amount, tx.currency, tx.trade_date)
+            if outside is None:
+                state.missing.add(f"flow:{tx.trade_date.isoformat()}")
+            else:
+                state.net_contributions += outside
 
     qty = tx.quantity or ZERO
     if tx.instrument_id is not None and qty:
@@ -174,9 +209,35 @@ def _flow_value(tx: TxRow, valuer: Valuer) -> Decimal | None:
     return None
 
 
+def units_on(transactions: Iterable[TxRow], instrument_id: uuid.UUID, on: date) -> Decimal:
+    return sum(
+        (
+            t.quantity
+            for t in transactions
+            if t.instrument_id == instrument_id and t.quantity and t.trade_date <= on
+        ),
+        ZERO,
+    )
+
+
+def cash_on(
+    transactions: Sequence[TxRow], valuer: Valuer, currency: str, on: date
+) -> tuple[Decimal, bool]:
+    """(cash balance in `currency` at the end of `on`, was cash already tracked by then?). The
+    balance is computed as if tracking started on `on` at the latest, so trades that day count:
+    it's the figure a broker statement for that day is compared with."""
+    probe = TxRow(TransactionType.CASH_ADJUSTMENT, on, None, None, ZERO, currency)
+    state = replay([*transactions, probe], valuer, until=on)
+    tracked = any(
+        is_cash_event(t.type, t.instrument_id) and t.trade_date <= on for t in transactions
+    )
+    return state.cash.get(currency, ZERO), tracked
+
+
 def replay(transactions: Iterable[TxRow], valuer: Valuer, until: date | None = None) -> LedgerState:
-    state = LedgerState()
-    for tx in sorted(transactions, key=lambda t: t.trade_date):
+    txs = sorted(transactions, key=lambda t: t.trade_date)
+    state = LedgerState(cash_from=cash_tracked_from(txs))
+    for tx in txs:
         if until and tx.trade_date > until:
             break
         apply(state, tx, valuer)
@@ -239,7 +300,7 @@ def ledger_series(transactions: Sequence[TxRow], valuer: Valuer, end: date) -> l
     txs = sorted(transactions, key=lambda t: t.trade_date)
     if not txs or txs[0].trade_date > end:
         return []
-    state = LedgerState()
+    state = LedgerState(cash_from=cash_tracked_from(txs))
     out: list[DayValue] = []
     i = 0
     for day in _days(txs[0].trade_date, end):
@@ -295,6 +356,7 @@ __all__ = [
     "TxRow",
     "Valuer",
     "apply",
+    "cash_tracked_from",
     "ledger_series",
     "manual_series",
     "manual_value_on",

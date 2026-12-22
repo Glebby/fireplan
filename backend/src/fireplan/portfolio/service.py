@@ -66,7 +66,12 @@ async def load_ledger(
     *,
     account_ids: Iterable[uuid.UUID] | None = None,
     until: date | None = None,
+    extra_instruments: Iterable[uuid.UUID] = (),
+    extra_currencies: Iterable[str] = (),
 ) -> HouseholdLedger:
+    """`extra_*` (e.g. from a staged import) load more market prices and FX rates, so rows that
+    aren't in the ledger yet can be valued alongside it (use `valuer.prices.with_trades` to add
+    their trade prices)."""
     household = await db.get_one(Household, household_id)
     accounts = list(await AccountsRepository(db, household_id).list())
     if account_ids is not None:
@@ -83,22 +88,24 @@ async def load_ledger(
         vals[v.account_id].append((v.valuation_date, v.value))
 
     instruments = {i.id: i for i in await InstrumentsRepository(db, household_id).list()}
-    used = {t.instrument_id for rows in txs.values() for t in rows if t.instrument_id}
+    ledger_rows = [t for rows in txs.values() for t in rows]
+    used = {t.instrument_id for t in ledger_rows if t.instrument_id}
+    used |= {i for i in extra_instruments if i in instruments}
     market: dict[uuid.UUID, list[tuple[date, Decimal]]] = {}
     for p in await PricesRepository(db, household_id).all_for_instruments(used, until=until):
         market.setdefault(p.instrument_id, []).append((p.price_date, p.close))
 
     currencies = {household.base_currency}
     currencies |= {a.currency for a in accounts}
-    currencies |= {t.currency for rows in txs.values() for t in rows}
+    currencies |= {t.currency for t in ledger_rows}
+    currencies |= set(extra_currencies)
     currencies |= {instruments[i].currency for i in used}
     fx = await load_fx(db, currencies, until)
 
-    all_rows = [t for rows in txs.values() for t in rows]
     valuer = Valuer(
         base=household.base_currency,
         fx=fx,
-        prices=PriceBook(market, PriceBook.trade_prices(all_rows)),
+        prices=PriceBook(market, PriceBook.trade_prices(ledger_rows)),
         instrument_currency={i: inst.currency for i, inst in instruments.items()},
     )
     return HouseholdLedger(household.base_currency, accounts, instruments, txs, vals, valuer)

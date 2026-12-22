@@ -70,6 +70,7 @@ async def test_portfolio_is_isolated_between_households(
                 {"type": "deposit", "trade_date": DAY, "amount": "1"},
             ),
             ("GET", f"/api/accounts/{a}/holdings", None),
+            ("POST", f"/api/accounts/{a}/cash-balance", {"balance_date": DAY, "balance": "1"}),
             (
                 "POST",
                 f"/api/accounts/{a}/fx",

@@ -182,9 +182,10 @@ def test_split_keeps_cost_and_gbx_values_in_pounds() -> None:
 
 def test_missing_price_falls_back_to_trade_price_then_book_cost() -> None:
     v = Valuer("GBP", FX, PriceBook({}, {VWRL: [(date(2025, 1, 2), D(11))]}), {VWRL: "GBP"})
-    state = replay([tx(T.BUY, 2, VWRL, "10", "-100", price="10")], v)
+    rows = [tx(T.DEPOSIT, 1, None, None, "100"), tx(T.BUY, 2, VWRL, "10", "-100", price="10")]
+    state = replay(rows, v)
     value = value_state(state, v, date(2025, 1, 5))
-    assert value.total == D(110) - D(100)  # 10 x 11 (trade price) + (-100 cash)
+    assert value.total == D(110)  # 10 x 11 (trade price) + 0 cash
     assert value.estimated
 
     v_none = valuer()
@@ -201,6 +202,46 @@ def test_ledger_series_is_daily_with_contributions() -> None:
     assert [p.day.day for p in series] == [2, 3, 4, 5, 6]
     assert [p.value for p in series] == [D(1000)] * 4 + [D(1200)]
     assert all(p.net_contributions == D(1000) for p in series)
+
+
+def test_cash_adjustment_rules() -> None:
+    assert ledger.validate(entry(T.CASH_ADJUSTMENT, None, None, "0")) is None
+    assert ledger.validate(entry(T.CASH_ADJUSTMENT, None, None, "-25")) is None
+    assert ledger.validate(entry(T.CASH_ADJUSTMENT, VWRL, None, "5")) is not None
+    assert ledger.validate(entry(T.CASH_ADJUSTMENT, VWRL, "1", "0")) is not None
+
+
+def test_trades_only_account_does_not_track_cash() -> None:
+    """ADR 0008: with no cash events, buys are money in, sales and income money out."""
+    v = valuer({VWRL: [(date(2025, 1, 2), D(10)), (date(2025, 1, 6), D(12))]})
+    rows = [
+        tx(T.BUY, 2, VWRL, "100", "-1000"),
+        tx(T.SELL, 6, VWRL, "-50", "600"),
+        tx(T.DIVIDEND, 6, VWRL, None, "5"),
+    ]
+    state = replay(rows, v)
+    assert state.cash_from is None and state.cash == {}
+    assert state.net_contributions == D(1000) - D(600) - D(5)
+    assert value_state(state, v, date(2025, 1, 6)).total == D(600)  # 50 x 12, no cash
+
+    series = ledger_series(rows, v, date(2025, 1, 6))
+    assert [p.value for p in series] == [D(1000)] * 4 + [D(600)]
+    assert [p.net_contributions for p in series] == [D(1000)] * 4 + [D(395)]
+
+
+def test_cash_is_tracked_from_the_first_cash_event() -> None:
+    v = valuer({VWRL: [(date(2025, 1, 2), D(10))]})
+    rows = [
+        tx(T.BUY, 2, VWRL, "100", "-1000"),  # before tracking: a contribution
+        tx(T.SELL, 4, VWRL, "-50", "500"),  # tracking starts on the 4th: proceeds stay as cash
+        tx(T.CASH_ADJUSTMENT, 4, None, None, "20"),  # the broker showed £520
+        tx(T.WITHDRAWAL, 5, None, None, "-300"),
+    ]
+    state = replay(rows, v)
+    assert state.cash_from == date(2025, 1, 4)
+    assert state.cash == {"GBP": D(220)}
+    assert state.net_contributions == D(1000) + D(20) - D(300)
+    assert value_state(state, v, date(2025, 1, 5)).total == D(500) + D(220)
 
 
 def test_manual_series_is_stepwise_in_base_currency() -> None:

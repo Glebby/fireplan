@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import fireplan_engine
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.middleware.sessions import SessionMiddleware
 
 from fireplan import __version__
@@ -21,6 +22,7 @@ from fireplan.db import create_engine, create_sessionmaker
 from fireplan.jobs.queue import JobQueue, ProcrastinateQueue
 from fireplan.logging_config import RequestLogMiddleware, configure_logging
 from fireplan.planner.runner import PlannerRunner
+from fireplan.schema_version import schema_status
 from fireplan.security.crypto import derive_key
 
 logger = logging.getLogger(__name__)
@@ -31,6 +33,18 @@ def _warm_planner() -> None:
         fireplan_engine.warm_up()
     except Exception:  # the first solve compiles instead; never take the app down
         logger.exception("planner warm-up failed")
+
+
+async def _check_schema(engine: AsyncEngine) -> None:
+    """Log loudly when the database isn't migrated to the code's latest revision."""
+    try:
+        async with engine.connect() as conn:
+            schema = await schema_status(conn)
+    except Exception:
+        logger.warning("schema check skipped: database unavailable")
+        return
+    if not schema.up_to_date:
+        logger.error("schema out of date: %s", schema.message())
 
 
 def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None = None) -> FastAPI:
@@ -44,6 +58,7 @@ def create_app(settings: Settings | None = None, *, job_queue: JobQueue | None =
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         # Compile (or load from cache) the planner kernel without delaying start-up.
         threading.Thread(target=_warm_planner, name="planner-warm-up", daemon=True).start()
+        await _check_schema(engine)
         yield
         if isinstance(queue, ProcrastinateQueue):
             queue.close()

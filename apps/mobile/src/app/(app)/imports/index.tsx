@@ -19,6 +19,7 @@ import {
 } from "@/components";
 import { rowCount } from "@/features/imports/counts";
 import { formatDate } from "@/lib/dates";
+import { IMPORT_SOURCE_LABELS } from "@/lib/labels";
 
 const IMPORT_STATUS_TONE = { staged: "warning", committed: "success", undone: "neutral" } as const;
 
@@ -35,7 +36,7 @@ export default function ImportsScreen() {
     <Screen title="Imports" subtitle="Bring in transactions from CSV exports. Nothing is added until you commit.">
       <Card
         title="Upload a CSV"
-        description="Columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID). You can change the matching in the preview."
+        description="AJ Bell transaction-history and holdings (portfolio) exports are recognised automatically; a holdings file checks the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
       >
         <View className="gap-4">
           <Select
@@ -77,7 +78,7 @@ export default function ImportsScreen() {
                 key={batch.id}
                 last={index === imports.data.length - 1}
                 title={batch.filename}
-                subtitle={`${accountName(batch.account_id)} · uploaded ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
+                subtitle={`${accountName(batch.account_id)} · ${IMPORT_SOURCE_LABELS[batch.source]} · uploaded ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
                 badges={<Badge label={batch.status} tone={IMPORT_STATUS_TONE[batch.status]} />}
                 actions={
                   <>

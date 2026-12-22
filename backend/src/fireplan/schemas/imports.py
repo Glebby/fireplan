@@ -3,22 +3,30 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any
 
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from fireplan.models import ImportRowStatus, ImportStatus
-from fireplan.portfolio.importing import DATE_FORMATS, ImportField
-from fireplan.schemas.types import ApiModel
+from fireplan.portfolio.importing import DATE_FORMATS, ImportField, ImportSource
+from fireplan.schemas.portfolio import CashBalanceOut
+from fireplan.schemas.types import ApiModel, DecimalOut
 
 
 class ImportOptions(ApiModel):
+    source: ImportSource | None = Field(
+        default=None,
+        description="File format; omit to detect it from the header (broker formats first, "
+        "else the generic CSV importer).",
+    )
     mapping: dict[ImportField, str] | None = Field(
-        default=None, description="Column header for each field; omit to auto-detect."
+        default=None,
+        description="Generic CSV only: column header for each field; omit to auto-detect.",
     )
     date_format: str | None = Field(
-        default=None, description="strftime pattern; omit to try common formats (UK first)."
+        default=None,
+        description="Generic CSV only: strftime pattern; omit to try common formats (UK first).",
     )
 
     @field_validator("date_format")
@@ -32,7 +40,7 @@ class ImportOptions(ApiModel):
 class ImportBatchOut(ApiModel):
     id: uuid.UUID
     account_id: uuid.UUID
-    source: str
+    source: ImportSource
     filename: str
     status: ImportStatus
     created_at: datetime
@@ -53,13 +61,75 @@ class ImportRowOut(ApiModel):
     )
 
 
+class InstrumentSuggestionOut(ApiModel):
+    """A likely instrument for an unmapped name: a household instrument or a catalogue line."""
+
+    instrument_id: uuid.UUID | None
+    catalogue_ticker: str | None
+    name: str
+    currency: str
+    isin: str | None
+    score: int = Field(ge=0, le=100, description="Rough name similarity, 0-100.")
+
+
 class UnmappedInstrumentOut(ApiModel):
-    key: str = Field(description="ISIN, or the symbol when there is no ISIN.")
+    key: str = Field(description="ISIN, else the symbol, else the name.")
     isin: str | None
     symbol: str | None
     name: str | None
-    currency: str | None
+    ticker: str | None = Field(description="Exchange ticker, when the file gives one.")
+    exchange: str | None
+    currency: str | None = Field(description="Quote currency the file suggests.")
     rows: int
+    suggestions: list[InstrumentSuggestionOut] = Field(
+        description="Name matches for keys without an ISIN (a catalogue line with the same "
+        "ticker first); never applied automatically."
+    )
+    create_default: bool = Field(
+        description="Included when 'create instruments' is called without keys: it has an "
+        "ISIN or ticker, or nothing resembles its name."
+    )
+
+
+class MappedInstrumentOut(ApiModel):
+    """A name, symbol or ISIN in this file that resolved to an instrument."""
+
+    key: str
+    instrument_id: uuid.UUID
+    rows: int
+    remembered: bool = Field(
+        description="Via a saved mapping (else an ISIN or ticker); saving one overrides either."
+    )
+    warning: str | None = Field(description="Set when the rows' prices don't fit the instrument.")
+
+
+class ImportPositionOut(ApiModel):
+    instrument_id: uuid.UUID
+    quantity_before: DecimalOut
+    quantity_after: DecimalOut
+    value_after_base: DecimalOut | None = Field(
+        description="Units at the latest price, else book cost (as in the total)."
+    )
+
+
+class ImportEffectOut(ApiModel):
+    """The account's calculated value now and after committing the batch's new rows, valued at
+    the latest prices on `as_of` (as on the account page)."""
+
+    as_of: date
+    base_currency: str
+    value_before: DecimalOut
+    value_after: DecimalOut
+    estimated: bool = Field(description="Some value used a trade price, book cost or no FX.")
+    cash_before: list[CashBalanceOut]
+    cash_after: list[CashBalanceOut]
+    cash_tracked_from_after: date | None = Field(
+        description="null = the account still won't track cash after the import (ADR 0008)."
+    )
+    positions: list[ImportPositionOut] = Field(
+        description="Instruments held before or after, or touched by the import."
+    )
+    warnings: list[str]
 
 
 class ImportPreviewOut(ApiModel):
@@ -70,11 +140,35 @@ class ImportPreviewOut(ApiModel):
     missing_fields: list[ImportField] = Field(description="Required fields with no column.")
     rows: list[ImportRowOut]
     unmapped: list[UnmappedInstrumentOut]
+    mapped: list[MappedInstrumentOut]
+    effect: ImportEffectOut | None = Field(
+        description="Account value now vs after commit; null once committed or undone."
+    )
 
 
 class InstrumentMappingIn(ApiModel):
-    key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
-    instrument_id: uuid.UUID
+    """Map `key` to a household instrument, or to a catalogue line (the instrument is created
+    from the catalogue first if the household doesn't have it)."""
+
+    key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    instrument_id: uuid.UUID | None = None
+    catalogue_ticker: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=20)] | None
+    ) = None
+
+    @model_validator(mode="after")
+    def _one_target(self) -> InstrumentMappingIn:
+        if (self.instrument_id is None) == (self.catalogue_ticker is None):
+            raise ValueError("give either instrument_id or catalogue_ticker")
+        return self
+
+
+class CreateInstrumentsIn(ApiModel):
+    keys: list[str] | None = Field(
+        default=None,
+        description="Unmapped keys to create instruments for; omit for those with "
+        "`create_default`.",
+    )
 
 
 class ImportCommitIn(ApiModel):
@@ -86,3 +180,6 @@ class ImportCommitIn(ApiModel):
 class ImportCommitOut(ApiModel):
     batch: ImportBatchOut
     created: int
+    prices_recorded: int = Field(
+        default=0, description="Holdings files: broker prices saved for manually priced funds."
+    )

@@ -388,11 +388,33 @@ class PortfolioSeriesOut(ApiModel):
     points: list[SeriesPointOut]
 
 
+class CashBalanceIn(ApiModel):
+    """The account's actual cash balance in `currency` at the end of `balance_date`."""
+
+    balance_date: date
+    balance: DecimalStr
+    currency: CurrencyCode | None = Field(default=None, description="Defaults to the account's.")
+    description: Note | None = None
+
+
+class CashBalanceResultOut(ApiModel):
+    previous: DecimalOut = Field(
+        description="Cash fireplan had for that day (0 when cash wasn't tracked yet)."
+    )
+    adjustment: TransactionOut | None = Field(
+        description="The cash_adjustment added; null when the balance already matched."
+    )
+
+
 class AccountHoldingsOut(ApiModel):
     account_id: uuid.UUID
     as_of: date
     base_currency: str
     holdings: list[HoldingOut]
     cash: list[CashBalanceOut]
+    cash_tracked_from: date | None = Field(
+        description="First day the account's cash is tracked; null = cash isn't tracked "
+        "(buys count as money in, sales as money out). See ADR 0008."
+    )
     total_base: DecimalOut | None = Field(description="null if some value can't be converted.")
     missing: list[str] = Field(description="Why total_base is incomplete (missing prices/FX).")

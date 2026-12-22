@@ -112,6 +112,19 @@
             "title": "Cash",
             "type": "array"
           },
+          "cash_tracked_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First day the account's cash is tracked; null = cash isn't tracked (buys count as money in, sales as money out). See ADR 0008.",
+            "title": "Cash Tracked From"
+          },
           "holdings": {
             "items": {
               "$ref": "#/components/schemas/HoldingOut"
@@ -150,6 +163,7 @@
           "base_currency",
           "holdings",
           "cash",
+          "cash_tracked_from",
           "total_base",
           "missing"
         ],
@@ -716,6 +730,55 @@
         "title": "CareBumpIn",
         "type": "object"
       },
+      "CashBalanceIn": {
+        "description": "The account's actual cash balance in `currency` at the end of `balance_date`.",
+        "properties": {
+          "balance": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Balance",
+            "type": "string"
+          },
+          "balance_date": {
+            "format": "date",
+            "title": "Balance Date",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to the account's.",
+            "title": "Currency"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "required": [
+          "balance_date",
+          "balance"
+        ],
+        "title": "CashBalanceIn",
+        "type": "object"
+      },
       "CashBalanceOut": {
         "properties": {
           "amount": {
@@ -752,6 +815,36 @@
           "amount_base"
         ],
         "title": "CashBalanceOut",
+        "type": "object"
+      },
+      "CashBalanceResultOut": {
+        "properties": {
+          "adjustment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cash_adjustment added; null when the balance already matched."
+          },
+          "previous": {
+            "description": "Cash fireplan had for that day (0 when cash wasn't tracked yet).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Previous",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous",
+          "adjustment"
+        ],
+        "title": "CashBalanceResultOut",
         "type": "object"
       },
       "CatalogueEntryOut": {
@@ -804,6 +897,27 @@
           "allocation"
         ],
         "title": "CatalogueEntryOut",
+        "type": "object"
+      },
+      "CreateInstrumentsIn": {
+        "properties": {
+          "keys": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unmapped keys to create instruments for; omit for those with `create_default`.",
+            "title": "Keys"
+          }
+        },
+        "title": "CreateInstrumentsIn",
         "type": "object"
       },
       "EvaluationOut": {
@@ -1276,8 +1390,7 @@
             "type": "string"
           },
           "source": {
-            "title": "Source",
-            "type": "string"
+            "$ref": "#/components/schemas/ImportSource"
           },
           "status": {
             "$ref": "#/components/schemas/ImportStatus"
@@ -1335,6 +1448,12 @@
           "created": {
             "title": "Created",
             "type": "integer"
+          },
+          "prices_recorded": {
+            "default": 0,
+            "description": "Holdings files: broker prices saved for manually priced funds.",
+            "title": "Prices Recorded",
+            "type": "integer"
           }
         },
         "required": [
@@ -1342,6 +1461,97 @@
           "created"
         ],
         "title": "ImportCommitOut",
+        "type": "object"
+      },
+      "ImportEffectOut": {
+        "description": "The account's calculated value now and after committing the batch's new rows, valued at\nthe latest prices on `as_of` (as on the account page).",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "cash_after": {
+            "items": {
+              "$ref": "#/components/schemas/CashBalanceOut"
+            },
+            "title": "Cash After",
+            "type": "array"
+          },
+          "cash_before": {
+            "items": {
+              "$ref": "#/components/schemas/CashBalanceOut"
+            },
+            "title": "Cash Before",
+            "type": "array"
+          },
+          "cash_tracked_from_after": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = the account still won't track cash after the import (ADR 0008).",
+            "title": "Cash Tracked From After"
+          },
+          "estimated": {
+            "description": "Some value used a trade price, book cost or no FX.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "positions": {
+            "description": "Instruments held before or after, or touched by the import.",
+            "items": {
+              "$ref": "#/components/schemas/ImportPositionOut"
+            },
+            "title": "Positions",
+            "type": "array"
+          },
+          "value_after": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value After",
+            "type": "string"
+          },
+          "value_before": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value Before",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "base_currency",
+          "value_before",
+          "value_after",
+          "estimated",
+          "cash_before",
+          "cash_after",
+          "cash_tracked_from_after",
+          "positions",
+          "warnings"
+        ],
+        "title": "ImportEffectOut",
         "type": "object"
       },
       "ImportField": {
@@ -1372,7 +1582,7 @@
                 "type": "null"
               }
             ],
-            "description": "strftime pattern; omit to try common formats (UK first).",
+            "description": "Generic CSV only: strftime pattern; omit to try common formats (UK first).",
             "title": "Date Format"
           },
           "mapping": {
@@ -1390,11 +1600,71 @@
                 "type": "null"
               }
             ],
-            "description": "Column header for each field; omit to auto-detect.",
+            "description": "Generic CSV only: column header for each field; omit to auto-detect.",
             "title": "Mapping"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportSource"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "File format; omit to detect it from the header (broker formats first, else the generic CSV importer)."
           }
         },
         "title": "ImportOptions",
+        "type": "object"
+      },
+      "ImportPositionOut": {
+        "properties": {
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "quantity_after": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Quantity After",
+            "type": "string"
+          },
+          "quantity_before": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Quantity Before",
+            "type": "string"
+          },
+          "value_after_base": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Units at the latest price, else book cost (as in the total).",
+            "title": "Value After Base"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "quantity_before",
+          "quantity_after",
+          "value_after_base"
+        ],
+        "title": "ImportPositionOut",
         "type": "object"
       },
       "ImportPreviewOut": {
@@ -1413,11 +1683,29 @@
             ],
             "title": "Date Format"
           },
+          "effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportEffectOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Account value now vs after commit; null once committed or undone."
+          },
           "headers": {
             "items": {
               "type": "string"
             },
             "title": "Headers",
+            "type": "array"
+          },
+          "mapped": {
+            "items": {
+              "$ref": "#/components/schemas/MappedInstrumentOut"
+            },
+            "title": "Mapped",
             "type": "array"
           },
           "mapping": {
@@ -1460,7 +1748,9 @@
           "date_format",
           "missing_fields",
           "rows",
-          "unmapped"
+          "unmapped",
+          "mapped",
+          "effect"
         ],
         "title": "ImportPreviewOut",
         "type": "object"
@@ -1519,9 +1809,20 @@
           "new",
           "duplicate",
           "unmapped",
-          "error"
+          "error",
+          "ignored"
         ],
         "title": "ImportRowStatus",
+        "type": "string"
+      },
+      "ImportSource": {
+        "description": "File format of an import. Stored on the batch; broker formats are auto-detected.",
+        "enum": [
+          "generic_csv",
+          "ajbell",
+          "ajbell_portfolio"
+        ],
+        "title": "ImportSource",
         "type": "string"
       },
       "ImportStatus": {
@@ -1808,22 +2109,42 @@
         "type": "string"
       },
       "InstrumentMappingIn": {
+        "description": "Map `key` to a household instrument, or to a catalogue line (the instrument is created\nfrom the catalogue first if the household doesn't have it).",
         "properties": {
+          "catalogue_ticker": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalogue Ticker"
+          },
           "instrument_id": {
-            "format": "uuid",
-            "title": "Instrument Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
           },
           "key": {
-            "maxLength": 60,
+            "maxLength": 200,
             "minLength": 1,
             "title": "Key",
             "type": "string"
           }
         },
         "required": [
-          "key",
-          "instrument_id"
+          "key"
         ],
         "title": "InstrumentMappingIn",
         "type": "object"
@@ -1915,6 +2236,70 @@
           "allocation"
         ],
         "title": "InstrumentOut",
+        "type": "object"
+      },
+      "InstrumentSuggestionOut": {
+        "description": "A likely instrument for an unmapped name: a household instrument or a catalogue line.",
+        "properties": {
+          "catalogue_ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Catalogue Ticker"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "Rough name similarity, 0-100.",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "catalogue_ticker",
+          "name",
+          "currency",
+          "isin",
+          "score"
+        ],
+        "title": "InstrumentSuggestionOut",
         "type": "object"
       },
       "InstrumentUpdate": {
@@ -2182,6 +2567,50 @@
           "password"
         ],
         "title": "LocalLoginRequest",
+        "type": "object"
+      },
+      "MappedInstrumentOut": {
+        "description": "A name, symbol or ISIN in this file that resolved to an instrument.",
+        "properties": {
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "remembered": {
+            "description": "Via a saved mapping (else an ISIN or ticker); saving one overrides either.",
+            "title": "Remembered",
+            "type": "boolean"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when the rows' prices don't fit the instrument.",
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "key",
+          "instrument_id",
+          "rows",
+          "remembered",
+          "warning"
+        ],
+        "title": "MappedInstrumentOut",
         "type": "object"
       },
       "MarketPreset": {
@@ -3900,7 +4329,8 @@
           "transfer_in",
           "transfer_out",
           "opening_position",
-          "split"
+          "split",
+          "cash_adjustment"
         ],
         "title": "TransactionType",
         "type": "string"
@@ -4009,6 +4439,11 @@
       },
       "UnmappedInstrumentOut": {
         "properties": {
+          "create_default": {
+            "description": "Included when 'create instruments' is called without keys: it has an ISIN or ticker, or nothing resembles its name.",
+            "title": "Create Default",
+            "type": "boolean"
+          },
           "currency": {
             "anyOf": [
               {
@@ -4018,7 +4453,19 @@
                 "type": "null"
               }
             ],
+            "description": "Quote currency the file suggests.",
             "title": "Currency"
+          },
+          "exchange": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange"
           },
           "isin": {
             "anyOf": [
@@ -4032,7 +4479,7 @@
             "title": "Isin"
           },
           "key": {
-            "description": "ISIN, or the symbol when there is no ISIN.",
+            "description": "ISIN, else the symbol, else the name.",
             "title": "Key",
             "type": "string"
           },
@@ -4051,6 +4498,14 @@
             "title": "Rows",
             "type": "integer"
           },
+          "suggestions": {
+            "description": "Name matches for keys without an ISIN (a catalogue line with the same ticker first); never applied automatically.",
+            "items": {
+              "$ref": "#/components/schemas/InstrumentSuggestionOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          },
           "symbol": {
             "anyOf": [
               {
@@ -4061,6 +4516,18 @@
               }
             ],
             "title": "Symbol"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exchange ticker, when the file gives one.",
+            "title": "Ticker"
           }
         },
         "required": [
@@ -4068,8 +4535,12 @@
           "isin",
           "symbol",
           "name",
+          "ticker",
+          "exchange",
           "currency",
-          "rows"
+          "rows",
+          "suggestions",
+          "create_default"
         ],
         "title": "UnmappedInstrumentOut",
         "type": "object"
@@ -4469,6 +4940,56 @@
         "summary": "Update Account",
         "tags": [
           "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}/cash-balance": {
+      "post": {
+        "description": "Reconciles the account's cash to a known balance on a date by adding a `cash_adjustment`\nfor the difference. On an account whose cash isn't tracked yet, this starts tracking it from\nthat date (ADR 0008).",
+        "operationId": "set_cash_balance_api_accounts__account_id__cash_balance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashBalanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashBalanceResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Set Cash Balance",
+        "tags": [
+          "ledger"
         ]
       }
     },
@@ -5216,7 +5737,7 @@
         ]
       },
       "post": {
-        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.",
+        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.",
         "operationId": "upload_import_api_imports_post",
         "requestBody": {
           "content": {
@@ -5342,7 +5863,7 @@
     },
     "/api/imports/{batch_id}/commit": {
       "post": {
-        "description": "Adds the batch's new rows to the ledger. Duplicates are always skipped.",
+        "description": "Adds the batch's new rows to the ledger. Duplicates and ignored rows are always\nskipped.",
         "operationId": "commit_import_api_imports__batch_id__commit_post",
         "parameters": [
           {
@@ -5402,7 +5923,7 @@
     },
     "/api/imports/{batch_id}/instruments": {
       "post": {
-        "description": "Creates an instrument for every unmapped ISIN (catalogue defaults where known).",
+        "description": "Creates instruments for unmapped keys (`body.keys`, else those with `create_default`):\nfrom the catalogue where the ISIN or ticker is known, with a Yahoo symbol for other exchange\ntickers, else manually priced and named after the file. Keys without an ISIN are remembered\nas mappings to the new instruments.",
         "operationId": "create_unmapped_instruments_api_imports__batch_id__instruments_post",
         "parameters": [
           {
@@ -5416,6 +5937,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CreateInstrumentsIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -5452,7 +5990,7 @@
     },
     "/api/imports/{batch_id}/mappings": {
       "post": {
-        "description": "Remembers that `key` (a symbol or ISIN in import files) means `instrument_id`.",
+        "description": "Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an\ninstrument. A catalogue line is added to the household's instruments first if needed.",
         "operationId": "map_instrument_api_imports__batch_id__mappings_post",
         "parameters": [
           {
@@ -5505,7 +6043,7 @@
     },
     "/api/imports/{batch_id}/options": {
       "put": {
-        "description": "Re-parses the original file with a different column mapping or date format.",
+        "description": "Re-parses the original file with another format, column mapping or date format.\nWithout `source`, the batch keeps its current format.",
         "operationId": "set_import_options_api_imports__batch_id__options_put",
         "parameters": [
           {
@@ -7025,7 +7563,7 @@
     },
     "/api/readyz": {
       "get": {
-        "description": "Readiness: the database is reachable.",
+        "description": "Readiness: the database is reachable and migrated to the code's latest revision.",
         "operationId": "readyz_api_readyz_get",
         "responses": {
           "200": {
@@ -7039,7 +7577,7 @@
             "description": "Successful Response"
           },
           "503": {
-            "description": "Database unavailable"
+            "description": "Database unavailable or its schema is out of date"
           }
         },
         "summary": "Readyz",

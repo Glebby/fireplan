@@ -7,7 +7,8 @@ Implementation choices within the agreed spec (§4) and ADR 0002.
 ## Decision
 - **Signed rows, one account each.** `quantity` is the signed change in units of `instrument`;
   `amount` the signed change in cash, in `currency` (the settlement currency, which may differ from
-  the account's). Holdings and cash balances are plain sums. Sign rules per type live in
+  the account's). Holdings and cash balances are plain sums. *Amended by ADR 0008:* cash is only
+  tracked from an account's first cash event; before that, cash amounts are external flows. Sign rules per type live in
   `fireplan.portfolio.ledger` and are enforced by the API; importers normalise unsigned broker data.
 - **Multi-row events are linked.** An FX conversion is two `fx` rows; a transfer between accounts is
   a `transfer_out` + `transfer_in` pair. Both legs share a `link_id` and are deleted together.

@@ -27,7 +27,7 @@ from fireplan.models import (
     TransactionType,
 )
 from fireplan.portfolio import ledger as rules
-from fireplan.portfolio.holdings import replay
+from fireplan.portfolio.holdings import cash_on, replay
 from fireplan.portfolio.service import account_value, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
@@ -39,7 +39,9 @@ from fireplan.repositories.portfolio import (
 from fireplan.schemas import (
     AccountHoldingsOut,
     AccountSummaryOut,
+    CashBalanceIn,
     CashBalanceOut,
+    CashBalanceResultOut,
     FxConversionIn,
     HoldingOut,
     PortfolioSeriesOut,
@@ -298,6 +300,49 @@ async def create_transfer(
     return [TransactionOut.model_validate(t) for t in legs]
 
 
+@router.post(
+    "/accounts/{account_id}/cash-balance",
+    responses={404: {}, 422: {}},
+)
+async def set_cash_balance(
+    account_id: uuid.UUID,
+    body: CashBalanceIn,
+    user: CurrentUserDep,
+    db: DbSession,
+    revalue: RevaluateDep,
+) -> CashBalanceResultOut:
+    """Reconciles the account's cash to a known balance on a date by adding a `cash_adjustment`
+    for the difference. On an account whose cash isn't tracked yet, this starts tracking it from
+    that date (ADR 0008)."""
+    account = await _ledger_account(db, user.household_id, account_id)
+    currency = body.currency or account.currency
+    ledger = await load_ledger(
+        db, user.household_id, account_ids=[account.id], until=body.balance_date
+    )
+    previous, already_tracked = cash_on(
+        ledger.transactions[account.id], ledger.valuer, currency, body.balance_date
+    )
+    delta = body.balance - previous
+    if delta == 0 and already_tracked:
+        return CashBalanceResultOut(previous=previous, adjustment=None)
+
+    tx = Transaction(household_id=user.household_id)
+    _fill(
+        tx,
+        account,
+        TransactionIn(
+            type=TransactionType.CASH_ADJUSTMENT,
+            trade_date=body.balance_date,
+            amount=delta.quantize(Decimal("0.000001")),
+            currency=currency,
+            description=body.description or f"Cash balance set to {body.balance} {currency}",
+        ),
+    )
+    await _commit_tx(db, tx)
+    await revalue(user.household_id)
+    return CashBalanceResultOut(previous=previous, adjustment=TransactionOut.model_validate(tx))
+
+
 # --- manual valuations --------------------------------------------------------------------
 
 
@@ -377,9 +422,11 @@ async def get_holdings(
     holdings: list[HoldingOut] = []
     cash: list[CashBalanceOut] = []
     missing: list[str] = []
+    cash_from: date | None = None
 
     if account.kind is AccountKind.LEDGER:
         state = replay(ledger.transactions[account.id], valuer, until=on)
+        cash_from = state.cash_from
         for iid, pos in state.positions.items():
             if not pos.quantity:
                 continue
@@ -424,6 +471,7 @@ async def get_holdings(
         base_currency=ledger.base,
         holdings=holdings,
         cash=cash,
+        cash_tracked_from=cash_from,
         total_base=total.value if complete and total.value is not None else None,
         missing=sorted(set(missing)),
     )

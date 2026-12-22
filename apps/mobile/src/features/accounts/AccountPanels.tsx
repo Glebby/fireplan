@@ -1,4 +1,4 @@
-import type { Account, Holding, Transaction, Valuation } from "@fireplan/api-client";
+import type { Account, AccountHoldings, Holding, Transaction, Valuation } from "@fireplan/api-client";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
@@ -9,6 +9,7 @@ import {
   useHoldings,
   useInstruments,
   usePutValuation,
+  useSetCashBalance,
   useTransactions,
   useValuations,
 } from "@/api/portfolio";
@@ -97,22 +98,95 @@ export function HoldingsCard({ account }: { account: Account }) {
             },
           ]}
         />
-        {data.cash.length ? (
-          <View className="gap-1">
-            <Text className="text-sm font-medium text-slate-700">Cash</Text>
-            {data.cash.map((c) => (
-              <Text key={c.currency} className="text-sm text-slate-700">
-                {formatMoney(c.amount, c.currency)}
-                {c.currency !== base ? ` (${formatMoney(c.amount_base, base)})` : ""}
-              </Text>
-            ))}
-          </View>
-        ) : null}
+        <CashSection account={account} holdings={data} />
         <Text className="text-base font-semibold text-slate-900">
           Total: {data.total_base ? formatMoney(data.total_base, base) : "incomplete (see above)"}
         </Text>
       </View>
     </Card>
+  );
+}
+
+function CashSection({ account, holdings }: { account: Account; holdings: AccountHoldings }) {
+  const [open, setOpen] = useState(false);
+  const base = holdings.base_currency;
+  const tracked = holdings.cash_tracked_from;
+
+  return (
+    <View className="gap-2">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Text className="text-sm font-medium text-slate-700">Cash</Text>
+        {!open ? (
+          <Button title="Set cash balance" size="sm" variant="secondary" onPress={() => setOpen(true)} />
+        ) : null}
+      </View>
+      {tracked === null ? (
+        <Notice
+          message={
+            "Cash isn't tracked for this account: it has no deposits, withdrawals or cash balance yet " +
+            "(e.g. a broker export with trades only). Buys count as money paid in and sales as money " +
+            "taken out, so the value is the holdings alone. If the account holds cash, set its balance."
+          }
+        />
+      ) : (
+        <>
+          {holdings.cash.length ? (
+            holdings.cash.map((c) => (
+              <Text key={c.currency} className="text-sm text-slate-700">
+                {formatMoney(c.amount, c.currency)}
+                {c.currency !== base ? ` (${formatMoney(c.amount_base, base)})` : ""}
+              </Text>
+            ))
+          ) : (
+            <Text className="text-sm text-slate-700">{formatMoney("0", account.currency)}</Text>
+          )}
+          <Text className="text-xs text-slate-500">Tracked since {formatDate(tracked)}.</Text>
+        </>
+      )}
+      {open ? <CashBalanceForm account={account} onDone={() => setOpen(false)} /> : null}
+    </View>
+  );
+}
+
+function CashBalanceForm({ account, onDone }: { account: Account; onDone: () => void }) {
+  const set = useSetCashBalance(account.id);
+  const [date, setDate] = useState(todayIso());
+  const [balance, setBalance] = useState("");
+  const [currency, setCurrency] = useState(account.currency);
+  const [submitted, setSubmitted] = useState(false);
+  const parsed = parseDecimalInput(balance);
+  const errors = {
+    date: parseIsoDate(date) ? null : "Choose a date.",
+    balance: parsed === null ? "Enter the balance (0 if there's no cash)." : null,
+    currency: /^[A-Z]{3}$/.test(currency) ? null : "Use a 3-letter code.",
+  };
+
+  const submit = () => {
+    setSubmitted(true);
+    if (Object.values(errors).some(Boolean) || parsed === null) return;
+    set.mutate({ balance_date: date, balance: parsed, currency }, { onSuccess: onDone });
+  };
+
+  return (
+    <View className="gap-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
+      <Text className="text-sm text-slate-600">
+        The cash the broker shows at the end of the day. fireplan adds a cash adjustment for any
+        difference. If the account has no cash tracking yet, it starts on this date.
+      </Text>
+      <View className="flex-row flex-wrap items-start gap-4">
+        <DateField label="Date" value={date} onChange={setDate} max={todayIso()}
+          error={submitted ? errors.date : null} className="min-w-[180px] flex-1" />
+        <TextField label="Cash balance" value={balance} onChangeText={setBalance} inputMode="decimal"
+          error={submitted ? errors.balance : null} className="min-w-[160px] flex-1" />
+        <TextField label="Currency" value={currency} onChangeText={(v) => setCurrency(v.toUpperCase())}
+          maxLength={3} autoCapitalize="characters" error={submitted ? errors.currency : null} className="w-24" />
+      </View>
+      {set.error ? <Notice tone="error" message={set.error.message} /> : null}
+      <View className="flex-row gap-3">
+        <Button title="Set balance" onPress={submit} loading={set.isPending} />
+        <Button title="Cancel" variant="secondary" onPress={onDone} disabled={set.isPending} />
+      </View>
+    </View>
   );
 }
 
@@ -196,7 +270,7 @@ export function TransactionsCard({ account }: { account: Account }) {
                 align: "right",
                 render: (t) => (
                   <View className="flex-row gap-1">
-                    {!t.link_id && t.type !== "fx" ? (
+                    {!t.link_id && t.type !== "fx" && t.type !== "cash_adjustment" ? (
                       <Button title="Edit" size="sm" variant="ghost" onPress={() => setEditing({ mode: "edit", tx: t })} />
                     ) : null}
                     <Button

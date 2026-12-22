@@ -111,6 +111,8 @@ class TransactionType(enum.StrEnum):
     TRANSFER_OUT = "transfer_out"
     OPENING_POSITION = "opening_position"
     SPLIT = "split"
+    # Reconciles the account's cash to a known balance; starts cash tracking (ADR 0008).
+    CASH_ADJUSTMENT = "cash_adjustment"
 
 
 class ImportStatus(enum.StrEnum):
@@ -124,6 +126,7 @@ class ImportRowStatus(enum.StrEnum):
     DUPLICATE = "duplicate"
     UNMAPPED = "unmapped"
     ERROR = "error"
+    IGNORED = "ignored"  # recognised but never imported (e.g. AJ Bell ERI rows)
 
 
 class JobStatus(enum.StrEnum):
@@ -246,7 +249,8 @@ class InstrumentSymbol(Base):
         ForeignKey("instruments.id", ondelete="CASCADE"), index=True
     )
     source: Mapped[SymbolSource] = mapped_column(str_enum(SymbolSource, "symbol_source"))
-    symbol: Mapped[str] = mapped_column(String(60))
+    # Up to 200: some brokers (AJ Bell) identify instruments only by their description.
+    symbol: Mapped[str] = mapped_column(String(200))
 
 
 class InstrumentAllocation(Base):

@@ -56,8 +56,12 @@ async def test_stage_map_commit_reimport_and_undo(
     buy = preview["rows"][1]["data"]
     assert (buy["trade_date"], buy["quantity"], buy["amount"]) == ("2025-01-03", "10", "-1005")
 
-    # Create catalogue instruments for unmapped ISINs; map the symbol-only one by hand.
-    preview = (await client.post(f"/api/imports/{batch_id}/instruments")).json()
+    # Both would be created by default (an ISIN; a name nothing resembles). Create the ISIN's
+    # catalogue instrument only, and map the symbol-only one by hand.
+    assert [u["create_default"] for u in preview["unmapped"]] == [True, True]
+    preview = (
+        await client.post(f"/api/imports/{batch_id}/instruments", json={"keys": ["IE00B3RBWM25"]})
+    ).json()
     assert statuses(preview) == ["new", "new", "unmapped", "new", "error"]
     mystery = await make_instrument(client, name="Mystery plc", currency="GBP")
     preview = (

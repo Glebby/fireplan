@@ -1,4 +1,4 @@
-import type { ImportField, ImportPreview, ImportRow, ImportRowStatus } from "@fireplan/api-client";
+import type { ImportEffect, ImportField, ImportPreview, ImportRow, ImportRowStatus } from "@fireplan/api-client";
 import { Link, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Linking, Text, View } from "react-native";
@@ -32,14 +32,23 @@ import {
 } from "@/components";
 import { rowCount } from "@/features/imports/counts";
 import { formatDate } from "@/lib/dates";
-import { IMPORT_FIELD_LABELS, IMPORT_STATUS_LABELS, TX_TYPE_LABELS } from "@/lib/labels";
-import { formatMoney, formatQuantity } from "@/lib/money";
+import {
+  IMPORT_FIELD_LABELS,
+  IMPORT_SOURCE_LABELS,
+  IMPORT_STATUS_LABELS,
+  SNAPSHOT_SOURCES,
+  SNAPSHOT_STATUS_LABELS,
+  TX_TYPE_LABELS,
+  options,
+} from "@/lib/labels";
+import { compareDecimal, formatMoney, formatPrice, formatQuantity, subtractDecimal } from "@/lib/money";
 
 const STATUS_TONE: Record<ImportRowStatus, "success" | "neutral" | "warning" | "danger"> = {
   new: "success",
   duplicate: "neutral",
   unmapped: "warning",
   error: "danger",
+  ignored: "neutral",
 };
 const DATE_FORMATS = [
   { value: "auto", label: "Detect (UK day/month first)" },
@@ -72,8 +81,10 @@ export default function ImportPreviewScreen() {
   return (
     <Screen title={data.batch.filename} subtitle={`Import into ${account?.name ?? "…"}`}>
       <SummaryCard preview={data} />
+      {data.effect ? <EffectCard preview={data} effect={data.effect} /> : null}
       {editable ? <ColumnsCard preview={data} /> : null}
       {editable && data.unmapped.length ? <UnmappedCard preview={data} /> : null}
+      {editable && data.mapped.length ? <MappedCard preview={data} /> : null}
       <RowsCard preview={data} />
     </Screen>
   );
@@ -88,6 +99,10 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
   const [confirm, setConfirm] = useState<"undo" | "discard" | null>(null);
   const blocking = rowCount(batch, "error") + rowCount(batch, "unmapped");
   const editable = batch.status !== "committed";
+  const snapshot = SNAPSHOT_SOURCES.has(batch.source);
+  const changes = rowCount(batch, "new");
+  // A holdings file with nothing to change still saves mappings and broker prices.
+  const canCommit = snapshot ? changes + rowCount(batch, "duplicate") > 0 : changes > 0;
 
   return (
     <Card
@@ -95,11 +110,25 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
       action={<Badge label={batch.status} tone={batch.status === "committed" ? "success" : batch.status === "staged" ? "warning" : "neutral"} />}
     >
       <View className="gap-4">
+        {snapshot ? (
+          <Text className="text-sm text-slate-600">
+            A holdings file is compared with fireplan&apos;s units and cash on its date. Applying it adds opening positions or
+            transfers out where the units differ, sets the cash balance, and saves the broker&apos;s prices for manually priced
+            instruments.
+          </Text>
+        ) : null}
         <View className="flex-row flex-wrap gap-8">
-          <Stat label="New" value={String(rowCount(batch, "new"))} />
-          <Stat label="Duplicates" value={String(rowCount(batch, "duplicate"))} hint="Always skipped" />
+          <Stat label={snapshot ? "Changes" : "New"} value={String(changes)} />
+          <Stat
+            label={snapshot ? "Match fireplan" : "Duplicates"}
+            value={String(rowCount(batch, "duplicate"))}
+            hint={snapshot ? "Nothing to change" : "Always skipped"}
+          />
           <Stat label="Unmapped" value={String(rowCount(batch, "unmapped"))} />
           <Stat label="Errors" value={String(rowCount(batch, "error"))} />
+          {rowCount(batch, "ignored") ? (
+            <Stat label="Ignored" value={String(rowCount(batch, "ignored"))} hint="Never imported" />
+          ) : null}
           {batch.status === "committed" ? <Stat label="In ledger" value={String(batch.transactions)} /> : null}
         </View>
         {batch.committed_at && batch.status === "committed" ? (
@@ -108,7 +137,10 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
         {commit.error ? <Notice tone="error" message={commit.error.message} /> : null}
         {undo.error ? <Notice tone="error" message={undo.error.message} /> : null}
         {commit.isSuccess && batch.status === "committed" ? (
-          <Notice tone="success" message={`Added ${commit.data.created} transactions. Valuations update in the background.`} />
+          <Notice
+            tone="success"
+            message={`Added ${commit.data.created} transactions${commit.data.prices_recorded ? ` and ${commit.data.prices_recorded} prices` : ""}. Valuations update in the background.`}
+          />
         ) : null}
         {editable ? (
           <View className="gap-3">
@@ -125,8 +157,8 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
             ) : null}
             <View className="flex-row flex-wrap gap-3">
               <Button
-                title={`Commit ${rowCount(batch, "new")} transactions`}
-                disabled={rowCount(batch, "new") === 0 || (blocking > 0 && !skip)}
+                title={snapshot ? `Apply ${changes} change${changes === 1 ? "" : "s"}` : `Commit ${changes} transactions`}
+                disabled={!canCommit || (blocking > 0 && !skip)}
                 loading={commit.isPending}
                 onPress={() => commit.mutate(skip)}
               />
@@ -166,6 +198,68 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
   );
 }
 
+function EffectCard({ preview, effect }: { preview: ImportPreview; effect: ImportEffect }) {
+  const instruments = useInstruments();
+  const base = effect.base_currency;
+  const change = subtractDecimal(effect.value_after, effect.value_before);
+  const signed = (v: string) => (compareDecimal(v, "0") > 0 ? "+" : "") + formatMoney(v, base);
+  const cash = (rows: ImportEffect["cash_after"]) =>
+    rows.length ? rows.map((c) => formatMoney(c.amount, c.currency)).join(" · ") : formatMoney("0", base);
+  const name = (id: string) => instruments.data?.find((i) => i.id === id)?.name ?? "…";
+  const newRows = rowCount(preview.batch, "new");
+
+  return (
+    <Card
+      title="Effect on the account"
+      description={`Calculated value at the latest prices on ${formatDate(effect.as_of)}, now and after committing the ${newRows} new row${newRows === 1 ? "" : "s"}.`}
+    >
+      <View className="gap-4">
+        <View className="flex-row flex-wrap gap-8">
+          <Stat label="Value now" value={formatMoney(effect.value_before, base)} />
+          <Stat
+            label="After import"
+            value={formatMoney(effect.value_after, base)}
+            hint={effect.estimated ? "Estimate: some funds lack a market price" : undefined}
+          />
+          <Stat label="Change" value={signed(change)} />
+          <Stat
+            label="Cash after"
+            value={effect.cash_tracked_from_after ? cash(effect.cash_after) : "Not tracked"}
+            hint={
+              effect.cash_tracked_from_after
+                ? `Tracked since ${formatDate(effect.cash_tracked_from_after)}`
+                : "No deposits or cash balance: buys count as money paid in"
+            }
+          />
+        </View>
+        {effect.warnings.map((w) => (
+          <Notice key={w} tone="warning" message={w} />
+        ))}
+        {effect.positions.length ? (
+          <DataTable<ImportEffect["positions"][number]>
+            rows={effect.positions}
+            rowKey={(p) => p.instrument_id}
+            minWidth={560}
+            empty="No holdings."
+            columns={[
+              { key: "inst", title: "Instrument", render: (p) => name(p.instrument_id) },
+              { key: "before", title: "Units now", width: 110, align: "right", render: (p) => formatQuantity(p.quantity_before) },
+              { key: "after", title: "Units after", width: 110, align: "right", render: (p) => formatQuantity(p.quantity_after) },
+              {
+                key: "value",
+                title: "Value after",
+                width: 130,
+                align: "right",
+                render: (p) => (p.value_after_base == null ? "—" : formatMoney(p.value_after_base, base)),
+              },
+            ]}
+          />
+        ) : null}
+      </View>
+    </Card>
+  );
+}
+
 const FIELDS = Object.keys(IMPORT_FIELD_LABELS) as ImportField[];
 
 function ColumnsCard({ preview }: { preview: ImportPreview }) {
@@ -174,13 +268,41 @@ function ColumnsCard({ preview }: { preview: ImportPreview }) {
   const [mapping, setMapping] = useState<Partial<Record<ImportField, string>>>(preview.mapping);
   const [dateFormat, setDateFormat] = useState(preview.date_format ?? "auto");
   const headerOptions = preview.headers.filter(Boolean).map((h) => ({ value: h, label: h }));
+  const generic = preview.batch.source === "generic_csv";
+  const formatPicker = (
+    <Select
+      label="File format"
+      value={preview.batch.source}
+      options={options(IMPORT_SOURCE_LABELS)}
+      onChange={(source) => {
+        if (source !== preview.batch.source) setOptions.mutate({ source });
+      }}
+      hint="Detected from the file's header."
+      className="mb-3 max-w-[360px]"
+    />
+  );
+
+  if (!generic) {
+    return (
+      <Card title="Format">
+        {formatPicker}
+        {setOptions.error ? <Notice tone="error" message={setOptions.error.message} /> : null}
+        <Text className="text-sm text-slate-600">
+          This broker export has a fixed layout, so there are no columns to match. Instruments are
+          identified by name (and ticker, when the file has one); map each one below and fireplan
+          remembers it for the broker&apos;s next export.
+        </Text>
+      </Card>
+    );
+  }
 
   return (
     <Card
-      title="Columns"
+      title="Format and columns"
       description="Which column holds each field. Required: date, type and amount."
       action={<Button title={open ? "Hide" : "Change"} size="sm" variant="secondary" onPress={() => setOpen(!open)} />}
     >
+      {formatPicker}
       {preview.missing_fields.length ? (
         <Notice
           tone="warning"
@@ -247,56 +369,106 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
   const map = useMapImportInstrument(preview.batch.id);
   const createAll = useCreateImportInstruments(preview.batch.id);
   const [choice, setChoice] = useState<Record<string, string>>({});
-  const withIsin = preview.unmapped.filter((u) => u.isin).length;
+  const creatable = preview.unmapped.filter((u) => u.create_default).length;
+  const creating = (key: string | null) =>
+    createAll.isPending && (key === null ? createAll.variables === undefined : createAll.variables?.[0] === key);
   const instrumentOptions = (instruments.data ?? []).map((i) => ({ value: i.id, label: `${i.name} (${i.currency})` }));
 
   return (
     <Card
       title="Unmapped instruments"
-      description="Tell fireplan which instrument each symbol or ISIN is. The mapping is remembered for future imports."
+      description="Tell fireplan which instrument each name, symbol or ISIN is. The mapping is remembered for future imports."
     >
       <View className="gap-4">
-        {withIsin ? (
+        {creatable ? (
           <View className="gap-2">
             <Button
-              title={`Create instruments for ${withIsin} ISIN${withIsin === 1 ? "" : "s"}`}
+              title={`Create ${creatable} instrument${creatable === 1 ? "" : "s"}`}
               className="self-start"
-              loading={createAll.isPending}
-              onPress={() => createAll.mutate()}
+              loading={creating(null)}
+              onPress={() => createAll.mutate(undefined)}
             />
             <Text className="text-sm text-slate-500">
-              Known ETFs get their details from the catalogue; others are created with manual prices; check them on the Instruments page.
+              For entries with an ISIN or exchange ticker, and names nothing resembles. Known ETFs get their details from the
+              catalogue, other tickers get Yahoo prices, and the rest are named after the file with manual prices and asset
+              class &quot;other&quot;. Check them on the Instruments page. Names with suggestions are left for you to confirm or
+              create one by one.
             </Text>
-            {createAll.error ? <Notice tone="error" message={createAll.error.message} /> : null}
           </View>
         ) : null}
+        {createAll.error ? <Notice tone="error" message={createAll.error.message} /> : null}
         {map.error ? <Notice tone="error" message={map.error.message} /> : null}
         {preview.unmapped.map((u) => (
-          <View key={u.key} className="flex-row flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
-            <View className="min-w-[200px] flex-1 gap-0.5">
-              <Text className="text-base font-medium text-slate-900">{u.key}</Text>
-              <Text className="text-sm text-slate-500">
-                {[u.name, u.symbol && u.symbol !== u.key ? u.symbol : null, `${u.rows} row${u.rows === 1 ? "" : "s"}`]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
+          <View key={u.key} className="gap-2 border-t border-slate-100 pt-3">
+            <View className="flex-row flex-wrap items-end gap-3">
+              <View className="min-w-[200px] flex-1 gap-0.5">
+                <Text className="text-base font-medium text-slate-900">{u.key}</Text>
+                <Text className="text-sm text-slate-500">
+                  {[
+                    u.name && u.name !== u.key ? u.name : null,
+                    u.symbol && u.symbol !== u.key ? u.symbol : null,
+                    u.ticker ? `${u.exchange ? `${u.exchange}:` : ""}${u.ticker}` : null,
+                    `${u.rows} row${u.rows === 1 ? "" : "s"}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              </View>
+              <Select
+                label="Instrument"
+                value={choice[u.key] ?? ""}
+                options={instrumentOptions}
+                onChange={(value) => setChoice((c) => ({ ...c, [u.key]: value }))}
+                className="min-w-[220px] flex-1"
+              />
+              <Button
+                title="Map"
+                disabled={!choice[u.key]}
+                loading={map.isPending && map.variables.key === u.key && !map.variables.catalogue_ticker}
+                onPress={() => {
+                  const instrumentId = choice[u.key];
+                  if (instrumentId) map.mutate({ key: u.key, instrument_id: instrumentId });
+                }}
+              />
+              <Button
+                title="Create new"
+                variant="secondary"
+                accessibilityLabel={`Create a new instrument for ${u.key}`}
+                loading={creating(u.key)}
+                onPress={() => createAll.mutate([u.key])}
+              />
             </View>
-            <Select
-              label="Instrument"
-              value={choice[u.key] ?? ""}
-              options={instrumentOptions}
-              onChange={(value) => setChoice((c) => ({ ...c, [u.key]: value }))}
-              className="min-w-[220px] flex-1"
-            />
-            <Button
-              title="Map"
-              disabled={!choice[u.key]}
-              loading={map.isPending && map.variables.key === u.key}
-              onPress={() => {
-                const instrumentId = choice[u.key];
-                if (instrumentId) map.mutate({ key: u.key, instrument_id: instrumentId });
-              }}
-            />
+            {u.suggestions.length ? (
+              <View className="flex-row flex-wrap items-center gap-2">
+                <Text className="text-sm text-slate-500">Looks like:</Text>
+                {u.suggestions.map((s) => (
+                  <Button
+                    key={s.instrument_id ?? s.catalogue_ticker ?? s.name}
+                    size="sm"
+                    variant="secondary"
+                    title={`${s.name} (${s.catalogue_ticker ? `${s.catalogue_ticker}, ` : ""}${s.currency}) · ${s.score}%`}
+                    accessibilityLabel={
+                      s.catalogue_ticker
+                        ? `Add ${s.name} from the catalogue and map ${u.key} to it`
+                        : `Map ${u.key} to ${s.name}`
+                    }
+                    loading={
+                      map.isPending &&
+                      map.variables.key === u.key &&
+                      (map.variables.instrument_id ?? map.variables.catalogue_ticker) ===
+                        (s.instrument_id ?? s.catalogue_ticker)
+                    }
+                    onPress={() =>
+                      map.mutate(
+                        s.instrument_id
+                          ? { key: u.key, instrument_id: s.instrument_id }
+                          : { key: u.key, catalogue_ticker: s.catalogue_ticker },
+                      )
+                    }
+                  />
+                ))}
+              </View>
+            ) : null}
           </View>
         ))}
         <Link href="/instruments" className="text-sm text-brand-700">
@@ -307,7 +479,134 @@ function UnmappedCard({ preview }: { preview: ImportPreview }) {
   );
 }
 
+function MappedCard({ preview }: { preview: ImportPreview }) {
+  const instruments = useInstruments();
+  const map = useMapImportInstrument(preview.batch.id);
+  const create = useCreateImportInstruments(preview.batch.id);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [choice, setChoice] = useState("");
+  const instrumentOptions = (instruments.data ?? []).map((i) => ({ value: i.id, label: `${i.name} (${i.currency})` }));
+  const name = (id: string) => instruments.data?.find((i) => i.id === id)?.name ?? "…";
+  const flagged = preview.mapped.filter((m) => m.warning).length;
+
+  return (
+    <Card
+      title="Mapped instruments"
+      description="Which instrument each name in this file was matched to. If one is wrong, change it: the new mapping is remembered for future imports."
+      action={flagged ? <Badge label={`${flagged} to check`} tone="warning" /> : undefined}
+    >
+      <View className="gap-3">
+        {map.error ? <Notice tone="error" message={map.error.message} /> : null}
+        {create.error ? <Notice tone="error" message={create.error.message} /> : null}
+        {preview.mapped.map((m) => (
+          <View key={m.key} className="gap-2 border-t border-slate-100 pt-3">
+            <View className="flex-row flex-wrap items-center gap-3">
+              <View className="min-w-[200px] flex-1 gap-0.5">
+                <Text className="text-base font-medium text-slate-900">{m.key}</Text>
+                <Text className="text-sm text-slate-500">
+                  {`→ ${name(m.instrument_id)} · ${m.rows} row${m.rows === 1 ? "" : "s"} · ${m.remembered ? "saved mapping" : "matched by ISIN or ticker"}`}
+                </Text>
+              </View>
+              <Button
+                title={editing === m.key ? "Cancel" : "Change"}
+                size="sm"
+                variant="secondary"
+                accessibilityLabel={editing === m.key ? `Cancel changing ${m.key}` : `Change the instrument for ${m.key}`}
+                onPress={() => {
+                  setChoice(m.instrument_id);
+                  setEditing(editing === m.key ? null : m.key);
+                }}
+              />
+            </View>
+            {m.warning ? <Notice tone="warning" message={m.warning} /> : null}
+            {editing === m.key ? (
+              <View className="flex-row flex-wrap items-end gap-3">
+                <Select
+                  label="Instrument"
+                  value={choice}
+                  options={instrumentOptions}
+                  onChange={setChoice}
+                  className="min-w-[220px] flex-1"
+                />
+                <Button
+                  title="Save"
+                  disabled={!choice || choice === m.instrument_id}
+                  loading={map.isPending && map.variables.key === m.key}
+                  onPress={() => map.mutate({ key: m.key, instrument_id: choice }, { onSuccess: () => setEditing(null) })}
+                />
+                <Button
+                  title="Create new"
+                  variant="secondary"
+                  accessibilityLabel={`Create a new instrument for ${m.key}`}
+                  loading={create.isPending}
+                  onPress={() => create.mutate([m.key], { onSuccess: () => setEditing(null) })}
+                />
+              </View>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    </Card>
+  );
+}
+
 function RowsCard({ preview }: { preview: ImportPreview }) {
+  return SNAPSHOT_SOURCES.has(preview.batch.source) ? <SnapshotRowsCard preview={preview} /> : <TransactionRowsCard preview={preview} />;
+}
+
+function SnapshotRowsCard({ preview }: { preview: ImportPreview }) {
+  const instruments = useInstruments();
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const name = (r: ImportRow) => {
+    if (r.data.snapshot === "cash") return `Cash ${text(r.data.currency)}`;
+    const mappedTo = r.instrument_id ? instruments.data?.find((i) => i.id === r.instrument_id)?.name : undefined;
+    return (
+      <View>
+        <Text className="text-sm text-slate-900">{text(r.data.name)}</Text>
+        {mappedTo && mappedTo !== r.data.name ? <Text className="text-xs text-slate-500">{`→ ${mappedTo}`}</Text> : null}
+      </View>
+    );
+  };
+  const units = (r: ImportRow) =>
+    r.data.snapshot === "cash"
+      ? formatMoney(text(r.data.amount), text(r.data.currency) || "GBP")
+      : r.data.quantity
+        ? formatQuantity(text(r.data.quantity))
+        : "";
+
+  return (
+    <Card title="Holdings in the file">
+      <DataTable<ImportRow>
+        rows={preview.rows}
+        rowKey={(r) => String(r.row_number)}
+        minWidth={820}
+        empty="No rows."
+        columns={[
+          { key: "n", title: "#", width: 50, render: (r) => String(r.row_number) },
+          {
+            key: "status",
+            title: "Status",
+            width: 110,
+            render: (r) => <Badge label={SNAPSHOT_STATUS_LABELS[r.status]} tone={STATUS_TONE[r.status]} />,
+          },
+          { key: "inst", title: "Holding", render: name },
+          { key: "ticker", title: "Ticker", width: 80, render: (r) => text(r.data.ticker) },
+          { key: "units", title: "Units / cash", width: 120, align: "right", render: units },
+          {
+            key: "price",
+            title: "Price",
+            width: 100,
+            align: "right",
+            render: (r) => (r.data.price ? formatPrice(text(r.data.price), text(r.data.price_currency) || "GBP") : ""),
+          },
+          { key: "msg", title: "Note", width: 260, render: (r) => r.message ?? "" },
+        ]}
+      />
+    </Card>
+  );
+}
+
+function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
   const instruments = useInstruments();
   const [filter, setFilter] = useState<ImportRowStatus | "all">("all");
   const rows = preview.rows.filter((r) => filter === "all" || r.status === filter);
@@ -325,7 +624,9 @@ function RowsCard({ preview }: { preview: ImportPreview }) {
         <SegmentedControl
           options={[
             { value: "all", label: `All (${preview.rows.length})` },
-            ...(["new", "duplicate", "unmapped", "error"] as const).map((s) => ({
+            ...(["new", "duplicate", "unmapped", "error", "ignored"] as const)
+              .filter((s) => s !== "ignored" || rowCount(preview.batch, s) > 0)
+              .map((s) => ({
               value: s,
               label: `${IMPORT_STATUS_LABELS[s]} (${rowCount(preview.batch, s)})`,
             })),
