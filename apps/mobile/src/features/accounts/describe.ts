@@ -8,7 +8,7 @@ export function ownerName(account: Account, people: Person[] | undefined): strin
 }
 
 export function accountSubtitle(account: Account, people: Person[] | undefined): string {
-  return [WRAPPER_LABELS[account.wrapper], account.provider, ownerName(account, people), account.currency]
+  return [WRAPPER_LABELS[account.wrapper], account.provider?.name, ownerName(account, people), account.currency]
     .filter(Boolean)
     .join(" · ");
 }

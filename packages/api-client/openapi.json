@@ -57,18 +57,17 @@
             ],
             "title": "Owner Person Id"
           },
-          "provider": {
+          "provider_id": {
             "anyOf": [
               {
-                "maxLength": 120,
-                "minLength": 1,
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Provider"
+            "title": "Provider Id"
           },
           "tag_ids": {
             "items": {
@@ -222,13 +221,12 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ProviderRefOut"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Provider"
+            ]
           },
           "tags": {
             "items": {
@@ -353,18 +351,17 @@
             ],
             "title": "Owner Person Id"
           },
-          "provider": {
+          "provider_id": {
             "anyOf": [
               {
-                "maxLength": 120,
-                "minLength": 1,
+                "format": "uuid",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Provider"
+            "title": "Provider Id"
           },
           "tag_ids": {
             "anyOf": [
@@ -697,6 +694,23 @@
           "file"
         ],
         "title": "Body_upload_import_api_imports_post",
+        "type": "object"
+      },
+      "BuiltinProviderOut": {
+        "properties": {
+          "integration": {
+            "$ref": "#/components/schemas/ProviderIntegration"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "integration"
+        ],
+        "title": "BuiltinProviderOut",
         "type": "object"
       },
       "CareBumpIn": {
@@ -3339,6 +3353,117 @@
         ],
         "title": "PriceSource",
         "type": "string"
+      },
+      "ProviderCreate": {
+        "properties": {
+          "integration": {
+            "$ref": "#/components/schemas/ProviderIntegration",
+            "default": "none"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ProviderCreate",
+        "type": "object"
+      },
+      "ProviderIntegration": {
+        "description": "Which broker integration a provider has (import formats, IBKR Flex sync). ADR 0008.",
+        "enum": [
+          "none",
+          "ajbell",
+          "hl",
+          "ibkr"
+        ],
+        "title": "ProviderIntegration",
+        "type": "string"
+      },
+      "ProviderOut": {
+        "properties": {
+          "accounts": {
+            "description": "Accounts held with it; only unused providers can be deleted.",
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "integration": {
+            "$ref": "#/components/schemas/ProviderIntegration"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "integration",
+          "accounts"
+        ],
+        "title": "ProviderOut",
+        "type": "object"
+      },
+      "ProviderRefOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "integration": {
+            "$ref": "#/components/schemas/ProviderIntegration"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "integration"
+        ],
+        "title": "ProviderRefOut",
+        "type": "object"
+      },
+      "ProviderUpdate": {
+        "properties": {
+          "integration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderIntegration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "ProviderUpdate",
+        "type": "object"
       },
       "ScenarioCreate": {
         "properties": {
@@ -7906,6 +8031,199 @@
         "summary": "Portfolio Summary",
         "tags": [
           "ledger"
+        ]
+      }
+    },
+    "/api/providers": {
+      "get": {
+        "operationId": "list_providers_api_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderOut"
+                  },
+                  "title": "Response List Providers Api Providers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Providers",
+        "tags": [
+          "providers"
+        ]
+      },
+      "post": {
+        "operationId": "create_provider_api_providers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Provider",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/providers/builtin": {
+      "get": {
+        "description": "The brokers fireplan has integrations for. Picking one creates the household's provider.",
+        "operationId": "list_builtin_providers_api_providers_builtin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuiltinProviderOut"
+                  },
+                  "title": "Response List Builtin Providers Api Providers Builtin Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Builtin Providers",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}": {
+      "delete": {
+        "description": "Deletes a provider that no account uses.",
+        "operationId": "delete_provider_api_providers__provider_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Provider",
+        "tags": [
+          "providers"
+        ]
+      },
+      "patch": {
+        "operationId": "update_provider_api_providers__provider_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Provider",
+        "tags": [
+          "providers"
         ]
       }
     },

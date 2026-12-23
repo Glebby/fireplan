@@ -1,4 +1,4 @@
-"""Accounts (owner, wrapper, provider, tags) and tags."""
+"""Accounts (owner, wrapper, provider, tags) and tags. Providers: `api/providers.py`."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from fireplan.models import Account, AccountKind, Household, Tag, Wrapper
 from fireplan.repositories.household import PeopleRepository
 from fireplan.repositories.portfolio import (
     AccountsRepository,
+    ProvidersRepository,
     TagsRepository,
     TransactionsRepository,
     ValuationsRepository,
@@ -45,6 +46,11 @@ async def _check_owner(db: DbSession, household_id: uuid.UUID, person_id: uuid.U
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown owner")
 
 
+async def _check_provider(db: DbSession, household_id: uuid.UUID, provider_id: uuid.UUID) -> None:
+    if await ProvidersRepository(db, household_id).get(provider_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown provider")
+
+
 async def _tags(db: DbSession, household_id: uuid.UUID, ids: list[uuid.UUID]) -> list[Tag]:
     tags = await TagsRepository(db, household_id).get_many(ids)
     if tags is None:
@@ -65,6 +71,8 @@ async def list_accounts(user: CurrentUserDep, db: DbSession) -> list[AccountOut]
 async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSession) -> AccountOut:
     if body.owner_person_id is not None:
         await _check_owner(db, user.household_id, body.owner_person_id)
+    if body.provider_id is not None:
+        await _check_provider(db, user.household_id, body.provider_id)
     tags = await _tags(db, user.household_id, body.tag_ids)
     household = await db.get_one(Household, user.household_id)
 
@@ -81,7 +89,7 @@ async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSessio
             name=body.name,
             wrapper=body.wrapper,
             kind=kind,
-            provider=body.provider,
+            provider_id=body.provider_id,
             currency=body.currency or household.base_currency,
             owner_person_id=body.owner_person_id,
             include_in_planner=include,
@@ -89,6 +97,7 @@ async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSessio
         )
     )
     await db.commit()
+    await db.refresh(account, ["provider"])
     return AccountOut.model_validate(account)
 
 
@@ -111,6 +120,8 @@ async def update_account(
 
     if "owner_person_id" in changes and changes["owner_person_id"] is not None:
         await _check_owner(db, user.household_id, changes["owner_person_id"])
+    if changes.get("provider_id") is not None:
+        await _check_provider(db, user.household_id, changes["provider_id"])
     if (tag_ids := changes.pop("tag_ids", None)) is not None:
         account.tags = await _tags(db, user.household_id, tag_ids)
 
@@ -127,13 +138,14 @@ async def update_account(
                 "Delete the account's transactions or valuations before changing its kind",
             )
 
-    nullable = {"owner_person_id", "provider"}
+    nullable = {"owner_person_id", "provider_id"}
     for field, value in changes.items():
         if value is None and field not in nullable:
             continue
         setattr(account, field, value)
     await db.commit()
     await db.refresh(account)
+    await db.refresh(account, ["provider"])
     if "currency" in changes or "kind" in changes:
         await revalue(user.household_id)
     return AccountOut.model_validate(account)

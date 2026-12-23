@@ -15,6 +15,7 @@ from fireplan.models import (
     InstrumentKind,
     JobStatus,
     PriceSource,
+    ProviderIntegration,
     SymbolSource,
     TransactionType,
     Wrapper,
@@ -22,7 +23,9 @@ from fireplan.models import (
 from fireplan.schemas.types import ApiModel, CurrencyCode, DecimalOut, DecimalStr, Name
 
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
-Provider = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+ProviderName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
 Isin = Annotated[
     str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Z]{2}[A-Z0-9]{9}\d$")
 ]
@@ -41,6 +44,36 @@ class TagCreate(ApiModel):
     name: TagName
 
 
+# --- providers ----------------------------------------------------------------------------
+
+
+class ProviderRefOut(ApiModel):
+    id: uuid.UUID
+    name: str
+    integration: ProviderIntegration
+
+
+class ProviderOut(ProviderRefOut):
+    accounts: int = Field(
+        description="Accounts held with it; only unused providers can be deleted."
+    )
+
+
+class BuiltinProviderOut(ApiModel):
+    name: str
+    integration: ProviderIntegration
+
+
+class ProviderCreate(ApiModel):
+    name: ProviderName
+    integration: ProviderIntegration = ProviderIntegration.NONE
+
+
+class ProviderUpdate(ApiModel):
+    name: ProviderName | None = None
+    integration: ProviderIntegration | None = None
+
+
 # --- accounts -----------------------------------------------------------------------------
 
 
@@ -49,7 +82,7 @@ class AccountOut(ApiModel):
     name: str
     wrapper: Wrapper
     kind: AccountKind
-    provider: str | None
+    provider: ProviderRefOut | None
     currency: str
     owner_person_id: uuid.UUID | None = Field(description="null = held jointly")
     include_in_planner: bool
@@ -63,7 +96,7 @@ class AccountCreate(ApiModel):
     kind: AccountKind | None = Field(
         default=None, description="Defaults to manual for workplace/DB pensions, cash, property."
     )
-    provider: Provider | None = None
+    provider_id: uuid.UUID | None = None
     currency: CurrencyCode | None = Field(
         default=None, description="Defaults to the base currency."
     )
@@ -78,7 +111,7 @@ class AccountUpdate(ApiModel):
     name: Name | None = None
     wrapper: Wrapper | None = None
     kind: AccountKind | None = None
-    provider: Provider | None = None
+    provider_id: uuid.UUID | None = None
     currency: CurrencyCode | None = None
     owner_person_id: uuid.UUID | None = None
     include_in_planner: bool | None = None

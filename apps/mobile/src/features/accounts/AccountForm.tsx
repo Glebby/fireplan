@@ -2,7 +2,15 @@ import type { Account, AccountKind, Wrapper } from "@fireplan/api-client";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
-import { useCreateAccount, useCreateTag, useTags, useUpdateAccount } from "@/api/portfolio";
+import {
+  useAccountProviders,
+  useBuiltinProviders,
+  useCreateAccount,
+  useCreateProvider,
+  useCreateTag,
+  useTags,
+  useUpdateAccount,
+} from "@/api/portfolio";
 import { usePeople } from "@/api/queries";
 import {
   Button,
@@ -18,6 +26,8 @@ import { ACCOUNT_KIND_LABELS, WRAPPER_LABELS, WRAPPER_ORDER, options } from "@/l
 const MANUAL_BY_DEFAULT: Wrapper[] = ["workplace_dc", "db_pension", "cash", "property"];
 const EXCLUDED_BY_DEFAULT: Wrapper[] = ["property", "db_pension"];
 const JOINT = "joint";
+const CUSTOM = "custom";
+const BUILTIN_PREFIX = "builtin:";
 
 export interface AccountFormProps {
   account?: Account;
@@ -31,6 +41,9 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   const people = usePeople();
   const tags = useTags();
   const createTag = useCreateTag();
+  const providers = useAccountProviders();
+  const builtins = useBuiltinProviders();
+  const createProvider = useCreateProvider();
   const create = useCreateAccount();
   const update = useUpdateAccount();
   const mutation = account ? update : create;
@@ -39,7 +52,8 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   const [wrapper, setWrapper] = useState<Wrapper | "">(account?.wrapper ?? "");
   const [kind, setKind] = useState<AccountKind>(account?.kind ?? "ledger");
   const [kindTouched, setKindTouched] = useState(Boolean(account));
-  const [provider, setProvider] = useState(account?.provider ?? "");
+  const [provider, setProvider] = useState(account?.provider?.id ?? "");
+  const [customProvider, setCustomProvider] = useState("");
   const [currency, setCurrency] = useState(account?.currency ?? me.household.base_currency);
   const [owner, setOwner] = useState<string>(account ? (account.owner_person_id ?? JOINT) : "");
   const [tagIds, setTagIds] = useState<string[]>(account?.tags.map((t) => t.id) ?? []);
@@ -59,16 +73,41 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
     wrapper: !wrapper ? "Choose the account type." : null,
     currency: /^[A-Z]{3}$/.test(currency.trim().toUpperCase()) ? null : "Use a 3-letter code, e.g. GBP.",
     owner: !owner ? "Choose who owns it." : null,
+    provider: provider === CUSTOM && !customProvider.trim() ? "Enter the provider's name." : null,
   };
   const valid = !Object.values(errors).some(Boolean);
 
-  const submit = () => {
+  /** The chosen provider's id, creating the household's provider first for a built-in broker
+   * or a new custom name. */
+  const resolveProvider = async (): Promise<string | null> => {
+    if (!provider) return null;
+    const existing = (wanted: string) =>
+      providers.data?.find((p) => p.name.toLowerCase() === wanted.toLowerCase())?.id;
+    if (provider === CUSTOM) {
+      const wanted = customProvider.trim();
+      return existing(wanted) ?? (await createProvider.mutateAsync({ name: wanted, integration: "none" })).id;
+    }
+    if (provider.startsWith(BUILTIN_PREFIX)) {
+      const builtin = builtins.data?.find((b) => `${BUILTIN_PREFIX}${b.integration}` === provider);
+      if (!builtin) return null;
+      return existing(builtin.name) ?? (await createProvider.mutateAsync(builtin)).id;
+    }
+    return provider;
+  };
+
+  const submit = async () => {
     setSubmitted(true);
     if (!valid || !wrapper) return;
+    let providerId: string | null;
+    try {
+      providerId = await resolveProvider();
+    } catch {
+      return; // shown from createProvider.error
+    }
     const body = {
       name: name.trim(),
       wrapper,
-      provider: provider.trim() || null,
+      provider_id: providerId,
       currency: currency.trim().toUpperCase(),
       owner_person_id: owner === JOINT ? null : owner,
       include_in_planner: planner,
@@ -83,6 +122,16 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
       create.mutate({ ...body, kind }, { onSuccess: (saved) => onDone(saved) });
     }
   };
+
+  const householdProviders = providers.data ?? [];
+  const providerOptions = [
+    ...householdProviders.map((p) => ({ value: p.id, label: p.name })),
+    // Built-in brokers the household hasn't added yet.
+    ...(builtins.data ?? [])
+      .filter((b) => !householdProviders.some((p) => p.integration === b.integration || p.name === b.name))
+      .map((b) => ({ value: `${BUILTIN_PREFIX}${b.integration}`, label: b.name })),
+    { value: CUSTOM, label: "Add a custom provider…" },
+  ];
 
   const ownerOptions = [
     ...(people.data ?? []).map((p) => ({ value: p.id, label: p.name })),
@@ -122,14 +171,28 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
         />
       </View>
       <View className="flex-row flex-wrap gap-4">
-        <TextField
+        <Select
           label="Provider"
           value={provider}
-          onChangeText={setProvider}
-          maxLength={120}
-          placeholder="e.g. your broker or pension provider"
+          options={providerOptions}
+          onChange={setProvider}
+          allowEmpty
+          placeholder="No provider"
+          onClear={() => setProvider("")}
+          hint="Your broker, platform, bank or pension provider. Manage them in Settings."
           className="min-w-[200px] flex-1"
         />
+        {provider === CUSTOM ? (
+          <TextField
+            label="Provider name"
+            value={customProvider}
+            onChangeText={setCustomProvider}
+            maxLength={120}
+            placeholder="e.g. your pension provider"
+            error={submitted ? errors.provider : null}
+            className="min-w-[200px] flex-1"
+          />
+        ) : null}
         <TextField
           label="Currency"
           value={currency}
@@ -208,10 +271,20 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
         }}
         hint="Your home is excluded by default; DB pensions are modelled as income instead."
       />
+      {createProvider.error ? <Notice tone="error" message={createProvider.error.message} /> : null}
       {mutation.error ? <Notice tone="error" message={mutation.error.message} /> : null}
       <View className="flex-row gap-3">
-        <Button title={account ? "Save" : "Add account"} onPress={submit} loading={mutation.isPending} />
-        <Button title="Cancel" variant="secondary" onPress={() => onDone()} disabled={mutation.isPending} />
+        <Button
+          title={account ? "Save" : "Add account"}
+          onPress={() => void submit()}
+          loading={mutation.isPending || createProvider.isPending}
+        />
+        <Button
+          title="Cancel"
+          variant="secondary"
+          onPress={() => onDone()}
+          disabled={mutation.isPending || createProvider.isPending}
+        />
       </View>
     </View>
   );

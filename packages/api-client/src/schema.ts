@@ -909,6 +909,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Providers */
+        get: operations["list_providers_api_providers_get"];
+        put?: never;
+        /** Create Provider */
+        post: operations["create_provider_api_providers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/providers/builtin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Builtin Providers
+         * @description The brokers fireplan has integrations for. Picking one creates the household's provider.
+         */
+        get: operations["list_builtin_providers_api_providers_builtin_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Provider
+         * @description Deletes a provider that no account uses.
+         */
+        delete: operations["delete_provider_api_providers__provider_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Provider */
+        patch: operations["update_provider_api_providers__provider_id__patch"];
+        trace?: never;
+    };
     "/api/readyz": {
         parameters: {
             query?: never;
@@ -1025,8 +1084,8 @@ export interface components {
             name: string;
             /** Owner Person Id */
             owner_person_id?: string | null;
-            /** Provider */
-            provider?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
             /** Tag Ids */
             tag_ids?: string[];
             wrapper: components["schemas"]["Wrapper"];
@@ -1095,8 +1154,7 @@ export interface components {
              * @description null = held jointly
              */
             owner_person_id: string | null;
-            /** Provider */
-            provider: string | null;
+            provider: components["schemas"]["ProviderRefOut"] | null;
             /** Tags */
             tags: components["schemas"]["TagOut"][];
             wrapper: components["schemas"]["Wrapper"];
@@ -1130,8 +1188,8 @@ export interface components {
             name?: string | null;
             /** Owner Person Id */
             owner_person_id?: string | null;
-            /** Provider */
-            provider?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
             /** Tag Ids */
             tag_ids?: string[] | null;
             wrapper?: components["schemas"]["Wrapper"] | null;
@@ -1273,6 +1331,12 @@ export interface components {
              * @description ImportOptions as JSON
              */
             options?: string | null;
+        };
+        /** BuiltinProviderOut */
+        BuiltinProviderOut: {
+            integration: components["schemas"]["ProviderIntegration"];
+            /** Name */
+            name: string;
         };
         /** CareBumpIn */
         CareBumpIn: {
@@ -2311,6 +2375,52 @@ export interface components {
          * @enum {string}
          */
         PriceSource: "yahoo" | "eodhd" | "manual";
+        /** ProviderCreate */
+        ProviderCreate: {
+            /** @default none */
+            integration: components["schemas"]["ProviderIntegration"];
+            /** Name */
+            name: string;
+        };
+        /**
+         * ProviderIntegration
+         * @description Which broker integration a provider has (import formats, IBKR Flex sync). ADR 0008.
+         * @enum {string}
+         */
+        ProviderIntegration: "none" | "ajbell" | "hl" | "ibkr";
+        /** ProviderOut */
+        ProviderOut: {
+            /**
+             * Accounts
+             * @description Accounts held with it; only unused providers can be deleted.
+             */
+            accounts: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            integration: components["schemas"]["ProviderIntegration"];
+            /** Name */
+            name: string;
+        };
+        /** ProviderRefOut */
+        ProviderRefOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            integration: components["schemas"]["ProviderIntegration"];
+            /** Name */
+            name: string;
+        };
+        /** ProviderUpdate */
+        ProviderUpdate: {
+            integration?: components["schemas"]["ProviderIntegration"] | null;
+            /** Name */
+            name?: string | null;
+        };
         /** ScenarioCreate */
         ScenarioCreate: {
             /**
@@ -5267,6 +5377,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PortfolioSummaryOut"];
+                };
+            };
+        };
+    };
+    list_providers_api_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderOut"][];
+                };
+            };
+        };
+    };
+    create_provider_api_providers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_builtin_providers_api_providers_builtin_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuiltinProviderOut"][];
+                };
+            };
+        };
+    };
+    delete_provider_api_providers__provider_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_provider_api_providers__provider_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

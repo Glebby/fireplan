@@ -23,7 +23,10 @@ async def test_portfolio_is_isolated_between_households(
     await login_as(client)
     person = await post_ok(client, "/api/people", {"name": "Mine", "date_of_birth": "1980-01-01"})
     tag = await post_ok(client, "/api/tags", {"name": "Mine"})
-    account = await make_account(client, owner_person_id=person["id"], tag_ids=[tag["id"]])
+    provider = await post_ok(client, "/api/providers", {"name": "Example Broker"})
+    account = await make_account(
+        client, owner_person_id=person["id"], tag_ids=[tag["id"]], provider_id=provider["id"]
+    )
     manual = await make_account(client, name="Pension", wrapper="workplace_dc")
     instrument = await make_instrument(client)
     tx = await add_tx(
@@ -49,7 +52,13 @@ async def test_portfolio_is_isolated_between_households(
         intruder.cookies.set(SESSION_COOKIE, token)
 
         # Lists show nothing of mine.
-        for url in ("/api/accounts", "/api/tags", "/api/instruments", "/api/jobs/runs"):
+        for url in (
+            "/api/accounts",
+            "/api/tags",
+            "/api/providers",
+            "/api/instruments",
+            "/api/jobs/runs",
+        ):
             assert (await intruder.get(url)).json() == [], url
         summary = (await intruder.get("/api/portfolio/summary")).json()
         assert summary["accounts"] == [] and summary["total_base"] == "0"
@@ -93,6 +102,8 @@ async def test_portfolio_is_isolated_between_households(
             ("DELETE", f"/api/transactions/{tx['id']}", None),
             ("PATCH", f"/api/tags/{tag['id']}", {"name": "pwned"}),
             ("DELETE", f"/api/tags/{tag['id']}", None),
+            ("PATCH", f"/api/providers/{provider['id']}", {"name": "pwned"}),
+            ("DELETE", f"/api/providers/{provider['id']}", None),
             ("GET", f"/api/instruments/{i}", None),
             ("PATCH", f"/api/instruments/{i}", {"name": "pwned"}),
             ("DELETE", f"/api/instruments/{i}", None),
@@ -109,6 +120,7 @@ async def test_portfolio_is_isolated_between_households(
         smuggled = [
             ("/api/accounts", {"name": "X", "wrapper": "gia", "owner_person_id": person["id"]}),
             ("/api/accounts", {"name": "X", "wrapper": "gia", "tag_ids": [tag["id"]]}),
+            ("/api/accounts", {"name": "X", "wrapper": "gia", "provider_id": provider["id"]}),
             (
                 f"/api/accounts/{theirs['id']}/transactions",
                 {
@@ -123,6 +135,12 @@ async def test_portfolio_is_isolated_between_households(
         for url, body in smuggled:
             response = await intruder.post(url, json=body)
             assert response.status_code == 422, (url, response.text)
+        repointed = await intruder.patch(
+            f"/api/accounts/{theirs['id']}", json={"provider_id": provider["id"]}
+        )
+        assert repointed.status_code == 422
+        # The same provider name in another household is fine.
+        await post_ok(intruder, "/api/providers", {"name": "Example Broker"})
         transfer = await intruder.post(
             f"/api/accounts/{theirs['id']}/transfers",
             json={"trade_date": DAY, "to_account_id": a, "amount": "1"},
@@ -134,6 +152,7 @@ async def test_portfolio_is_isolated_between_households(
     # Nothing of mine changed.
     mine = (await client.get(f"/api/accounts/{account['id']}")).json()
     assert mine["name"] == "Test ISA" and [t["name"] for t in mine["tags"]] == ["Mine"]
+    assert mine["provider"]["name"] == "Example Broker"
     assert (await client.get(f"/api/accounts/{account['id']}/transactions")).json()["total"] == 1
     prices = (await client.get(f"/api/instruments/{instrument['id']}/prices")).json()
     assert [p["close"] for p in prices] == ["101"]

@@ -20,7 +20,7 @@ async def post_ok(client: AsyncClient, url: str, body: Json, status: int = 201) 
 
 
 async def make_account(client: AsyncClient, **fields: Any) -> Json:
-    body = {"name": "Test ISA", "wrapper": "isa", "provider": "Example Broker", **fields}
+    body = {"name": "Test ISA", "wrapper": "isa", **fields}
     result: Json = await post_ok(client, "/api/accounts", body)
     return result
 

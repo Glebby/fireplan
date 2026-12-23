@@ -7,6 +7,8 @@ import type {
   InstrumentCreate,
   InstrumentMappingIn,
   InstrumentUpdate,
+  ProviderCreate,
+  ProviderUpdate,
   TransactionIn,
   TransferIn,
 } from "@fireplan/api-client";
@@ -19,6 +21,8 @@ import { unwrap } from "./errors";
 export const portfolioKeys = {
   accounts: ["accounts"] as const,
   tags: ["tags"] as const,
+  providers: ["providers"] as const,
+  builtinProviders: ["providers", "builtin"] as const,
   instruments: ["instruments"] as const,
   catalogue: (q: string) => ["catalogue", q] as const,
   lookup: (q: string) => ["instrument-lookup", q] as const,
@@ -54,6 +58,7 @@ export function useCreateAccount() {
     mutationFn: (body: AccountCreate) => unwrap(api.POST("/api/accounts", { body })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
       invalidateLedger(queryClient);
     },
   });
@@ -66,6 +71,7 @@ export function useUpdateAccount() {
       unwrap(api.PATCH("/api/accounts/{account_id}", { params: { path: { account_id: id } }, body })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
       invalidateLedger(queryClient);
     },
   });
@@ -78,6 +84,7 @@ export function useDeleteAccount() {
       unwrap(api.DELETE("/api/accounts/{account_id}", { params: { path: { account_id: id } } })),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports });
       invalidateLedger(queryClient);
     },
@@ -104,6 +111,51 @@ export function useDeleteTag() {
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.tags });
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
     },
+  });
+}
+
+// --- providers ----------------------------------------------------------------------------
+
+/** The household's providers (brokers, platforms, banks). Not the sign-in providers. */
+export function useAccountProviders() {
+  return useQuery({ queryKey: portfolioKeys.providers, queryFn: () => unwrap(api.GET("/api/providers")) });
+}
+
+/** The brokers fireplan has integrations for; picking one creates the household's provider. */
+export function useBuiltinProviders() {
+  return useQuery({
+    queryKey: portfolioKeys.builtinProviders,
+    queryFn: () => unwrap(api.GET("/api/providers/builtin")),
+    staleTime: Infinity,
+  });
+}
+
+export function useCreateProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ProviderCreate) => unwrap(api.POST("/api/providers", { body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useUpdateProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProviderUpdate & { id: string }) =>
+      unwrap(api.PATCH("/api/providers/{provider_id}", { params: { path: { provider_id: id } }, body })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+    },
+  });
+}
+
+export function useDeleteProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/providers/{provider_id}", { params: { path: { provider_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
   });
 }
 
