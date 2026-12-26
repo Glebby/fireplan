@@ -357,6 +357,46 @@ def test_statement_level_problems() -> None:
     )
     [st] = ibkr.parse(gbp_only)
     assert (st.cash, st.problems) == ({"GBP": "585.27"}, {})
+    # A USD.GBP conversion's row says GBP, but it moves USD too.
+    conversion = (
+        '<Trades><Trade assetCategory="CASH" symbol="USD.GBP" currency="GBP" '
+        'tradeDate="20250701" buySell="SELL" quantity="-100" proceeds="80" transactionID="8" />'
+        "</Trades>"
+    )
+    with_fx = re.sub(
+        rb'<CashReportCurrency [^>]*currency="(GBP|USD)"[^>]*/>',
+        b"",
+        flex(statement(body=conversion)),
+        flags=re.S,
+    )
+    [st] = ibkr.parse(with_fx)
+    assert st.cash is None
+    assert "Currency Breakout" in st.problems["Cash Report"]
+
+
+def test_conversions_into_the_same_currency_and_repeated_fees() -> None:
+    same = (
+        '<Trades><Trade assetCategory="CASH" symbol="GBP.GBP" currency="GBP" '
+        'tradeDate="20250701" buySell="BUY" quantity="100" proceeds="-100" transactionID="7" />'
+        "</Trades>"
+    )
+    assert parse_one(same).error == "currency pair GBP.GBP converts a currency into itself"
+
+    # A charge repeated in the file (same ID) and one waiver: every copy is skipped.
+    fee = (
+        '<CashTransaction type="Other Fees" currency="GBP" dateTime="20250403;202000" '
+        'amount="{}" transactionID="{}" description="EXAMPLE DATA FEE FOR APR 2025" />'
+    )
+    body = (
+        "<CashTransactions>"
+        + fee.format("-0.02", "51")
+        + fee.format("-0.02", "51")
+        + fee.format("0.02", "52")
+        + fee.format("0.02", "52")
+        + "</CashTransactions>"
+    )
+    [st] = ibkr.parse(flex(statement(body=body)))
+    assert [(r.ignored, r.error) for r in st.rows] == [(ibkr.REVERSED_FEE, None)] * 4
 
 
 def test_file_row_budget_and_same_day_order(monkeypatch: pytest.MonkeyPatch) -> None:

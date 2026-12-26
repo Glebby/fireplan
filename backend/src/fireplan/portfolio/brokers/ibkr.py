@@ -417,6 +417,10 @@ def _ending_cash(el: ET.Element, base: str | None) -> dict[str, str]:
     currencies = {
         _attr(row, "currency") for tag in ("Trade", "CashTransaction") for row in el.iter(tag)
     }
+    # A conversion's row has only the quote currency, but moves cash in both.
+    for trade in el.iter("Trade"):
+        if (_attr(trade, "assetCategory") or "").upper() == "CASH":
+            currencies.update((_attr(trade, "symbol") or "").split("."))
     if summary is not None and base and currencies <= {base}:
         return {base: format_decimal(summary)}
     raise _Incomplete(
@@ -506,6 +510,8 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
         if not pair:
             raise ValueError(f"unknown currency pair '{symbol}'")
         base, quote = pair.groups()
+        if base == quote:  # both legs would share one external ID
+            raise ValueError(f"currency pair {symbol} converts a currency into itself")
         if (_attr(el, "currency") or quote) != quote:
             raise ValueError(f"currency pair {symbol} with proceeds in {_attr(el, 'currency')}")
         quantity, proceeds = _decimal(el, "quantity"), _decimal(el, "proceeds")
@@ -612,22 +618,35 @@ def _cash_transactions(
 def _net_reversed_fees(fees: list[tuple[ParsedRow, Decimal]]) -> None:
     """A fee and its exact reversal (same day, currency and description) are both ignored. Any
     positive fee left over is an error: a fee is never positive in the ledger."""
-    open_charges: dict[tuple[Any, ...], list[ParsedRow]] = defaultdict(list)
+    # Paired by transaction ID: a row repeated in the file (same ID) shares its original's fate.
+    copies: dict[Any, list[ParsedRow]] = defaultdict(list)
+    distinct: list[tuple[ParsedRow, Decimal]] = []
     for row, amount in fees:
+        tid = row.data.get("external_id")
+        if not copies[tid]:
+            distinct.append((row, amount))
+        copies[tid].append(row)
+    open_charges: dict[tuple[Any, ...], list[ParsedRow]] = defaultdict(list)
+    for row, amount in distinct:
         if amount < 0:
             open_charges[_fee_key(row, -amount)].append(row)
-    for row, amount in fees:
+    for row, amount in distinct:
         if amount <= 0:
             continue
+        reversal = copies[row.data.get("external_id")]
         charges = open_charges.get(_fee_key(row, amount))
         if charges:
             charge = charges.pop()
-            charge.ignored = row.ignored = REVERSED_FEE
-            # If the charge was imported earlier (before its reversal existed), the reversal
-            # isn't ignorable: resolution reports it (`importing.resolve`).
-            row.data["reverses"] = charge.data.get("external_id")
+            for copy in copies[charge.data.get("external_id")]:
+                copy.ignored = REVERSED_FEE
+            for copy in reversal:
+                copy.ignored = REVERSED_FEE
+                # If the charge was imported earlier (before its reversal existed), the
+                # reversal isn't ignorable: resolution reports it (`importing.resolve`).
+                copy.data["reverses"] = charge.data.get("external_id")
         else:
-            row.error = "a positive fee (a refund?) isn't supported yet"
+            for copy in reversal:
+                copy.error = "a positive fee (a refund?) isn't supported yet"
 
 
 def _fee_key(row: ParsedRow, size: Decimal) -> tuple[Any, ...]:

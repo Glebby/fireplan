@@ -1388,11 +1388,15 @@ async def commit_import(
     repo = TransactionsRepository(db, user.household_id)
     prices = 0
     links: dict[str, uuid.UUID] = {}
-    # The ledger orders a day's transactions by creation time: one microsecond apart keeps the
-    # file's order within a day (a sale before a repurchase changes the pooled cost).
+    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
+    # IBKR statement's order within a day (time order, splits first), since a sale before a
+    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
+    # HL files list the newest first, so their rows keep one shared time, as before.
+    in_order = batch.source == imp.ImportSource.IBKR.value
     created = utcnow()
     try:
         for n, (_, p) in enumerate(planned):
+            order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
             await repo.add(
                 Transaction(
                     account_id=batch.account_id,
@@ -1409,7 +1413,7 @@ async def commit_import(
                     dedupe_hash=p.dedupe_hash(batch.account_id),
                     import_batch_id=batch.id,
                     link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
-                    created_at=created + timedelta(microseconds=n),
+                    **order,
                 )
             )
         if _is_snapshot(batch):
