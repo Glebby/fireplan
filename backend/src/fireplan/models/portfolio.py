@@ -169,7 +169,12 @@ class Provider(UUIDPrimaryKey, CreatedAt, Base):
     """A platform, broker, bank or pension provider that holds accounts (ADR 0008)."""
 
     __tablename__ = "providers"
-    __table_args__ = (UniqueConstraint("household_id", "name"),)
+    # Names are unique per household ignoring case ("AJ Bell" and "aj bell" are one provider).
+    __table_args__ = (
+        Index(
+            "uq_providers_household_lower_name", "household_id", text("lower(name)"), unique=True
+        ),
+    )
 
     household_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("households.id", ondelete="CASCADE"), index=True

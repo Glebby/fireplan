@@ -43,6 +43,13 @@ function invalidateLedger(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: portfolioKeys.jobRuns });
 }
 
+/** After an account changes: the accounts, the providers' account counts and the ledger. */
+function invalidateAccounts(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+  void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
+  invalidateLedger(queryClient);
+}
+
 // --- accounts & tags ----------------------------------------------------------------------
 
 export function useAccounts() {
@@ -57,9 +64,7 @@ export function useCreateAccount() {
   return useMutation({
     mutationFn: (body: AccountCreate) => unwrap(api.POST("/api/accounts", { body })),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
-      invalidateLedger(queryClient);
+      invalidateAccounts(queryClient);
     },
   });
 }
@@ -70,9 +75,7 @@ export function useUpdateAccount() {
     mutationFn: ({ id, ...body }: AccountUpdate & { id: string }) =>
       unwrap(api.PATCH("/api/accounts/{account_id}", { params: { path: { account_id: id } }, body })),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
-      invalidateLedger(queryClient);
+      invalidateAccounts(queryClient);
     },
   });
 }
@@ -83,10 +86,8 @@ export function useDeleteAccount() {
     mutationFn: (id: string) =>
       unwrap(api.DELETE("/api/accounts/{account_id}", { params: { path: { account_id: id } } })),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
-      void queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true });
+      invalidateAccounts(queryClient);
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports });
-      invalidateLedger(queryClient);
     },
   });
 }

@@ -12,9 +12,10 @@ import {
   Badge,
   Button,
   Card,
-  ConfirmDialog,
+  DeleteDialog,
   EmptyRow,
   ErrorState,
+  FormActions,
   ListRow,
   LoadingState,
   Notice,
@@ -67,10 +68,12 @@ function ProviderForm({ provider, onDone }: { provider?: Provider; onDone: () =>
         />
       </View>
       {mutation.error ? <Notice tone="error" message={mutation.error.message} /> : null}
-      <View className="flex-row gap-3">
-        <Button title={provider ? "Save" : "Add provider"} onPress={submit} loading={mutation.isPending} />
-        <Button title="Cancel" variant="secondary" onPress={onDone} disabled={mutation.isPending} />
-      </View>
+      <FormActions
+        submitLabel={provider ? "Save" : "Add provider"}
+        onSubmit={submit}
+        onCancel={onDone}
+        pending={mutation.isPending}
+      />
     </View>
   );
 }
@@ -148,23 +151,13 @@ export function ProvidersSection() {
         </View>
       )}
 
-      <ConfirmDialog
-        visible={deleting !== null}
-        title={`Delete ${deleting?.name ?? "provider"}?`}
+      <DeleteDialog
+        item={deleting}
         message="No accounts use it. This can't be undone."
-        confirmLabel="Delete"
-        destructive
-        loading={remove.isPending}
-        error={remove.error}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => {
-          if (!deleting) return;
-          remove.mutate(deleting.id, {
-            onSuccess: () => {
-              if (editing?.mode === "edit" && editing.provider.id === deleting.id) setEditing(null);
-              setDeleting(null);
-            },
-          });
+        mutation={remove}
+        onClose={() => setDeleting(null)}
+        onDeleted={(provider) => {
+          if (editing?.mode === "edit" && editing.provider.id === provider.id) setEditing(null);
         }}
       />
     </Card>

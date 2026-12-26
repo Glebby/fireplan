@@ -134,8 +134,8 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   note are ignored rows. Reconciled like AJ Bell's holdings file.
 
 ### Providers (agreed with the user on 2026-12-23)
-- A household-scoped **`providers`** table (`name`, unique per household and compared
-  case-insensitively by the API; `integration` none/ajbell/hl/ibkr; `credentials_encrypted`, used
+- A household-scoped **`providers`** table (`name`, unique per household ignoring case: checked by
+  the API and backed by a unique index on `(household_id, lower(name))`, migration `0008`; `integration` none/ajbell/hl/ibkr; `credentials_encrypted`, used
   for IBKR's Flex token and query ID) replaces the free-text `accounts.provider` with
   `accounts.provider_id`. Migration `0007` creates one provider per distinct name per household
   (trimmed, case-insensitive) and sets the integration when the name is a built-in broker's.
@@ -143,7 +143,8 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   Hargreaves Lansdown, Interactive Brokers. Anything else is a custom provider. Picking a built-in
   in the account form creates the household's provider.
 - A provider that accounts use can't be deleted (409). The FK is `NO ACTION` rather than
-  `RESTRICT`, so deleting a household, which cascades to both tables, still works.
+  `RESTRICT`, so deleting a household, which cascades to both tables, still works. Races past the
+  API's checks (an account linked while its provider is deleted) answer 409/422, not 500.
 - Managed in Settings > Providers (rename, change integration, delete unused) and picked in the
   account form. When detecting an upload's format, the account's integration's formats are tried
   first.

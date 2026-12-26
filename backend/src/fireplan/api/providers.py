@@ -17,6 +17,7 @@ from fireplan.schemas import BuiltinProviderOut, ProviderCreate, ProviderOut, Pr
 router = APIRouter(tags=["providers"])
 
 _EXISTS = "A provider with that name exists"
+_IN_USE = "Accounts are held with this provider; move them first"
 
 
 def _out(provider: Provider, counts: dict[uuid.UUID, int]) -> ProviderOut:
@@ -99,9 +100,11 @@ async def delete_provider(provider_id: uuid.UUID, user: CurrentUserDep, db: DbSe
     repo = ProvidersRepository(db, user.household_id)
     provider = await _get_or_404(repo, provider_id)
     if (await repo.account_counts()).get(provider.id):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Accounts are held with this provider; move them first"
-        )
-    await repo.delete(provider)
-    await db.commit()
+        raise HTTPException(status.HTTP_409_CONFLICT, _IN_USE)
+    try:
+        await repo.delete(provider)
+        await db.commit()
+    except IntegrityError as exc:  # an account was linked to it meanwhile
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _IN_USE) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

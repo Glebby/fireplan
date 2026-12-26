@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
@@ -51,6 +53,19 @@ async def _check_provider(db: DbSession, household_id: uuid.UUID, provider_id: u
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown provider")
 
 
+@asynccontextmanager
+async def _references_still_exist(db: DbSession) -> AsyncIterator[None]:
+    """The owner, provider and tags were checked, but another request may delete one before the
+    commit: the foreign key then fails. Answer 422 like the checks do, not 500."""
+    try:
+        yield
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Its owner, provider or a tag no longer exists"
+        ) from exc
+
+
 async def _tags(db: DbSession, household_id: uuid.UUID, ids: list[uuid.UUID]) -> list[Tag]:
     tags = await TagsRepository(db, household_id).get_many(ids)
     if tags is None:
@@ -84,19 +99,19 @@ async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSessio
         if body.include_in_planner is not None
         else body.wrapper not in EXCLUDED_FROM_PLANNER_BY_DEFAULT
     )
-    account = await AccountsRepository(db, user.household_id).add(
-        Account(
-            name=body.name,
-            wrapper=body.wrapper,
-            kind=kind,
-            provider_id=body.provider_id,
-            currency=body.currency or household.base_currency,
-            owner_person_id=body.owner_person_id,
-            include_in_planner=include,
-            tags=tags,
-        )
+    account = Account(
+        name=body.name,
+        wrapper=body.wrapper,
+        kind=kind,
+        provider_id=body.provider_id,
+        currency=body.currency or household.base_currency,
+        owner_person_id=body.owner_person_id,
+        include_in_planner=include,
+        tags=tags,
     )
-    await db.commit()
+    async with _references_still_exist(db):
+        await AccountsRepository(db, user.household_id).add(account)
+        await db.commit()
     await db.refresh(account, ["provider"])
     return AccountOut.model_validate(account)
 
@@ -143,7 +158,8 @@ async def update_account(
         if value is None and field not in nullable:
             continue
         setattr(account, field, value)
-    await db.commit()
+    async with _references_still_exist(db):
+        await db.commit()
     await db.refresh(account)
     await db.refresh(account, ["provider"])
     if "currency" in changes or "kind" in changes:

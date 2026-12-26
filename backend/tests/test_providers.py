@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import uuid
+
+import pytest
+from fireplan.api import accounts as accounts_api
+from fireplan.api import providers as providers_api
 from fireplan.models import ProviderIntegration
 from fireplan.portfolio import brokers
 from fireplan.portfolio.importing import ImportSource
 from fireplan.portfolio.providers import match_builtin
+from fireplan.repositories.portfolio import ProvidersRepository
 from httpx import AsyncClient
 
 from .conftest import LoginAs
@@ -70,6 +76,44 @@ async def test_provider_crud_and_account_link(client: AsyncClient, login_as: Log
 
     unknown = await client.patch(f"/api/accounts/{account['id']}", json={"provider_id": hl["id"]})
     assert unknown.status_code == 422
+
+
+async def test_races_past_the_checks_get_clean_errors(
+    client: AsyncClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API checks names and links first; the database backs those checks up when another
+    request gets in between. Simulated by skipping the checks."""
+    await login_as(client)
+
+    # Two creates whose names differ only in case: the second hits the unique index.
+    monkeypatch.setattr(providers_api, "_check_name_free", _skip)
+    await post_ok(client, "/api/providers", {"name": "Example Broker"})
+    clash = await client.post("/api/providers", json={"name": "example broker"})
+    assert clash.status_code == 409
+
+    # An account linked after the usage check: the delete is refused, not a 500.
+    provider = (await client.get("/api/providers")).json()[0]
+    await make_account(client, provider_id=provider["id"])
+    monkeypatch.setattr(ProvidersRepository, "account_counts", _no_counts)
+    assert (await client.delete(f"/api/providers/{provider['id']}")).status_code == 409
+
+    # A provider deleted after the account's check: 422, not a 500.
+    monkeypatch.setattr(accounts_api, "_check_provider", _skip)
+    gone = {"name": "X", "wrapper": "gia", "provider_id": str(uuid.uuid4())}
+    assert (await client.post("/api/accounts", json=gone)).status_code == 422
+    account = (await client.get("/api/accounts")).json()[0]
+    patched = await client.patch(
+        f"/api/accounts/{account['id']}", json={"provider_id": str(uuid.uuid4())}
+    )
+    assert patched.status_code == 422
+
+
+async def _skip(*_: object) -> None:
+    return None
+
+
+async def _no_counts(*_: object) -> dict[uuid.UUID, int]:
+    return {}
 
 
 def test_builtin_name_matching() -> None:
