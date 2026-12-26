@@ -1,3 +1,4 @@
+import type { ProviderCreate } from "@fireplan/api-client";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -21,6 +22,19 @@ export function useProviderChoice(initialId: string) {
   const ready = providers.isSuccess && builtins.isSuccess;
   const error = value === CUSTOM && !customName.trim() ? "Enter the provider's name." : null;
 
+  /** Creates the provider. If someone else added that name meanwhile (409), uses theirs. */
+  const createOrReuse = async (body: ProviderCreate): Promise<string> => {
+    try {
+      return (await create.mutateAsync(body)).id;
+    } catch (failure) {
+      const fresh = (await providers.refetch()).data ?? [];
+      const found = fresh.find((p) => sameName(p.name, body.name));
+      if (!found) throw failure;
+      create.reset();
+      return found.id;
+    }
+  };
+
   /** The chosen provider's id, creating it first if needed. The picker then shows that provider,
    * so a retry after a failed save submits what's displayed. */
   const resolve = async (): Promise<string | null> => {
@@ -29,10 +43,10 @@ export function useProviderChoice(initialId: string) {
     let id: string | null = value;
     if (value === CUSTOM) {
       const wanted = customName.trim();
-      id = existing(wanted) ?? (await create.mutateAsync({ name: wanted, integration: "none" })).id;
+      id = existing(wanted) ?? (await createOrReuse({ name: wanted, integration: "none" }));
     } else if (value.startsWith(BUILTIN_PREFIX)) {
       const builtin = builtins.data?.find((b) => `${BUILTIN_PREFIX}${b.integration}` === value);
-      id = builtin ? (existing(builtin.name) ?? (await create.mutateAsync(builtin)).id) : null;
+      id = builtin ? (existing(builtin.name) ?? (await createOrReuse(builtin))) : null;
     }
     setValue(id ?? "");
     setCustomName("");

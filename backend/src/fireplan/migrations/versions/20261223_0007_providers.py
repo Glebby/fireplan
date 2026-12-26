@@ -86,16 +86,17 @@ def upgrade() -> None:
     )
 
     conn = op.get_bind()
+    # Names are grouped by PostgreSQL's lower(), as the API and the unique index (0008) compare
+    # them; Python's lower() can disagree for some Unicode text.
     rows = conn.execute(
         sa.text(
-            "SELECT id, household_id, provider FROM accounts "
+            "SELECT id, household_id, btrim(provider), lower(btrim(provider)) FROM accounts "
             "WHERE provider IS NOT NULL AND btrim(provider) <> '' ORDER BY created_at, id"
         )
     ).all()
     created: dict[tuple[uuid.UUID, str], uuid.UUID] = {}
-    for account_id, household_id, raw in rows:
-        name = raw.strip()
-        key = (household_id, name.lower())
+    for account_id, household_id, name, lowered in rows:
+        key = (household_id, lowered)
         if key not in created:
             created[key] = uuid.uuid4()
             conn.execute(
