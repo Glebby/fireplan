@@ -73,7 +73,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
     try {
       providerId = await provider.resolve();
     } catch {
-      return; // shown by the picker (provider.create.error)
+      return; // shown by the picker (a conflict or provider.create.error)
     }
     const body = {
       name: name.trim(),
@@ -216,7 +216,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
         submitLabel={account ? "Save" : "Add account"}
         onSubmit={() => void submit()}
         onCancel={() => onDone()}
-        pending={mutation.isPending || provider.create.isPending}
+        pending={mutation.isPending || provider.resolving}
         disabled={!provider.ready}
       />
     </View>
