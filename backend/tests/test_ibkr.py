@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import re
+import uuid
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fireplan.auth.deps import SESSION_COOKIE
 from fireplan.portfolio.brokers import ibkr
-from fireplan.portfolio.importing import ImportFileError
+from fireplan.portfolio.importing import ImportFileError, InstrumentIndex
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -270,8 +272,11 @@ def test_incomplete_or_ambiguous_rows_are_errors() -> None:
     # Without Net Cash or Proceeds the amount would be commission alone.
     no_cash = parse_one(trade(netCash="", proceeds=""))
     assert no_cash.error == "the trade has no Net Cash or Proceeds (add them to the query)"
-    fallback = parse_one(trade(netCash="", ibCommission="-3"))
+    fallback = parse_one(trade(netCash="", ibCommission="-3", ibCommissionCurrency="GBP"))
     assert fallback.data["amount"] == "-803"
+    # Proceeds plus a commission of unknown currency can't be added up.
+    no_ccy = parse_one(trade(netCash="", ibCommission="-3"))
+    assert no_ccy.error == ibkr.NO_COMMISSION_CURRENCY
 
     fx = (
         '<Trades><Trade assetCategory="CASH" symbol="GBP.USD" currency="USD" '
@@ -305,6 +310,28 @@ def test_incomplete_or_ambiguous_rows_are_errors() -> None:
     )
     commission = by_external_id(st.rows)["7:commission"].data
     assert (commission["type"], commission["amount"]) == ("fee", "2")
+    # Without its currency the fee could hit either balance: an error, not a guess.
+    [st] = ibkr.parse(flex(statement(body=fx.format('transactionID="7" ibCommission="-2"'))))
+    assert by_external_id(st.rows)["7:commission"].error == ibkr.NO_COMMISSION_CURRENCY
+
+
+def test_a_reused_ticker_mapping_loses_to_the_rows_isin() -> None:
+    @dataclass
+    class Inst:
+        id: uuid.UUID
+        isin: str
+        currency: str = "GBP"
+
+        def symbol_for(self, source: Any) -> str | None:
+            return None
+
+    old, new = Inst(uuid.uuid4(), "GB0000000001"), Inst(uuid.uuid4(), VUSA_ISIN)
+    index = InstrumentIndex.build(cast(Any, [old, new]), {"LSE:VUSA": old.id})
+    # The ticker was remembered for another security: the row's ISIN wins.
+    assert index.find({"symbol": "LSE:VUSA", "isin": VUSA_ISIN}) == new.id
+    # Without an ISIN (or with the same one) the remembered mapping still applies.
+    assert index.find({"symbol": "LSE:VUSA"}) == old.id
+    assert index.find({"symbol": "LSE:VUSA", "isin": "GB0000000001"}) == old.id
 
 
 def test_statement_level_problems() -> None:

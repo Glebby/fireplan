@@ -434,6 +434,7 @@ class InstrumentIndex:
     # Remembered mappings (symbol, ISIN or name -> instrument) for the import's source.
     by_mapping: dict[str, uuid.UUID] = field(default_factory=dict)
     by_yahoo: dict[str, uuid.UUID] = field(default_factory=dict)
+    isin_of: dict[uuid.UUID, str] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -443,20 +444,28 @@ class InstrumentIndex:
         for inst in instruments:
             if inst.isin:
                 index.by_isin.setdefault(inst.isin, []).append(inst)
+                index.isin_of[inst.id] = inst.isin
             yahoo = inst.symbol_for(SymbolSource.YAHOO)
             if yahoo:
                 index.by_yahoo.setdefault(yahoo.upper(), inst.id)
         return index
 
     def find(self, data: dict[str, Any]) -> uuid.UUID | None:
-        for key in (data.get("symbol"), data.get("isin"), data.get("name")):
+        isin = data.get("isin")
+        for key in (isin, data.get("symbol"), data.get("name")):
             if key and key in self.by_mapping:
-                return self.by_mapping[key]
+                found = self.by_mapping[key]
+                # A ticker or name remembered for another security (tickers get reused) loses
+                # to the row's own ISIN.
+                if key != isin and isin and self.isin_of.get(found, isin) != isin:
+                    continue
+                return found
         # An exchange ticker (e.g. AJ Bell's "LSE:VUSA") is an identifier, like an ISIN.
         yahoo = yahoo_symbol(data.get("ticker"), data.get("exchange"))
         if yahoo and yahoo.upper() in self.by_yahoo:
-            return self.by_yahoo[yahoo.upper()]
-        isin = data.get("isin")
+            found = self.by_yahoo[yahoo.upper()]
+            if not isin or self.isin_of.get(found, isin) == isin:
+                return found
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
             # Prefer the line in the security's listing currency (a payment's currency may

@@ -82,6 +82,7 @@ _SPLITS = {"FS", "RS"}
 _SECURITIES = {"STK", "FUND"}
 
 REVERSED_FEE = "Charged and reversed the same day; skipped"
+NO_COMMISSION_CURRENCY = "a commission without its currency (add Commission Currency to the query)"
 NO_TRANSACTION_ID = "no Transaction ID (add it to the query): rows are deduplicated by it"
 _ROW_TAGS = frozenset({"Trade", "CashTransaction", "CorporateAction", "Transfer"})
 
@@ -465,7 +466,8 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
         if not currency:
             raise ValueError("no currency")
         commission_currency = _attr(el, "ibCommissionCurrency")
-        if commission_currency and commission_currency != currency and _decimal(el, "ibCommission"):
+        has_commission = bool(_decimal(el, "ibCommission"))
+        if commission_currency and commission_currency != currency and has_commission:
             raise ValueError(
                 f"commission in {commission_currency} on a {currency} trade isn't supported yet"
             )
@@ -474,6 +476,9 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
             proceeds = _decimal(el, "proceeds")
             if proceeds is None:
                 raise ValueError("the trade has no Net Cash or Proceeds (add them to the query)")
+            if has_commission and not commission_currency:
+                # Net Cash is in the trade's currency; a commission may not be.
+                raise ValueError(NO_COMMISSION_CURRENCY)
             amount = proceeds + sum(
                 (_decimal(el, k) or Decimal(0) for k in ("ibCommission", "taxes")), Decimal(0)
             )
@@ -544,6 +549,7 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
     if commission:
         # Signed as IBKR reports it: a positive commission (a credit) is refused by the ledger
         # rather than turned into a charge.
+        commission_currency = _attr(el, "ibCommissionCurrency")
         rows.append(
             ParsedRow(
                 0,
@@ -552,10 +558,12 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
                     "type": T.FEE.value,
                     "trade_date": day.isoformat(),
                     "amount": _money(commission),
-                    "currency": _attr(el, "ibCommissionCurrency") or quote,
+                    "currency": commission_currency,
                     "external_id": f"{tid}:commission",
                     "description": f"Commission on {label.lower()}",
                 },
+                # Either side's currency is possible: don't guess which balance it hits.
+                error=None if commission_currency else NO_COMMISSION_CURRENCY,
             )
         )
     return rows
