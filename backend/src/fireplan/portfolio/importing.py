@@ -13,7 +13,7 @@ import io
 import re
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -378,9 +378,10 @@ _UNIT_OR_CASH_TYPES = {
 
 
 def instrument_key(data: dict[str, Any]) -> str | None:
-    """The identifier shown to the user for mapping: the ISIN when present, else the symbol,
+    """The identifier shown to the user for mapping: the listing when the broker gives one
+    (IBKR: lines sharing an ISIN are separate instruments), else the ISIN, else the symbol,
     else the name (some brokers, e.g. AJ Bell, give only a description)."""
-    return data.get("isin") or data.get("symbol") or data.get("name")
+    return data.get("listing") or data.get("isin") or data.get("symbol") or data.get("name")
 
 
 @dataclass(frozen=True)
@@ -463,25 +464,53 @@ class InstrumentIndex:
                 return known == isin
             return isin not in self.by_isin
 
-        for key in (isin, data.get("symbol"), data.get("name")):
+        def mapped(key: str | None) -> uuid.UUID | None:
             if key and key in self.by_mapping:
                 found = self.by_mapping[key]
                 if key == isin or fits(found):
                     return found
+            return None
+
         # An exchange ticker (e.g. AJ Bell's "LSE:VUSA") is an identifier, like an ISIN.
         yahoo = yahoo_symbol(data.get("ticker"), data.get("exchange"))
-        if yahoo and yahoo.upper() in self.by_yahoo:
-            found = self.by_yahoo[yahoo.upper()]
-            if fits(found):
+
+        def by_listing() -> uuid.UUID | None:
+            if yahoo and yahoo.upper() in self.by_yahoo:
+                found = self.by_yahoo[yahoo.upper()]
+                if fits(found):
+                    return found
+            return None
+
+        # A row naming its listing (IBKR) is matched to that line first: an ISIN mapping
+        # (from a row without a listing) mustn't pull another line's trades onto it.
+        listing = data.get("listing")
+        steps: tuple[Callable[[], uuid.UUID | None], ...]
+        if listing:
+            steps = (
+                lambda: mapped(listing),
+                by_listing,
+                lambda: mapped(isin),
+                lambda: mapped(data.get("name")),
+            )
+        else:
+            steps = (
+                lambda: mapped(isin),
+                lambda: mapped(data.get("symbol")),
+                lambda: mapped(data.get("name")),
+                by_listing,
+            )
+        for step in steps:
+            found = step()
+            if found is not None:
                 return found
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
             # Prefer the line in the security's listing currency (a payment's currency may
             # differ, e.g. a USD dividend on a GBP line), then sterling lines.
-            listing = data.get("price_currency") or data.get("currency")
+            currency = data.get("price_currency") or data.get("currency")
             ranked = sorted(
                 candidates,
-                key=lambda i: (i.currency != listing, i.currency not in ("GBP", "GBX")),
+                key=lambda i: (i.currency != currency, i.currency not in ("GBP", "GBX")),
             )
             return ranked[0].id
         return None

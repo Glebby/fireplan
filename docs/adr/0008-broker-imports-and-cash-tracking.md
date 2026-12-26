@@ -192,8 +192,11 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   don't double-count. Amounts with 7 decimal places (FX proceeds) are rounded half-even to 6.
 - **Instruments** are matched by ISIN and exchange ticker: IBKR's London exchanges (`LSE`,
   `LSEETF`, ...) are LSE, so `VUSA` on `LSEETF` is Yahoo's `VUSA.L`. Mappings are remembered under
-  `source = ibkr`, keyed by ISIN, else by exchange-qualified ticker (`LSE:VUSA`), else by IBKR's
-  contract ID. Dividend, tax and corporate-action rows take the security's name and listing
+  `source = ibkr`, keyed by listing: the exchange-qualified ticker (`LSE:VUSA`), else IBKR's
+  contract ID, else the ISIN. Lines sharing an ISIN (a GBP and a USD listing) are therefore
+  separate instruments, and a row with a listing is matched to its own line before any ISIN
+  mapping. A ticker or name match that contradicts the row's ISIN is skipped. Security rows
+  with only a bare ticker are errors. Dividend, tax and corporate-action rows take the security's name and listing
   currency from the SecuritiesInfo section, not from the payment. Withholding tax without a
   security (on credit interest) is an account-level fee.
 - **Reconciliation**: the batch keeps the statement's open positions (`SUMMARY` level) and ending

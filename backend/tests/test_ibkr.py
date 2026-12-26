@@ -321,9 +321,10 @@ def test_a_reused_ticker_mapping_loses_to_the_rows_isin() -> None:
         id: uuid.UUID
         isin: str | None
         currency: str = "GBP"
+        yahoo: str | None = None
 
         def symbol_for(self, source: Any) -> str | None:
-            return None
+            return self.yahoo
 
     old, new = Inst(uuid.uuid4(), "GB0000000001"), Inst(uuid.uuid4(), VUSA_ISIN)
     bare = Inst(uuid.uuid4(), None)
@@ -338,6 +339,47 @@ def test_a_reused_ticker_mapping_loses_to_the_rows_isin() -> None:
     assert index.find({"symbol": "LSE:BARE", "isin": VUSA_ISIN}) == new.id
     # ...but stands when no instrument has that ISIN.
     assert index.find({"symbol": "LSE:BARE", "isin": "GB0000000002"}) == bare.id
+
+    # Two lines of one ISIN: a row naming its listing goes to that line, even if the ISIN
+    # was mapped to the other (from a row without a listing).
+    gbp = Inst(uuid.uuid4(), VUSA_ISIN, "GBP", "VUSA.L")
+    usd = Inst(uuid.uuid4(), VUSA_ISIN, "USD", "VUSD.L")
+    index = InstrumentIndex.build(cast(Any, [gbp, usd]), {VUSA_ISIN: gbp.id})
+    row = {"isin": VUSA_ISIN, "listing": "LSE:VUSD", "ticker": "VUSD", "exchange": "LSE"}
+    assert index.find(row) == usd.id
+    index = InstrumentIndex.build(cast(Any, [gbp, usd]), {"LSE:VUSD": usd.id})
+    assert index.find(row) == usd.id
+    assert index.find({**row, "listing": "LSE:VUSA", "ticker": "VUSA"}) == gbp.id
+    # Without a listing (AJ Bell, HL) the ISIN mapping applies as before.
+    index = InstrumentIndex.build(cast(Any, [gbp, usd]), {VUSA_ISIN: gbp.id})
+    assert index.find({"isin": VUSA_ISIN, "ticker": "VUSD", "exchange": "LSE"}) == gbp.id
+
+
+def test_security_rows_need_more_than_a_ticker() -> None:
+    bare = 'assetCategory="STK" symbol="VUSA"'
+    # A trade, a dividend and a split with a bare ticker: nothing to tell securities apart.
+    body = f"""
+      <Trades><Trade {bare} currency="GBP" tradeDate="20250110" buySell="BUY" quantity="1"
+          tradePrice="80" netCash="-80" transactionID="1" /></Trades>
+      <CashTransactions><CashTransaction {bare} type="Dividends" currency="GBP"
+          dateTime="20250625" amount="1" transactionID="2" description="DIVIDEND" />
+        <CashTransaction type="Dividends" currency="GBP" dateTime="20250626" amount="1"
+          transactionID="3" description="DIVIDEND" /></CashTransactions>
+      <CorporateActions><CorporateAction {bare} currency="GBP" type="FS" dateTime="20251015"
+          quantity="6" actionID="A1" transactionID="4" /></CorporateActions>"""
+    [st] = ibkr.parse(flex(statement(body=body)))
+    assert {r.data["external_id"]: r.error for r in st.rows} == dict.fromkeys(
+        ["1", "2", "3", "4"], ibkr.UNIDENTIFIED
+    )
+    # An exchange or a contract ID is enough.
+    conid = parse_one(trade().replace(VUSA_ATTRS, f'{bare} conid="9990101"'))
+    assert (conid.error, conid.data["listing"]) == (None, "IBKR:9990101")
+    # An unidentified position makes the report incomplete.
+    unnamed = EXPORT.replace(
+        f'<OpenPosition accountId="U9990001" {VUSA_ATTRS}'.encode(),
+        b'<OpenPosition accountId="U9990001" assetCategory="STK" symbol="VUSA"',
+    )
+    assert "Open Positions" in ibkr.parse(unnamed)[0].problems
 
 
 def test_statement_level_problems() -> None:
@@ -481,7 +523,8 @@ async def test_ibkr_import_routes_links_conversions_and_reconciles(
     preview = await upload_xml(client, a, EXPORT)
     batch = preview["batch"]["id"]
     assert preview["batch"]["source"] == "ibkr"
-    assert [u["key"] for u in preview["unmapped"]] == [VUSA_ISIN]
+    # Mapped per listing: lines sharing an ISIN (GBP and USD) are separate instruments.
+    assert [u["key"] for u in preview["unmapped"]] == ["LSE:VUSA"]
     # The account takes the statement's IBKR ID.
     assert (await client.get(f"/api/accounts/{a}")).json()["broker_account_id"] == "U9990001"
     # The preview shows no internal link keys.

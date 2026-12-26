@@ -82,6 +82,10 @@ _SPLITS = {"FS", "RS"}
 _SECURITIES = {"STK", "FUND"}
 
 REVERSED_FEE = "Charged and reversed the same day; skipped"
+UNIDENTIFIED = (
+    "the security has no ISIN, Conid or Listing Exchange (add them to the query): a ticker "
+    "alone doesn't identify it"
+)
 NO_COMMISSION_CURRENCY = "a commission without its currency (add Commission Currency to the query)"
 NO_TRANSACTION_ID = "no Transaction ID (add it to the query): rows are deduplicated by it"
 _ROW_TAGS = frozenset({"Trade", "CashTransaction", "CorporateAction", "Transfer"})
@@ -96,6 +100,7 @@ def is_flex_xml(raw: bytes) -> bool:
 class Position:
     isin: str | None
     symbol: str | None
+    listing: str | None
     ticker: str | None
     exchange: str | None
     name: str | None
@@ -272,15 +277,18 @@ def _instrument(el: ET.Element, securities: Securities | None = None) -> dict[st
     exchange = _exchange(_attr(el, "listingExchange"))
     conid = _attr(el, "conid")
     isin = (_attr(el, "isin") or "").upper() or None
+    # A bare ticker identifies nothing (unrelated securities share tickers): no key then.
     if ticker and exchange:
         key: str | None = f"{exchange}:{ticker}"
     elif conid:
         key = f"IBKR:{conid}"
     else:
-        key = ticker
+        key = None
     out: dict[str, Any] = {
         "isin": isin,
         "symbol": key,
+        # The listing, so lines sharing an ISIN (GBP and USD) are mapped separately.
+        "listing": key,
         "ticker": ticker,
         "exchange": exchange,
         "conid": conid,
@@ -296,6 +304,11 @@ def _instrument(el: ET.Element, securities: Securities | None = None) -> dict[st
 
 def _has_security(el: ET.Element) -> bool:
     return any(_attr(el, k) for k in ("isin", "conid", "symbol"))
+
+
+def _require_security(data: dict[str, Any]) -> None:
+    if not (data.get("isin") or data.get("listing")):
+        raise ValueError(UNIDENTIFIED)
 
 
 def _money(value: Decimal) -> str:
@@ -403,10 +416,13 @@ def _positions(el: ET.Element) -> list[Position]:
                 "The Open Positions section has rows without a Position (add the field)"
             )
         inst = _instrument(pos)
+        if not (inst["isin"] or inst["listing"]):
+            raise _Incomplete(f"The Open Positions section has a row where {UNIDENTIFIED}")
         positions.append(
             Position(
                 isin=inst["isin"],
                 symbol=inst["symbol"],
+                listing=inst["listing"],
                 ticker=inst["ticker"],
                 exchange=inst["exchange"],
                 name=inst["name"],
@@ -478,6 +494,7 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
             raise ValueError(NO_TRANSACTION_ID)
         if category not in _SECURITIES:
             raise ValueError(f"IBKR asset category {category or '?'} isn't supported yet")
+        _require_security(data)
         if side not in ("BUY", "SELL"):
             raise ValueError(f"unknown trade side '{side}'")
         quantity = _decimal(el, "quantity")
@@ -623,6 +640,7 @@ def _cash_transactions(
                 data["type"] = T.INTEREST.value
             elif kind in _DIVIDENDS:
                 data.update(_instrument(el, securities), type=T.DIVIDEND.value)
+                _require_security(data)
                 if amount < 0:
                     raise ValueError("a negative dividend (a reversal?) isn't supported yet")
             elif kind in _FEES:
@@ -630,6 +648,7 @@ def _cash_transactions(
                 # no security and stays an account-level fee.
                 if kind == "Withholding Tax" and _has_security(el):
                     data.update(_instrument(el, securities))
+                    _require_security(data)
                 data["type"] = T.FEE.value
                 row = ParsedRow(0, data)
                 fees.append((row, amount))
@@ -704,6 +723,7 @@ def _corporate_actions(
             data["trade_date"] = day.isoformat()
             if kind not in _SPLITS:
                 raise ValueError(f"IBKR corporate action '{kind or '?'}' isn't supported yet")
+            _require_security(data)
             if not data["external_id"]:
                 raise ValueError(NO_TRANSACTION_ID)
             if not _attr(el, "actionID"):

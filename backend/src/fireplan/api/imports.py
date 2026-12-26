@@ -78,7 +78,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
