@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { useCreatePerson, useUpdatePerson } from "@/api/queries";
-import { Button, Checkbox, DateField, Notice, SegmentedControl, TextField } from "@/components";
+import { Checkbox, DateField, FormActions, Notice, SegmentedControl, TextField } from "@/components";
 import { todayIso, validateDateOfBirth } from "@/lib/dates";
 
 const TAX_REGION_OPTIONS = [
@@ -89,10 +89,12 @@ export function PersonForm({ person, isFirst, onDone }: PersonFormProps) {
         }
       />
       {mutation.error ? <Notice tone="error" message={mutation.error.message} /> : null}
-      <View className="flex-row gap-3">
-        <Button title={person ? "Save" : "Add person"} onPress={submit} loading={mutation.isPending} />
-        <Button title="Cancel" variant="secondary" onPress={onDone} disabled={mutation.isPending} />
-      </View>
+      <FormActions
+        submitLabel={person ? "Save" : "Add person"}
+        onSubmit={submit}
+        onCancel={onDone}
+        pending={mutation.isPending}
+      />
     </View>
   );
 }

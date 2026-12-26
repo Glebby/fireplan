@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from fireplan.models import ProviderIntegration
 from fireplan.portfolio.brokers import ajbell, ajbell_portfolio, hl, hl_portfolio
 from fireplan.portfolio.importing import (
     ImportSource,
@@ -55,10 +56,31 @@ class Table:
     rows: list[list[str]]
 
 
-def locate(rows: Sequence[Sequence[str]], source: ImportSource | None = None) -> Table:
+# The formats of each broker integration (a provider's `integration`, ADR 0008).
+INTEGRATION_FORMATS: dict[ProviderIntegration, tuple[ImportSource, ...]] = {
+    ProviderIntegration.AJBELL: (ImportSource.AJBELL, ImportSource.AJBELL_PORTFOLIO),
+    ProviderIntegration.HL: (ImportSource.HL, ImportSource.HL_PORTFOLIO),
+}
+
+
+def _candidates(
+    source: ImportSource | None, prefer: ProviderIntegration | None
+) -> dict[ImportSource, BrokerFormat]:
+    if source is not None:
+        return {source: FORMATS[source]} if source in FORMATS else {}
+    first = INTEGRATION_FORMATS.get(prefer, ()) if prefer else ()
+    return {s: FORMATS[s] for s in (*first, *(s for s in FORMATS if s not in first))}
+
+
+def locate(
+    rows: Sequence[Sequence[str]],
+    source: ImportSource | None = None,
+    prefer: ProviderIntegration | None = None,
+) -> Table:
     """Finds the header: the first of the top rows that a broker format (`source`, else any)
-    recognises. Otherwise the first row is the header (generic CSV)."""
-    wanted = {source: FORMATS[source]} if source in FORMATS else {} if source else FORMATS
+    recognises. Otherwise the first row is the header (generic CSV). When detecting, the formats
+    of `prefer` (the account's broker) are tried first."""
+    wanted = _candidates(source, prefer)
     for i, row in enumerate(rows[:MAX_PREAMBLE_ROWS]):
         headers = [c.strip() for c in row]
         for found, fmt in wanted.items():
@@ -67,6 +89,8 @@ def locate(rows: Sequence[Sequence[str]], source: ImportSource | None = None) ->
     return Table(source or ImportSource.GENERIC_CSV, *split_table(rows))
 
 
-def read_table(raw: bytes, source: ImportSource | None = None) -> Table:
+def read_table(
+    raw: bytes, source: ImportSource | None = None, prefer: ProviderIntegration | None = None
+) -> Table:
     """Reads an upload: rows, then the header (see `locate`)."""
-    return locate(read_rows(raw), source)
+    return locate(read_rows(raw), source, prefer)

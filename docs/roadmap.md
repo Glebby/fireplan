@@ -52,7 +52,7 @@ takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious 
 - [x] AJ Bell holdings (portfolio) CSV: reconcile units and cash, create instruments from tickers
 - [x] Online instrument lookup (Yahoo; EODHD first if configured): suggestions, auto-map of exact
       identifier hits, lookup-first creation, guessed asset classes, household opt-out (ADR 0009)
-- [ ] Providers table (replaces free-text `accounts.provider`)
+- [x] Providers table (replaces free-text `accounts.provider`); Settings > Providers
 - [ ] IBKR Flex Web Service sync (query config documented) + Flex XML upload
 - [x] HL CSV parsers (from samples): transaction history and holdings
 - [ ] Split/consolidation tool + instrument merge (duplicates) and dated conversion

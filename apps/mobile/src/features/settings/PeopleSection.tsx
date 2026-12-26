@@ -7,7 +7,7 @@ import {
   Badge,
   Button,
   Card,
-  ConfirmDialog,
+  DeleteDialog,
   EmptyRow,
   ErrorState,
   ListRow,
@@ -119,27 +119,17 @@ export function PeopleSection() {
         </View>
       )}
 
-      <ConfirmDialog
-        visible={deleting !== null}
-        title={`Delete ${deleting?.name ?? "person"}?`}
+      <DeleteDialog
+        item={deleting}
         message={
           deleting?.is_primary && list.length > 1
             ? "They are the primary person; another person will become primary. This can't be undone."
             : "This removes them from the household's plans. This can't be undone."
         }
-        confirmLabel="Delete"
-        destructive
-        loading={remove.isPending}
-        error={remove.error}
-        onCancel={() => setDeleting(null)}
-        onConfirm={() => {
-          if (!deleting) return;
-          remove.mutate(deleting.id, {
-            onSuccess: () => {
-              if (editing?.mode === "edit" && editing.person.id === deleting.id) setEditing(null);
-              setDeleting(null);
-            },
-          });
+        mutation={remove}
+        onClose={() => setDeleting(null)}
+        onDeleted={(person) => {
+          if (editing?.mode === "edit" && editing.person.id === person.id) setEditing(null);
         }}
       />
     </Card>

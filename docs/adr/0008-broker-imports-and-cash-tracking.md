@@ -133,10 +133,23 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   for funds (kept on the row for reference; not used to match yet). The totals line and the closing
   note are ignored rows. Reconciled like AJ Bell's holdings file.
 
+### Providers (agreed with the user on 2026-12-23)
+- A household-scoped **`providers`** table (`name`, unique per household ignoring case: checked by
+  the API and backed by a unique index on `(household_id, lower(name))`, migration `0008`; `integration` none/ajbell/hl/ibkr; `credentials_encrypted`, used
+  for IBKR's Flex token and query ID) replaces the free-text `accounts.provider` with
+  `accounts.provider_id`. Migration `0007` creates one provider per distinct name per household
+  (trimmed, case-insensitive) and sets the integration when the name is a built-in broker's.
+- The **built-in list** (`portfolio/providers.py`) holds only the integrated brokers: AJ Bell,
+  Hargreaves Lansdown, Interactive Brokers. Anything else is a custom provider. Picking a built-in
+  in the account form creates the household's provider.
+- A provider that accounts use can't be deleted (409). The FK is `NO ACTION` rather than
+  `RESTRICT`, so deleting a household, which cascades to both tables, still works. Races past the
+  API's checks (an account linked while its provider is deleted) answer 409/422, not 500.
+- Managed in Settings > Providers (rename, change integration, delete unused) and picked in the
+  account form. When detecting an upload's format, the account's integration's formats are tried
+  first.
+
 ### Other M4 decisions (not built yet)
-- **Providers** become a per-household table (name, integration none/ajbell/hl/ibkr) with a
-  built-in list to pick from. Existing free-text values are migrated. IBKR credentials are stored
-  encrypted on the provider row.
 - **IBKR Flex** scheduled syncs **auto-commit when every row resolves**, and otherwise stay staged
   and are flagged. Older history comes from uploaded Flex XML files (same parser, deduped on IBKR
   IDs).

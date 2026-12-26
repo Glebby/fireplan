@@ -116,7 +116,8 @@ async def _stage(
     """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
     unmapped instruments online (ADR 0009)."""
     try:
-        found = brokers.read_table(batch.raw, options.source)
+        prefer = account.provider.integration if account.provider else None
+        found = brokers.read_table(batch.raw, options.source, prefer)
     except imp.ImportFileError as exc:
         raise HTTPException(_422, str(exc)) from exc
     source, headers, table = found.source, found.headers, found.rows

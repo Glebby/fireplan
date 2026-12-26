@@ -21,6 +21,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Table,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -45,6 +46,15 @@ class Wrapper(enum.StrEnum):
     DB_PENSION = "db_pension"
     PROPERTY = "property"
     OTHER = "other"
+
+
+class ProviderIntegration(enum.StrEnum):
+    """Which broker integration a provider has (import formats, IBKR Flex sync). ADR 0008."""
+
+    NONE = "none"
+    AJBELL = "ajbell"
+    HL = "hl"
+    IBKR = "ibkr"
 
 
 class AccountKind(enum.StrEnum):
@@ -155,6 +165,32 @@ class Tag(UUIDPrimaryKey, CreatedAt, Base):
     name: Mapped[str] = mapped_column(String(60))
 
 
+class Provider(UUIDPrimaryKey, CreatedAt, Base):
+    """A platform, broker, bank or pension provider that holds accounts (ADR 0008)."""
+
+    __tablename__ = "providers"
+    # Names are unique per household ignoring case ("AJ Bell" and "aj bell" are one provider).
+    __table_args__ = (
+        Index(
+            "uq_providers_household_lower_name", "household_id", text("lower(name)"), unique=True
+        ),
+    )
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    integration: Mapped[ProviderIntegration] = mapped_column(
+        str_enum(ProviderIntegration, "provider_integration"),
+        default=ProviderIntegration.NONE,
+        server_default=ProviderIntegration.NONE.value,
+    )
+    # Integration secrets (IBKR Flex token and query ID), encrypted with `SecretBox`. Never
+    # returned by the API or logged.
+    credentials_encrypted: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
 class Account(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "accounts"
 
@@ -164,7 +200,9 @@ class Account(UUIDPrimaryKey, CreatedAt, Base):
     name: Mapped[str] = mapped_column(String(120))
     wrapper: Mapped[Wrapper] = mapped_column(str_enum(Wrapper, "wrapper"))
     kind: Mapped[AccountKind] = mapped_column(str_enum(AccountKind, "account_kind"))
-    provider: Mapped[str | None] = mapped_column(String(120))
+    # NO ACTION rather than RESTRICT, so deleting a household (which cascades to both tables in
+    # one statement) works. The API refuses to delete a provider that accounts use.
+    provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("providers.id"), index=True)
     currency: Mapped[str] = mapped_column(String(3))
     # NULL owner = held jointly by the household's people.
     owner_person_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -176,6 +214,7 @@ class Account(UUIDPrimaryKey, CreatedAt, Base):
     tags: Mapped[list[Tag]] = relationship(
         secondary=account_tags, lazy="selectin", order_by=Tag.name
     )
+    provider: Mapped[Provider | None] = relationship(lazy="selectin")
 
 
 class AccountValuation(UUIDPrimaryKey, CreatedAt, Base):

@@ -7,6 +7,7 @@ import { usePeople } from "@/api/queries";
 import {
   Button,
   Checkbox,
+  FormActions,
   Notice,
   SegmentedControl,
   Select,
@@ -14,6 +15,8 @@ import {
 } from "@/components";
 import { useCurrentMe } from "@/features/auth/me-context";
 import { ACCOUNT_KIND_LABELS, WRAPPER_LABELS, WRAPPER_ORDER, options } from "@/lib/labels";
+
+import { ProviderPicker, useProviderChoice } from "./ProviderPicker";
 
 const MANUAL_BY_DEFAULT: Wrapper[] = ["workplace_dc", "db_pension", "cash", "property"];
 const EXCLUDED_BY_DEFAULT: Wrapper[] = ["property", "db_pension"];
@@ -31,6 +34,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   const people = usePeople();
   const tags = useTags();
   const createTag = useCreateTag();
+  const provider = useProviderChoice(account?.provider?.id ?? "");
   const create = useCreateAccount();
   const update = useUpdateAccount();
   const mutation = account ? update : create;
@@ -39,7 +43,6 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   const [wrapper, setWrapper] = useState<Wrapper | "">(account?.wrapper ?? "");
   const [kind, setKind] = useState<AccountKind>(account?.kind ?? "ledger");
   const [kindTouched, setKindTouched] = useState(Boolean(account));
-  const [provider, setProvider] = useState(account?.provider ?? "");
   const [currency, setCurrency] = useState(account?.currency ?? me.household.base_currency);
   const [owner, setOwner] = useState<string>(account ? (account.owner_person_id ?? JOINT) : "");
   const [tagIds, setTagIds] = useState<string[]>(account?.tags.map((t) => t.id) ?? []);
@@ -59,16 +62,23 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
     wrapper: !wrapper ? "Choose the account type." : null,
     currency: /^[A-Z]{3}$/.test(currency.trim().toUpperCase()) ? null : "Use a 3-letter code, e.g. GBP.",
     owner: !owner ? "Choose who owns it." : null,
+    provider: provider.error,
   };
   const valid = !Object.values(errors).some(Boolean);
 
-  const submit = () => {
+  const submit = async () => {
     setSubmitted(true);
-    if (!valid || !wrapper) return;
+    if (!valid || !wrapper || !provider.ready) return;
+    let providerId: string | null;
+    try {
+      providerId = await provider.resolve();
+    } catch {
+      return; // shown by the picker (a conflict or provider.create.error)
+    }
     const body = {
       name: name.trim(),
       wrapper,
-      provider: provider.trim() || null,
+      provider_id: providerId,
       currency: currency.trim().toUpperCase(),
       owner_person_id: owner === JOINT ? null : owner,
       include_in_planner: planner,
@@ -122,14 +132,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
         />
       </View>
       <View className="flex-row flex-wrap gap-4">
-        <TextField
-          label="Provider"
-          value={provider}
-          onChangeText={setProvider}
-          maxLength={120}
-          placeholder="e.g. your broker or pension provider"
-          className="min-w-[200px] flex-1"
-        />
+        <ProviderPicker choice={provider} submitted={submitted} />
         <TextField
           label="Currency"
           value={currency}
@@ -209,10 +212,13 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
         hint="Your home is excluded by default; DB pensions are modelled as income instead."
       />
       {mutation.error ? <Notice tone="error" message={mutation.error.message} /> : null}
-      <View className="flex-row gap-3">
-        <Button title={account ? "Save" : "Add account"} onPress={submit} loading={mutation.isPending} />
-        <Button title="Cancel" variant="secondary" onPress={() => onDone()} disabled={mutation.isPending} />
-      </View>
+      <FormActions
+        submitLabel={account ? "Save" : "Add account"}
+        onSubmit={() => void submit()}
+        onCancel={() => onDone()}
+        pending={mutation.isPending || provider.resolving}
+        disabled={!provider.ready}
+      />
     </View>
   );
 }

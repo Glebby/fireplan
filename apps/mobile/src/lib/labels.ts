@@ -6,6 +6,7 @@ import type {
   ImportSource,
   InstrumentKind,
   PriceSource,
+  ProviderIntegration,
   SymbolSource,
   TransactionType,
   Wrapper,
@@ -26,6 +27,13 @@ export const WRAPPER_LABELS: Record<Wrapper, string> = {
 export const WRAPPER_ORDER: Wrapper[] = [
   "isa", "lisa", "sipp", "workplace_dc", "gia", "cash", "db_pension", "property", "other",
 ];
+
+export const PROVIDER_INTEGRATION_LABELS: Record<ProviderIntegration, string> = {
+  none: "None",
+  ajbell: "AJ Bell",
+  hl: "Hargreaves Lansdown",
+  ibkr: "Interactive Brokers",
+};
 
 export const ACCOUNT_KIND_LABELS: Record<AccountKind, string> = {
   ledger: "Transactions",

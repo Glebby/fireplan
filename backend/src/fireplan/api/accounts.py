@@ -1,8 +1,10 @@
-"""Accounts (owner, wrapper, provider, tags) and tags."""
+"""Accounts (owner, wrapper, provider, tags) and tags. Providers: `api/providers.py`."""
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
@@ -15,6 +17,7 @@ from fireplan.models import Account, AccountKind, Household, Tag, Wrapper
 from fireplan.repositories.household import PeopleRepository
 from fireplan.repositories.portfolio import (
     AccountsRepository,
+    ProvidersRepository,
     TagsRepository,
     TransactionsRepository,
     ValuationsRepository,
@@ -45,6 +48,24 @@ async def _check_owner(db: DbSession, household_id: uuid.UUID, person_id: uuid.U
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown owner")
 
 
+async def _check_provider(db: DbSession, household_id: uuid.UUID, provider_id: uuid.UUID) -> None:
+    if await ProvidersRepository(db, household_id).get(provider_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown provider")
+
+
+@asynccontextmanager
+async def _references_still_exist(db: DbSession) -> AsyncIterator[None]:
+    """The owner, provider and tags were checked, but another request may delete one before the
+    commit: the foreign key then fails. Answer 422 like the checks do, not 500."""
+    try:
+        yield
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Its owner, provider or a tag no longer exists"
+        ) from exc
+
+
 async def _tags(db: DbSession, household_id: uuid.UUID, ids: list[uuid.UUID]) -> list[Tag]:
     tags = await TagsRepository(db, household_id).get_many(ids)
     if tags is None:
@@ -65,6 +86,8 @@ async def list_accounts(user: CurrentUserDep, db: DbSession) -> list[AccountOut]
 async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSession) -> AccountOut:
     if body.owner_person_id is not None:
         await _check_owner(db, user.household_id, body.owner_person_id)
+    if body.provider_id is not None:
+        await _check_provider(db, user.household_id, body.provider_id)
     tags = await _tags(db, user.household_id, body.tag_ids)
     household = await db.get_one(Household, user.household_id)
 
@@ -76,19 +99,20 @@ async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSessio
         if body.include_in_planner is not None
         else body.wrapper not in EXCLUDED_FROM_PLANNER_BY_DEFAULT
     )
-    account = await AccountsRepository(db, user.household_id).add(
-        Account(
-            name=body.name,
-            wrapper=body.wrapper,
-            kind=kind,
-            provider=body.provider,
-            currency=body.currency or household.base_currency,
-            owner_person_id=body.owner_person_id,
-            include_in_planner=include,
-            tags=tags,
-        )
+    account = Account(
+        name=body.name,
+        wrapper=body.wrapper,
+        kind=kind,
+        provider_id=body.provider_id,
+        currency=body.currency or household.base_currency,
+        owner_person_id=body.owner_person_id,
+        include_in_planner=include,
+        tags=tags,
     )
-    await db.commit()
+    async with _references_still_exist(db):
+        await AccountsRepository(db, user.household_id).add(account)
+        await db.commit()
+    await db.refresh(account, ["provider"])
     return AccountOut.model_validate(account)
 
 
@@ -111,9 +135,14 @@ async def update_account(
 
     if "owner_person_id" in changes and changes["owner_person_id"] is not None:
         await _check_owner(db, user.household_id, changes["owner_person_id"])
+    if changes.get("provider_id") is not None:
+        await _check_provider(db, user.household_id, changes["provider_id"])
+    tags = None
     if (tag_ids := changes.pop("tag_ids", None)) is not None:
-        account.tags = await _tags(db, user.household_id, tag_ids)
+        tags = await _tags(db, user.household_id, tag_ids)
 
+    # Before any change is pending: the queries below would autoflush it outside the guarded
+    # commit (a tag deleted meanwhile would then fail with a 500).
     if (kind := changes.get("kind")) is not None and kind != account.kind:
         # Switching kind would orphan the other kind's data.
         has_data = (
@@ -127,13 +156,17 @@ async def update_account(
                 "Delete the account's transactions or valuations before changing its kind",
             )
 
-    nullable = {"owner_person_id", "provider"}
+    if tags is not None:
+        account.tags = tags
+    nullable = {"owner_person_id", "provider_id"}
     for field, value in changes.items():
         if value is None and field not in nullable:
             continue
         setattr(account, field, value)
-    await db.commit()
+    async with _references_still_exist(db):
+        await db.commit()
     await db.refresh(account)
+    await db.refresh(account, ["provider", "tags"])
     if "currency" in changes or "kind" in changes:
         await revalue(user.household_id)
     return AccountOut.model_validate(account)

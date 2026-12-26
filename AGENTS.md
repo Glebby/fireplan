@@ -130,9 +130,5 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 - [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app.
       M2 UI was exercised on web only: native `Select` (modal list) is untested and native
       `FilePicker` is a stub (CSV upload is web-only until v2).
-- [ ] **Account provider → proper `providers` table** (user decision, Dec 2026). Today
-      `accounts.provider` is free text. Design it before or alongside M4 (brokers), e.g. to preselect
-      the broker's CSV parser and to keep M5's allocation-by-provider grouping clean. Don't add
-      ad-hoc suggestions or normalisation in the meantime.
 - [ ] **M3 asset classes**: there is no `us_equity` class, so S&P 500 ETFs (VUSA, CSP1) are
       catalogued as `global_equity`. Decide during the M3 assumptions work whether that's acceptable.

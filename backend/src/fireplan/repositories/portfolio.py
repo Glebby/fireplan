@@ -20,6 +20,7 @@ from fireplan.models import (
     InstrumentSymbol,
     JobRun,
     Price,
+    Provider,
     SymbolSource,
     Tag,
     Transaction,
@@ -38,6 +39,25 @@ class TagsRepository(HouseholdScopedRepository[Tag]):
             return []
         tags = list(await self.db.scalars(self.select().where(Tag.id.in_(wanted))))
         return tags if len(tags) == len(wanted) else None
+
+
+class ProvidersRepository(HouseholdScopedRepository[Provider]):
+    model = Provider
+    default_order: ClassVar = (func.lower(Provider.name),)
+
+    async def get_by_name(self, name: str) -> Provider | None:
+        # Both sides lowered by PostgreSQL, so the check agrees with the unique index.
+        stmt = self.select().where(func.lower(Provider.name) == func.lower(name))
+        obj: Provider | None = await self.db.scalar(stmt)
+        return obj
+
+    async def account_counts(self) -> dict[uuid.UUID, int]:
+        stmt = (
+            select(Account.provider_id, func.count())
+            .where(Account.household_id == self.household_id, Account.provider_id.is_not(None))
+            .group_by(Account.provider_id)
+        )
+        return {pid: int(n) for pid, n in (await self.db.execute(stmt)).all() if pid}
 
 
 class AccountsRepository(HouseholdScopedRepository[Account]):

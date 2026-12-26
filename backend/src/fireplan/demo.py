@@ -28,6 +28,7 @@ from fireplan.models import (
     Person,
     Price,
     PriceSource,
+    Provider,
     SymbolSource,
     Tag,
     TaxRegion,
@@ -244,6 +245,8 @@ async def seed_demo(
             for d, p in b.prices[instrument.id].items()
         )
 
+    providers: dict[str, Provider] = {}
+
     def account(
         name: str,
         wrapper: Wrapper,
@@ -253,12 +256,14 @@ async def seed_demo(
         tags: list[Tag],
         planner: bool = True,
     ) -> Account:
+        if provider and provider not in providers:
+            providers[provider] = Provider(household_id=hid, name=provider)
         a = Account(
             household_id=hid,
             name=name,
             wrapper=wrapper,
             kind=kind,
-            provider=provider or None,
+            provider=providers.get(provider),
             currency="GBP",
             owner_person_id=owner.id if owner else None,
             include_in_planner=planner,
