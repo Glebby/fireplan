@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
@@ -55,7 +55,10 @@ from fireplan.schemas.types import format_decimal
 T = TransactionType
 
 ROOT = "FlexQueryResponse"
-_SNIFF = re.compile(rb"^\s*(<\?xml[^>]*\?>\s*)?<FlexQueryResponse[\s>]")
+# Detection only: an XML document whose start mentions the Flex root. The parser then checks
+# the root element properly (comments, a declaration or a DTD may come first).
+_ROOT_TAG = re.compile(rb"<FlexQueryResponse[\s>/]")
+_ACCOUNT_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 # Cash transaction types (IBKR's wording) and what they become.
 _INTEREST = {
@@ -75,7 +78,8 @@ REVERSED_FEE = "Charged and reversed the same day; skipped"
 
 
 def is_flex_xml(raw: bytes) -> bool:
-    return bool(_SNIFF.match(raw.lstrip(b"\xef\xbb\xbf")[:2048]))
+    head = raw.removeprefix(b"\xef\xbb\xbf").lstrip()[:4096]
+    return head.startswith(b"<") and bool(_ROOT_TAG.search(head))
 
 
 @dataclass
@@ -99,8 +103,9 @@ class Statement:
     to_date: date | None
     base_currency: str | None
     rows: list[ParsedRow] = field(default_factory=list)
-    positions: list[Position] = field(default_factory=list)
-    cash: dict[str, str] = field(default_factory=dict)  # ending cash per currency
+    # None when the query has no such section: there is nothing to compare with then.
+    positions: list[Position] | None = None
+    cash: dict[str, str] | None = None  # ending cash per currency
 
     def summary(self) -> dict[str, Any]:
         """What the preview needs later (kept on the import batch)."""
@@ -109,7 +114,7 @@ class Statement:
             "from_date": self.from_date.isoformat() if self.from_date else None,
             "to_date": self.to_date.isoformat() if self.to_date else None,
             "base_currency": self.base_currency,
-            "positions": [p.to_json() for p in self.positions],
+            "positions": None if self.positions is None else [p.to_json() for p in self.positions],
             "cash": self.cash,
         }
 
@@ -126,7 +131,12 @@ def parse(raw: bytes) -> list[Statement]:
         raise ImportFileError(f"This XML file can't be read ({exc})") from exc
     if root.tag != ROOT:
         raise ImportFileError("This isn't an IBKR Flex Query file")
-    statements = [_statement(el) for el in root.iter("FlexStatement")]
+    try:
+        statements = [_statement(el) for el in root.iter("FlexStatement")]
+    except ImportFileError:
+        raise
+    except ValueError as exc:  # a malformed figure outside the rows (positions, cash)
+        raise ImportFileError(f"The statement can't be read: {exc}") from exc
     if not statements:
         raise ImportFileError("The file has no statements (did the Flex Query run fail?)")
     return statements
@@ -140,12 +150,21 @@ def _attr(el: ET.Element, name: str) -> str | None:
     return value or None
 
 
+WRONG_DATE_FORMAT = (
+    "dates must be yyyyMMdd (or yyyy-MM-dd): set the Flex Query's date format to yyyyMMdd"
+)
+
+
 def _date(text: str | None) -> date:
-    """yyyyMMdd (as configured), optionally with a time after ';', ',' or a space; other
-    common date formats are accepted too."""
+    """yyyyMMdd as configured (yyyy-MM-dd accepted), optionally with a time after ';', ',' or a
+    space. Day- or month-first dates are refused: IBKR offers both, and they're ambiguous."""
     if not text:
         raise ValueError("no date")
-    return parse_date(re.split(r"[;, ]", text.strip(), maxsplit=1)[0], None)
+    day = re.split(r"[;, T]", text.strip(), maxsplit=1)[0]
+    for fmt in ("%Y%m%d", "%Y-%m-%d"):
+        if re.fullmatch(r"\d{8}" if fmt == "%Y%m%d" else r"\d{4}-\d{2}-\d{2}", day):
+            return parse_date(day, fmt)
+    raise ValueError(WRONG_DATE_FORMAT)
 
 
 def _optional_date(text: str | None) -> date | None:
@@ -197,15 +216,64 @@ def _raw(el: ET.Element) -> dict[str, str]:
     return raw
 
 
-def _instrument(el: ET.Element) -> dict[str, Any]:
-    symbol = _attr(el, "symbol")
-    return {
-        "isin": (_attr(el, "isin") or "").upper() or None,
-        "symbol": symbol,
-        "ticker": symbol.upper()[:20] if symbol else None,
-        "exchange": _exchange(_attr(el, "listingExchange")),
+@dataclass(frozen=True)
+class Security:
+    """A security's own details (the SecuritiesInfo section), by conid and ISIN."""
+
+    name: str | None
+    currency: str | None
+
+
+Securities = dict[str, Security]
+
+
+def _securities(el: ET.Element) -> Securities:
+    out: Securities = {}
+    for info in el.iter("SecurityInfo"):
+        security = Security(
+            (_attr(info, "description") or "")[:200] or None, _attr(info, "currency")
+        )
+        for key in (_attr(info, "conid"), (_attr(info, "isin") or "").upper()):
+            if key:
+                out.setdefault(key, security)
+    return out
+
+
+def _instrument(el: ET.Element, securities: Securities | None = None) -> dict[str, Any]:
+    """The row's security: ISIN, ticker and exchange (identifiers), and a mapping key.
+
+    The key (`symbol`) is exchange-qualified ("LSE:VUSA"), or IBKR's contract ID without an
+    exchange, so equal tickers on different exchanges never share a mapping. For rows about a
+    payment (dividends, taxes, corporate actions) `securities` gives the security's own name and
+    listing currency; the row's description and currency are the payment's."""
+    ticker = (_attr(el, "symbol") or "").upper()[:20] or None
+    exchange = _exchange(_attr(el, "listingExchange"))
+    conid = _attr(el, "conid")
+    isin = (_attr(el, "isin") or "").upper() or None
+    if ticker and exchange:
+        key: str | None = f"{exchange}:{ticker}"
+    elif conid:
+        key = f"IBKR:{conid}"
+    else:
+        key = ticker
+    out: dict[str, Any] = {
+        "isin": isin,
+        "symbol": key,
+        "ticker": ticker,
+        "exchange": exchange,
+        "conid": conid,
         "name": (_attr(el, "description") or "")[:200] or None,
     }
+    if securities is not None:
+        security = securities.get(conid or "") or securities.get(isin or "")
+        out["name"] = security.name if security else None
+        if security and security.currency:
+            out["price_currency"] = security.currency
+    return out
+
+
+def _has_security(el: ET.Element) -> bool:
+    return any(_attr(el, k) for k in ("isin", "conid", "symbol"))
 
 
 def _money(value: Decimal) -> str:
@@ -219,35 +287,52 @@ def _statement(el: ET.Element) -> Statement:
     account = _attr(el, "accountId")
     if not account:
         raise ImportFileError("A statement has no account ID")
+    if not _ACCOUNT_ID.fullmatch(account):
+        raise ImportFileError(
+            "A statement's account ID isn't an IBKR account number (an alias?): set the Flex "
+            "Query's 'Display account alias in place of account ID' to No"
+        )
     info = el.find("AccountInformation")
     base = _attr(info, "currency") if info is not None else None
     st = Statement(
-        account_id=account,
+        account_id=account.upper(),
         from_date=_optional_date(_attr(el, "fromDate")),
         to_date=_optional_date(_attr(el, "toDate")),
         base_currency=base,
     )
+    securities = _securities(el)
     items: list[tuple[date | None, ParsedRow]] = []
     for trade in el.iter("Trade"):
         items.extend(_trade(trade))
-    items.extend(_cash_transactions(el.iter("CashTransaction")))
-    items.extend(_corporate_actions(el.iter("CorporateAction")))
+    items.extend(_cash_transactions(el.iter("CashTransaction"), securities))
+    items.extend(_corporate_actions(el.iter("CorporateAction"), securities))
     for transfer in el.iter("Transfer"):
         items.append(
             (
                 _optional_date(_attr(transfer, "date") or _attr(transfer, "dateTime")),
                 ParsedRow(
                     0,
-                    {"raw": _raw(transfer), **_instrument(transfer)},
+                    {"raw": _raw(transfer), **_instrument(transfer, securities)},
                     error="IBKR transfers aren't supported yet",
                 ),
             )
         )
-    items.sort(key=lambda item: item[0] or date.min)
+    # By date; a split comes first on its day (it's effective from the start of the day), as
+    # in the ledger's replay.
+    items.sort(key=lambda item: (item[0] or date.min, item[1].data.get("type") != T.SPLIT.value))
     for n, (_, row) in enumerate(items, start=1):
         row.row_number = n
         st.rows.append(row)
 
+    if el.find("OpenPositions") is not None:
+        st.positions = _positions(el)
+    if el.find("CashReport") is not None:
+        st.cash = _ending_cash(el.iter("CashReportCurrency"), base)
+    return st
+
+
+def _positions(el: ET.Element) -> list[Position]:
+    positions: list[Position] = []
     for pos in el.iter("OpenPosition"):
         if (_attr(pos, "levelOfDetail") or "SUMMARY").upper() != "SUMMARY":
             continue
@@ -255,7 +340,7 @@ def _statement(el: ET.Element) -> Statement:
         if quantity is None:
             continue
         inst = _instrument(pos)
-        st.positions.append(
+        positions.append(
             Position(
                 isin=inst["isin"],
                 symbol=inst["symbol"],
@@ -266,8 +351,7 @@ def _statement(el: ET.Element) -> Statement:
                 currency=_attr(pos, "currency"),
             )
         )
-    st.cash = _ending_cash(el.iter("CashReportCurrency"), base)
-    return st
+    return positions
 
 
 def _ending_cash(rows: Iterable[ET.Element], base: str | None) -> dict[str, str]:
@@ -328,9 +412,11 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
             )
         amount = _decimal(el, "netCash")
         if amount is None:
-            amount = sum(
-                (_decimal(el, k) or Decimal(0) for k in ("proceeds", "ibCommission", "taxes")),
-                Decimal(0),
+            proceeds = _decimal(el, "proceeds")
+            if proceeds is None:
+                raise ValueError("the trade has no Net Cash or Proceeds (add them to the query)")
+            amount = proceeds + sum(
+                (_decimal(el, k) or Decimal(0) for k in ("ibCommission", "taxes")), Decimal(0)
             )
         tx = T.BUY if side == "BUY" else T.SELL
         quantity = abs(quantity) if tx is T.BUY else -abs(quantity)
@@ -358,6 +444,9 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
     label = f"{'Automatic currency' if automatic else 'Currency'} conversion {symbol}"
     base_row: dict[str, Any] = {"raw": raw, "description": label, "trade_date": day.isoformat()}
     try:
+        if not tid:
+            # The legs are linked and deduped by it.
+            raise ValueError("a currency trade without a transaction ID (add it to the query)")
         if not pair:
             raise ValueError(f"unknown currency pair '{symbol}'")
         base, quote = pair.groups()
@@ -380,15 +469,19 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
                 "trade_date": day.isoformat(),
                 "amount": _money(amount),
                 "currency": currency,
-                "external_id": f"{tid}:{currency}" if tid else None,
-                "link": tid or f"{day.isoformat()}:{symbol}:{quantity}",
+                "external_id": f"{tid}:{currency}",
+                "link": tid,
             },
         )
 
     rows = [leg(base, quantity), leg(quote, proceeds)]
-    commission = _decimal(el, "ibCommission")
+    try:
+        commission = _decimal(el, "ibCommission")
+    except ValueError as exc:
+        return [ParsedRow(0, base_row, error=str(exc)[:300])]
     if commission:
-        currency = _attr(el, "ibCommissionCurrency") or quote
+        # Signed as IBKR reports it: a positive commission (a credit) is refused by the ledger
+        # rather than turned into a charge.
         rows.append(
             ParsedRow(
                 0,
@@ -396,9 +489,9 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
                     "raw": raw,
                     "type": T.FEE.value,
                     "trade_date": day.isoformat(),
-                    "amount": _money(-abs(commission)),
-                    "currency": currency,
-                    "external_id": f"{tid}:commission" if tid else None,
+                    "amount": _money(commission),
+                    "currency": _attr(el, "ibCommissionCurrency") or quote,
+                    "external_id": f"{tid}:commission",
                     "description": f"Commission on {label.lower()}",
                 },
             )
@@ -409,7 +502,9 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
 # --- cash transactions --------------------------------------------------------------------
 
 
-def _cash_transactions(elements: Iterable[ET.Element]) -> list[tuple[date | None, ParsedRow]]:
+def _cash_transactions(
+    elements: Iterable[ET.Element], securities: Securities
+) -> list[tuple[date | None, ParsedRow]]:
     out: list[tuple[date | None, ParsedRow]] = []
     fees: list[tuple[ParsedRow, Decimal]] = []
     for el in elements:
@@ -434,12 +529,14 @@ def _cash_transactions(elements: Iterable[ET.Element]) -> list[tuple[date | None
             elif kind in _INTEREST:
                 data["type"] = T.INTEREST.value
             elif kind in _DIVIDENDS:
-                data.update(_instrument(el), type=T.DIVIDEND.value)
+                data.update(_instrument(el, securities), type=T.DIVIDEND.value)
                 if amount < 0:
                     raise ValueError("a negative dividend (a reversal?) isn't supported yet")
             elif kind in _FEES:
-                if kind == "Withholding Tax":
-                    data.update(_instrument(el))
+                # Tax on a security's income is on that security; tax on credit interest has
+                # no security and stays an account-level fee.
+                if kind == "Withholding Tax" and _has_security(el):
+                    data.update(_instrument(el, securities))
                 data["type"] = T.FEE.value
                 row = ParsedRow(0, data)
                 fees.append((row, amount))
@@ -468,6 +565,9 @@ def _net_reversed_fees(fees: list[tuple[ParsedRow, Decimal]]) -> None:
         if charges:
             charge = charges.pop()
             charge.ignored = row.ignored = REVERSED_FEE
+            # If the charge was imported earlier (before its reversal existed), the reversal
+            # isn't ignorable: resolution reports it (`importing.resolve`).
+            row.data["reverses"] = charge.data.get("external_id")
         else:
             row.error = "a positive fee (a refund?) isn't supported yet"
 
@@ -480,13 +580,15 @@ def _fee_key(row: ParsedRow, size: Decimal) -> tuple[Any, ...]:
 # --- corporate actions --------------------------------------------------------------------
 
 
-def _corporate_actions(elements: Iterable[ET.Element]) -> list[tuple[date | None, ParsedRow]]:
-    rows: list[tuple[date | None, ParsedRow, str | None, str | None]] = []
+def _corporate_actions(
+    elements: Iterable[ET.Element], securities: Securities
+) -> list[tuple[date | None, ParsedRow]]:
+    rows: list[tuple[date | None, ParsedRow, str | None]] = []
     for el in elements:
         kind = (_attr(el, "type") or "").upper()
         data: dict[str, Any] = {
             "raw": _raw(el),
-            **_instrument(el),
+            **_instrument(el, securities),
             "external_id": _attr(el, "transactionID"),
             "description": (_attr(el, "description") or "")[:300] or None,
         }
@@ -499,6 +601,8 @@ def _corporate_actions(elements: Iterable[ET.Element]) -> list[tuple[date | None
             quantity = _decimal(el, "quantity")
             if not quantity:
                 raise ValueError("a split without a change in units")
+            if _decimal(el, "amount") or _decimal(el, "proceeds"):
+                raise ValueError("a split with a cash amount isn't supported yet")
             data.update(
                 type=T.SPLIT.value,
                 trade_date=day.isoformat(),
@@ -506,15 +610,13 @@ def _corporate_actions(elements: Iterable[ET.Element]) -> list[tuple[date | None
                 amount="0",
                 currency=_attr(el, "currency") or "GBP",
             )
-            rows.append((day, ParsedRow(0, data), _attr(el, "actionID"), data["isin"]))
+            rows.append((day, ParsedRow(0, data), _attr(el, "actionID")))
         except ValueError as exc:
-            rows.append((day, ParsedRow(0, data, error=str(exc)[:300]), None, None))
-    # A split that moves the units to a new ISIN is a conversion, not a split.
-    isins: dict[str, set[str | None]] = defaultdict(set)
-    for _, _, action, isin in rows:
-        if action:
-            isins[action].add(isin)
-    for _, row, action, _ in rows:
-        if action and len(isins[action]) > 1 and row.error is None:
-            row.error = "this split changes the ISIN, which isn't supported yet"
-    return [(day, row) for day, row, _, _ in rows]
+            rows.append((day, ParsedRow(0, data, error=str(exc)[:300]), _attr(el, "actionID")))
+    # One row per action is a split. Several rows (units removed and reissued, perhaps under a
+    # new ISIN) are a conversion, whose book cost needs carrying over: not supported yet.
+    per_action = Counter(action for _, _, action in rows if action)
+    for _, row, action in rows:
+        if action and per_action[action] > 1 and row.error is None:
+            row.error = "a split in several rows (units removed and reissued) isn't supported yet"
+    return [(day, row) for day, row, _ in rows]

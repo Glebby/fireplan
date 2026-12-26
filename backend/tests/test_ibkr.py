@@ -14,7 +14,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .conftest import LoginAs, create_foreign_household, make_client
-from .portfolio_helpers import make_account, post_ok
+from .portfolio_helpers import add_tx, make_account, make_instrument, post_ok
 from .test_imports import statuses
 
 VUSA_ISIN = "IE00B3XXRP09"
@@ -30,7 +30,7 @@ def statement(account: str = "U9990001", body: str | None = None) -> str:
   <CashReport>
     <CashReportCurrency accountId="{account}" currency="BASE_SUMMARY" endingCash="585.27" />
     <CashReportCurrency accountId="{account}" currency="GBP" startingCash="0"
-        endingCash="585.246" />
+        endingCash="584.996" />
     <CashReportCurrency accountId="{account}" currency="USD" endingCash="0.02356" />
   </CashReport>
   <OpenPositions>
@@ -38,6 +38,9 @@ def statement(account: str = "U9990001", body: str | None = None) -> str:
         levelOfDetail="SUMMARY" />
   </OpenPositions>
   {body if body is not None else BODY}
+  <SecuritiesInfo>
+    <SecurityInfo {VUSA_ATTRS} conid="9990101" currency="GBP" {VUSA_NAME} />
+  </SecuritiesInfo>
 </FlexStatement>"""
 
 
@@ -77,6 +80,9 @@ BODY = f"""
     <CashTransaction accountId="U9990001" type="Broker Interest Received" currency="GBP"
         dateTime="20250805" amount="1.25" transactionID="2003"
         description="GBP CREDIT INT FOR JUL-2025" />
+    <CashTransaction accountId="U9990001" type="Withholding Tax" currency="GBP"
+        dateTime="20250805" amount="-0.25" transactionID="2010"
+        description="WITHHOLDING @ 20% ON CREDIT INT FOR JUL-2025" />
     <CashTransaction accountId="U9990001" {VUSA_ATTRS} type="Dividends" currency="USD"
         dateTime="20250625" amount="130" transactionID="2004"
         description="VUSA CASH DIVIDEND USD 0.30 PER SHARE" />
@@ -126,9 +132,12 @@ def test_parses_trades_conversions_cash_and_corporate_actions() -> None:
         "GBP",
     )
     # Statement figures for the preview's reconciliation.
-    assert st.cash == {"GBP": "585.246", "USD": "0.02356"}
+    assert st.cash == {"GBP": "584.996", "USD": "0.02356"}
+    assert st.positions is not None
     [pos] = st.positions
     assert (pos.isin, pos.ticker, pos.exchange, pos.quantity) == (VUSA_ISIN, "VUSA", "LSE", "12")
+    # Mapping keys are exchange-qualified, so equal tickers elsewhere don't share a mapping.
+    assert pos.symbol == "LSE:VUSA"
 
     rows = by_external_id(st.rows)
     buy = rows["1001"].data
@@ -166,9 +175,19 @@ def test_parses_trades_conversions_cash_and_corporate_actions() -> None:
     assert kinds["2002"] == ("withdrawal", "-50")
     assert kinds["2003"] == ("interest", "1.25")
     assert kinds["2004"] == ("dividend", "130")
-    assert rows["2004"].data["isin"] == VUSA_ISIN
+    dividend = rows["2004"].data
+    # The security's own name and currency (SecuritiesInfo), not the payment's.
+    assert (dividend["isin"], dividend["name"], dividend["price_currency"]) == (
+        VUSA_ISIN,
+        "VANGUARD S&P 500 UCITS ETF",
+        "GBP",
+    )
+    assert dividend["description"] == "VUSA CASH DIVIDEND USD 0.30 PER SHARE"
     assert kinds["2009"] == ("fee", "-4.5")  # withholding tax, on the instrument
     assert rows["2009"].data["isin"] == VUSA_ISIN
+    # Tax on credit interest has no security: an account-level fee.
+    assert kinds["2010"] == ("fee", "-0.25")
+    assert "isin" not in rows["2010"].data and "symbol" not in rows["2010"].data
     # A fee and its reversal on the same day are skipped; a lone positive fee is an error.
     assert rows["2005"].ignored == rows["2006"].ignored == ibkr.REVERSED_FEE
     assert rows["2007"].error == "a positive fee (a refund?) isn't supported yet"
@@ -202,15 +221,98 @@ def test_rejects_files_that_are_not_flex_statements() -> None:
         ibkr.parse(b'<FlexQueryResponse><FlexStatements count="0"/></FlexQueryResponse>')
 
 
-def test_a_split_that_changes_the_isin_is_an_error() -> None:
+def test_splits_in_several_rows_or_with_cash_are_errors() -> None:
     body = f"""<CorporateActions>
       <CorporateAction {VUSA_ATTRS} currency="GBP" type="FS" dateTime="20251015" quantity="-6"
           actionID="A2" transactionID="1" />
-      <CorporateAction assetCategory="STK" symbol="VUSA" isin="IE0000000001" currency="GBP"
-          type="FS" dateTime="20251015" quantity="12" actionID="A2" transactionID="2" />
+      <CorporateAction {VUSA_ATTRS} currency="GBP" type="FS" dateTime="20251015" quantity="12"
+          actionID="A2" transactionID="2" />
+      <CorporateAction {VUSA_ATTRS} currency="GBP" type="RS" dateTime="20251101" quantity="-3"
+          amount="5" actionID="A3" transactionID="3" />
     </CorporateActions>"""
     [st] = ibkr.parse(flex(statement(body=body)))
-    assert {r.error for r in st.rows} == {"this split changes the ISIN, which isn't supported yet"}
+    errors = {r.data["external_id"]: r.error for r in st.rows}
+    several = "a split in several rows (units removed and reissued) isn't supported yet"
+    assert errors == {
+        "1": several,
+        "2": several,
+        "3": "a split with a cash amount isn't supported yet",
+    }
+
+
+def trade(**attrs: str) -> str:
+    fields = {
+        "currency": "GBP",
+        "tradeDate": "20250110",
+        "buySell": "BUY",
+        "quantity": "10",
+        "tradePrice": "80",
+        "proceeds": "-800",
+        "netCash": "-803",
+        "transactionID": "1",
+        **attrs,
+    }
+    cells = " ".join(f'{k}="{v}"' for k, v in fields.items() if v)
+    return f"<Trades><Trade {VUSA_ATTRS} {cells} /></Trades>"
+
+
+def parse_one(body: str) -> Any:
+    [st] = ibkr.parse(flex(statement(body=body)))
+    [row] = st.rows
+    return row
+
+
+def test_incomplete_or_ambiguous_rows_are_errors() -> None:
+    # Month- or day-first dates are ambiguous: only the documented yyyyMMdd is accepted.
+    assert parse_one(trade(tradeDate="01/10/2025")).error == ibkr.WRONG_DATE_FORMAT
+    assert parse_one(trade(tradeDate="2025-01-10")).data["trade_date"] == "2025-01-10"
+    # Without Net Cash or Proceeds the amount would be commission alone.
+    no_cash = parse_one(trade(netCash="", proceeds=""))
+    assert no_cash.error == "the trade has no Net Cash or Proceeds (add them to the query)"
+    fallback = parse_one(trade(netCash="", ibCommission="-3"))
+    assert fallback.data["amount"] == "-803"
+
+    fx = (
+        '<Trades><Trade assetCategory="CASH" symbol="GBP.USD" currency="USD" '
+        'tradeDate="20250701" buySell="BUY" quantity="100" proceeds="-125" {} /></Trades>'
+    )
+    assert parse_one(fx.format("")).error == (
+        "a currency trade without a transaction ID (add it to the query)"
+    )
+    # A positive commission (a credit) stays positive, so the ledger refuses it as a fee.
+    [st] = ibkr.parse(
+        flex(
+            statement(
+                body=fx.format('transactionID="7" ibCommission="2" ibCommissionCurrency="USD"')
+            )
+        )
+    )
+    commission = by_external_id(st.rows)["7:commission"].data
+    assert (commission["type"], commission["amount"]) == ("fee", "2")
+
+
+def test_statement_level_problems() -> None:
+    # Comments (or a DTD, refused by the parser) may come before the root.
+    commented = b"<?xml version='1.0'?>\n<!-- generated -->\n" + EXPORT.split(b"\n", 1)[1]
+    assert ibkr.is_flex_xml(commented)
+    assert ibkr.parse(commented)[0].account_id == "U9990001"
+    dtd = b'<?xml version="1.0"?><!DOCTYPE x><FlexQueryResponse></FlexQueryResponse>'
+    assert ibkr.is_flex_xml(dtd)
+    with pytest.raises(ImportFileError, match="DTD"):
+        ibkr.parse(dtd)
+    # An alias in place of the account number.
+    with pytest.raises(ImportFileError, match="account alias"):
+        ibkr.parse(flex(statement(account="My main account", body="")))
+    # A malformed figure outside the rows is a file error, not a crash.
+    bad = EXPORT.replace(b'position="12"', b'position="twelve"')
+    with pytest.raises(ImportFileError, match="can't be read"):
+        ibkr.parse(bad)
+    # Sections the query doesn't have are None (nothing to compare), not empty.
+    bare = flex(
+        '<FlexStatement accountId="U9990001" fromDate="20250101" toDate="20251231"></FlexStatement>'
+    )
+    [st] = ibkr.parse(bare)
+    assert (st.positions, st.cash) == (None, None)
 
 
 async def upload_xml(client: AsyncClient, account_id: str, content: bytes, code: int = 201) -> Any:
@@ -250,7 +352,7 @@ async def test_ibkr_import_routes_links_conversions_and_reconciles(
     assert not any("IBKR" in w for w in preview["effect"]["warnings"]), preview["effect"]
     committed = await post_ok(client, f"/api/imports/{batch}/commit", {"skip_invalid": True}, 200)
     # Trades, both fx legs, cash rows and the split; not the ignored or error rows.
-    assert committed["created"] == 10
+    assert committed["created"] == 11
 
     txs = (await client.get(f"/api/accounts/{a}/transactions")).json()["items"]
     legs = [t for t in txs if t["type"] == "fx"]
@@ -264,7 +366,7 @@ async def test_ibkr_import_routes_links_conversions_and_reconciles(
     ).json()
     assert [Decimal(h["quantity"]) for h in holdings["holdings"]] == [12]
     assert sorted((c["currency"], Decimal(c["amount"])) for c in holdings["cash"]) == [
-        ("GBP", Decimal("585.25")),
+        ("GBP", Decimal("585")),
         ("USD", Decimal("0.02356")),
     ]
 
@@ -301,6 +403,86 @@ async def test_one_conversion_leg_is_never_imported_alone(
     assert (fx_rows["EUR"]["status"], fx_rows["EUR"]["message"]) == (
         "error",
         "The other side of this currency conversion can't be imported",
+    )
+
+
+async def test_a_reversal_of_an_already_imported_fee_is_reported(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    """A sync that ran before IBKR waived a fee imported the charge; the later statement has
+    both rows, and the waiver mustn't be silently skipped."""
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    charge_only = """<CashTransactions>
+      <CashTransaction type="Deposits/Withdrawals" currency="GBP" dateTime="20250105"
+          amount="1000" transactionID="2001" description="DEPOSIT" />
+      <CashTransaction type="Other Fees" currency="GBP" dateTime="20250403;202000"
+          amount="-0.02" transactionID="2005" description="EXAMPLE DATA FEE FOR APR 2025" />
+    </CashTransactions>"""
+    first = await upload_xml(client, a, flex(statement(body=charge_only)))
+    await post_ok(client, f"/api/imports/{first['batch']['id']}/commit", {}, 200)
+
+    preview = await upload_xml(client, a, EXPORT)
+    by_id = {r["data"].get("external_id"): r for r in preview["rows"]}
+    assert by_id["2005"]["status"] == "ignored"
+    assert (by_id["2006"]["status"], by_id["2006"]["message"]) == (
+        "error",
+        "This reverses fee 2005, which an earlier import added: delete that fee from the ledger",
+    )
+
+
+async def test_reconciliation_needs_the_sections_and_tracked_cash(
+    client: AsyncClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    # Trades only: the ledger doesn't track cash, which IBKR reports.
+    preview = await upload_xml(client, a, flex(statement(body=trade())))
+    warnings = preview["effect"]["warnings"]
+    assert any(
+        w.startswith("IBKR reports cash of GBP 584.996, USD 0.02356 on 31 Dec 2025")
+        and "doesn't track this account's cash yet" in w
+        for w in warnings
+    ), warnings
+    await client.delete(f"/api/imports/{preview['batch']['id']}")
+
+    # No positions or cash sections: nothing compared, and the user is told why.
+    bare = flex(
+        '<FlexStatement accountId="U9990001" fromDate="20250101" toDate="20251231">'
+        f"{trade()}</FlexStatement>"
+    )
+    preview = await upload_xml(client, a, bare)
+    ibkr_notes = [w for w in preview["effect"]["warnings"] if "IBKR" in w or "section" in w]
+    assert ibkr_notes == [
+        "The statement has no Open Positions or Cash Report section, so it can't be compared "
+        "with the ledger. Add the section to the Flex Query."
+    ]
+    await client.delete(f"/api/imports/{preview['batch']['id']}")
+
+    # Expanded rows count against the import row limit, like CSV rows.
+    monkeypatch.setattr("fireplan.portfolio.importing.MAX_ROWS", 5)
+    error = await upload_xml(client, a, EXPORT, 422)
+    assert error["detail"] == "The statement has more than 5 rows"
+
+
+async def test_a_split_applies_before_a_same_day_sale(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    """Splits are effective from the start of their day, whatever order they were added in."""
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    instrument = (await make_instrument(client))["id"]
+    await add_tx(client, a, type="buy", instrument_id=instrument, quantity="10", amount="-1000")
+    day = {"trade_date": "2025-02-03", "instrument_id": instrument}
+    await add_tx(client, a, type="sell", quantity="-10", amount="600", **day)
+    await add_tx(client, a, type="split", quantity="10", amount="0", **day)
+    holdings = (
+        await client.get(f"/api/accounts/{a}/holdings", params={"as_of": "2025-02-03"})
+    ).json()
+    [holding] = holdings["holdings"]
+    assert (Decimal(holding["quantity"]), Decimal(holding["book_cost_base"])) == (
+        Decimal(10),
+        Decimal(500),
     )
 
 

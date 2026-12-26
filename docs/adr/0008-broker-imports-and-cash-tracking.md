@@ -169,16 +169,30 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   ignored rows. Other asset categories, cash transaction types, corporate actions and transfers are
   error rows until a sample shows them.
 - **Fees charged and reversed**: IBKR charges and immediately waives some market-data fees (−0.02
-  and +0.02 on the same day, same description). Such pairs are ignored rows. A positive fee left
-  over is an error: a fee is never positive in the ledger.
+  and +0.02 on the same day, same description). Such pairs are ignored rows. If the charge is
+  already in the ledger (imported before the waiver existed), the waiver is an error row asking to
+  delete that fee. A positive fee left over, or a positive commission, is an error: a fee is
+  never positive in the ledger.
+- **Strictness**: dates must be `yyyyMMdd` (or `yyyy-MM-dd`), because IBKR's day- and month-first
+  formats are ambiguous. The account ID must look like an account number, not an alias. Trades
+  need `netCash` or `proceeds`, and currency trades need a transaction ID. Splits with a cash
+  amount, or in several rows (units removed and reissued), are errors. More than 20,000 rows in a
+  statement is refused, like CSV files.
+- **Same-day order**: the ledger replay applies a split first on its day (effective from the start
+  of the day), whatever order the transactions were added in. This applies to every account.
 - **Dedupe** on IBKR's `transactionID` (`external_id`), so overlapping statements and later syncs
   don't double-count. Amounts with 7 decimal places (FX proceeds) are rounded half-even to 6.
 - **Instruments** are matched by ISIN and exchange ticker: IBKR's London exchanges (`LSE`,
   `LSEETF`, ...) are LSE, so `VUSA` on `LSEETF` is Yahoo's `VUSA.L`. Mappings are remembered under
-  `source = ibkr`.
+  `source = ibkr`, keyed by ISIN, else by exchange-qualified ticker (`LSE:VUSA`), else by IBKR's
+  contract ID. Dividend, tax and corporate-action rows take the security's name and listing
+  currency from the SecuritiesInfo section, not from the payment. Withholding tax without a
+  security (on credit interest) is an account-level fee.
 - **Reconciliation**: the batch keeps the statement's open positions (`SUMMARY` level) and ending
   cash per currency. The preview compares them with the ledger after committing, on the
-  statement's last day, and warns about each difference. Cash differences under 0.01 are not
+  statement's last day, and warns about each difference. A missing Open Positions or Cash Report
+  section is reported rather than compared as empty. Cash the ledger doesn't track yet (no
+  deposits before the statement's end) is reported too. Cash differences under 0.01 are not
   reported: IBKR's sales tax (VAT on fees, fractions of a penny) is in its cash report but in no
   row of the query. The user's real statements (2022 to 2026) reconcile exactly otherwise.
 

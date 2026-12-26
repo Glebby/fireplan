@@ -481,6 +481,10 @@ def resolve(
     seen_hashes: Counter[str] = Counter()
     seen_ids: set[str] = set()
     for data, parse_error in parsed:
+        reverses = data.get("reverses")
+        if reverses and reverses in existing_external_ids:
+            out.append(Resolution(ImportRowStatus.ERROR, REVERSED_IN_LEDGER.format(reverses)))
+            continue
         if data.get("ignored"):
             out.append(Resolution(ImportRowStatus.IGNORED, str(data["ignored"])))
             continue
@@ -540,6 +544,10 @@ def resolve(
 
 
 ORPHAN_LEG = "The other side of this currency conversion can't be imported"
+# A broker reversed a charge that an earlier import already added (`brokers.ibkr`).
+REVERSED_IN_LEDGER = (
+    "This reverses fee {}, which an earlier import added: delete that fee from the ledger"
+)
 
 
 def _keep_links_whole(

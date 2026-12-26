@@ -78,7 +78,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored", "link")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
@@ -158,6 +158,8 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
     except imp.ImportFileError as exc:
         raise HTTPException(_422, str(exc)) from exc
     ids = [s.account_id for s in statements]
+    # Lock the account, so two first uploads into it can't claim different IBKR IDs.
+    await db.refresh(account, ["broker_account_id"], with_for_update=True)
     wanted = account.broker_account_id
     if wanted is None:
         if len(statements) > 1:
@@ -173,6 +175,11 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
                 _422, f"This statement is for IBKR account {wanted}, which is '{other.name}'."
             )
         account.broker_account_id = wanted  # remembered with the upload
+        try:
+            await db.flush()
+        except IntegrityError as exc:  # another account took it meanwhile
+            await db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
     statement = next((s for s in statements if s.account_id == wanted), None)
     if statement is None:
         raise HTTPException(
@@ -180,6 +187,8 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
             f"This file has no statement for this account's IBKR ID {wanted} (it has "
             f"{', '.join(ids)}).",
         )
+    if len(statement.rows) > imp.MAX_ROWS:
+        raise HTTPException(_422, f"The statement has more than {imp.MAX_ROWS:,} rows")
     batch.source = imp.ImportSource.IBKR.value
     batch.options = {
         "headers": [],
@@ -919,12 +928,24 @@ def _statement_notes(
         inst = instruments.get(iid)
         return inst.name if inst else "an instrument"
 
+    positions: list[dict[str, Any]] | None = info.get("positions")
+    cash: dict[str, str] | None = info.get("cash")
+    missing = [
+        label
+        for label, value in (("Open Positions", positions), ("Cash Report", cash))
+        if value is None
+    ]
+    if missing:
+        notes.append(
+            f"The statement has no {' or '.join(missing)} section, so it can't be compared "
+            "with the ledger. Add the section to the Flex Query."
+        )
     reported: set[uuid.UUID] = set()
-    for pos in info.get("positions") or []:
+    for pos in positions or []:
         quantity = Decimal(pos["quantity"])
         iid = index.find(pos)
         if iid is None:
-            label = pos.get("symbol") or pos.get("isin") or pos.get("name") or "an instrument"
+            label = pos.get("ticker") or pos.get("isin") or pos.get("name") or "an instrument"
             notes.append(
                 f"IBKR reports {format_decimal(quantity)} units of {label} on {when}, which "
                 "isn't matched to an instrument yet."
@@ -938,22 +959,32 @@ def _statement_notes(
                 f"ledger would have {format_decimal(held)}."
             )
     for iid, p in state.positions.items():
-        if p.quantity and iid not in reported:
+        if positions is not None and p.quantity and iid not in reported:
             notes.append(
                 f"The ledger would hold {format_decimal(p.quantity)} units of {name(iid)} on "
                 f"{when}, which IBKR doesn't report."
             )
-    cash: dict[str, str] = info.get("cash") or {}
-    if state.tracks_cash(on):
-        for currency in sorted(set(cash) | set(state.cash)):
-            theirs = Decimal(cash.get(currency, "0"))
-            ours = state.cash.get(currency, Decimal(0))
-            # Under a penny is IBKR's sales tax (VAT on fees), which no imported row carries.
-            if abs(theirs - ours) >= STATEMENT_CASH_TOLERANCE:
-                notes.append(
-                    f"IBKR reports {currency} cash of {format_decimal(theirs)} on {when}; the "
-                    f"ledger would have {format_decimal(ours)}."
-                )
+    if cash is None:
+        return notes
+    if not state.tracks_cash(on):
+        nonzero = sorted(c for c, v in cash.items() if Decimal(v))
+        if nonzero:
+            figures = ", ".join(f"{c} {format_decimal(Decimal(cash[c]))}" for c in nonzero)
+            notes.append(
+                f"IBKR reports cash of {figures} on {when}, but the ledger doesn't track this "
+                "account's cash yet (no deposits before then). Import earlier statements with "
+                "the deposits, or set the cash balance on the account."
+            )
+        return notes
+    for currency in sorted(set(cash) | set(state.cash)):
+        theirs = Decimal(cash.get(currency, "0"))
+        ours = state.cash.get(currency, Decimal(0))
+        # Under a penny is IBKR's sales tax (VAT on fees), which no imported row carries.
+        if abs(theirs - ours) >= STATEMENT_CASH_TOLERANCE:
+            notes.append(
+                f"IBKR reports {currency} cash of {format_decimal(theirs)} on {when}; the "
+                f"ledger would have {format_decimal(ours)}."
+            )
     return notes
 
 

@@ -66,8 +66,11 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
     provider: provider.error,
     brokerId: /^[A-Za-z0-9_-]{0,32}$/.test(brokerId.trim()) ? null : "Letters and digits only, e.g. U1234567.",
   };
-  // Shown for IBKR accounts, and whenever one is set (so it can be cleared).
-  const showBrokerId = provider.integration === "ibkr" || Boolean(brokerId.trim());
+  // Shown for IBKR accounts, and for accounts that have or had one (so it can be changed or
+  // cleared without the field disappearing while it's empty).
+  const savedBrokerId = account?.broker_account_id ?? null;
+  const showBrokerId = provider.integration === "ibkr" || Boolean(savedBrokerId) || Boolean(brokerId.trim());
+  const brokerIdValue = brokerId.trim().toUpperCase() || null;
   const valid = !Object.values(errors).some(Boolean);
 
   const submit = async () => {
@@ -83,19 +86,20 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
       name: name.trim(),
       wrapper,
       provider_id: providerId,
-      broker_account_id: brokerId.trim().toUpperCase() || null,
       currency: currency.trim().toUpperCase(),
       owner_person_id: owner === JOINT ? null : owner,
       include_in_planner: planner,
       tag_ids: tagIds,
     };
     if (account) {
+      // Only when changed here: an upload may have saved one since this form opened.
+      const brokerChange = brokerIdValue !== savedBrokerId ? { broker_account_id: brokerIdValue } : {};
       update.mutate(
-        { id: account.id, ...body, ...(kindLocked ? {} : { kind }) },
+        { id: account.id, ...body, ...brokerChange, ...(kindLocked ? {} : { kind }) },
         { onSuccess: (saved) => onDone(saved) },
       );
     } else {
-      create.mutate({ ...body, kind }, { onSuccess: (saved) => onDone(saved) });
+      create.mutate({ ...body, broker_account_id: brokerIdValue, kind }, { onSuccess: (saved) => onDone(saved) });
     }
   };
 
