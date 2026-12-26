@@ -119,6 +119,8 @@ class Statement:
     cash: dict[str, str] | None = None  # ending cash per currency
     # Section label ("Open Positions", "Cash Report") -> why it can't be compared.
     problems: dict[str, str] = field(default_factory=dict)
+    # Days (ISO) whose same-instrument trades can't be ordered: some have no Date/Time.
+    untimed_days: list[str] = field(default_factory=list)
 
     def summary(self) -> dict[str, Any]:
         """What the preview needs later (kept on the import batch)."""
@@ -130,6 +132,7 @@ class Statement:
             "positions": None if self.positions is None else [p.to_json() for p in self.positions],
             "cash": self.cash,
             "problems": self.problems,
+            "untimed_days": self.untimed_days,
         }
 
 
@@ -349,6 +352,7 @@ def _statement(el: ET.Element) -> Statement:
     for n, (_, row) in enumerate(items, start=1):
         row.row_number = n
         st.rows.append(row)
+    st.untimed_days = _untimed_days(st.rows)
 
     if el.find("OpenPositions") is not None:
         try:
@@ -361,6 +365,23 @@ def _statement(el: ET.Element) -> Statement:
         except _Incomplete as exc:
             st.problems["Cash Report"] = str(exc)
     return st
+
+
+def _untimed_days(rows: list[ParsedRow]) -> list[str]:
+    """Days with several trades in one instrument, some without an execution time: their order
+    (which affects the pooled book cost) can't be known."""
+    trades: dict[tuple[Any, Any], list[ParsedRow]] = defaultdict(list)
+    for row in rows:
+        d = row.data
+        if row.error is None and d.get("type") in (T.BUY.value, T.SELL.value):
+            trades[(d.get("trade_date"), d.get("isin") or d.get("symbol"))].append(row)
+    return sorted(
+        {
+            day
+            for (day, _), same in trades.items()
+            if len(same) > 1 and any(";" not in r.data["raw"].get("dateTime", "") for r in same)
+        }
+    )
 
 
 class _Incomplete(Exception):

@@ -451,20 +451,28 @@ class InstrumentIndex:
         return index
 
     def find(self, data: dict[str, Any]) -> uuid.UUID | None:
-        isin = data.get("isin")
+        isin: str | None = data.get("isin")
+
+        def fits(found: uuid.UUID) -> bool:
+            """A ticker or name match must not contradict the row's ISIN: tickers get reused,
+            and an instrument with that exact ISIN beats one without an ISIN."""
+            if not isin:
+                return True
+            known = self.isin_of.get(found)
+            if known is not None:
+                return known == isin
+            return isin not in self.by_isin
+
         for key in (isin, data.get("symbol"), data.get("name")):
             if key and key in self.by_mapping:
                 found = self.by_mapping[key]
-                # A ticker or name remembered for another security (tickers get reused) loses
-                # to the row's own ISIN.
-                if key != isin and isin and self.isin_of.get(found, isin) != isin:
-                    continue
-                return found
+                if key == isin or fits(found):
+                    return found
         # An exchange ticker (e.g. AJ Bell's "LSE:VUSA") is an identifier, like an ISIN.
         yahoo = yahoo_symbol(data.get("ticker"), data.get("exchange"))
         if yahoo and yahoo.upper() in self.by_yahoo:
             found = self.by_yahoo[yahoo.upper()]
-            if not isin or self.isin_of.get(found, isin) == isin:
+            if fits(found):
                 return found
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
@@ -556,6 +564,7 @@ def resolve(
 
 
 ORPHAN_LEG = "The other side of this currency conversion can't be imported"
+NOT_A_PAIR = "This currency conversion's ID is shared by other rows, so its two sides are unclear"
 # A broker reversed a charge that an earlier import already added (`brokers.ibkr`).
 REVERSED_IN_LEDGER = (
     "This reverses fee {}, which an earlier import added: delete that fee from the ledger"
@@ -584,7 +593,12 @@ def _keep_links_whole(
                 and parsed[i][0].get("external_id") in new_ids
             )
         ]
-        if len({out[i].status for i in legs}) > 1:
+        # A conversion is exactly two legs (rows sharing a broker ID across different pairs
+        # would otherwise commit three or more together).
+        message = ORPHAN_LEG if len({out[i].status for i in legs}) > 1 else None
+        if len(legs) != 2:
+            message = NOT_A_PAIR
+        if message:
             for i in legs:
                 if out[i].status is ImportRowStatus.NEW:
-                    out[i] = Resolution(ImportRowStatus.ERROR, ORPHAN_LEG, out[i].instrument_id)
+                    out[i] = Resolution(ImportRowStatus.ERROR, message, out[i].instrument_id)

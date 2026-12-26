@@ -937,6 +937,14 @@ def _statement_notes(
             f"The file also has statements for IBKR account{'s' if len(others) > 1 else ''} "
             f"{', '.join(others)}. Upload it into the fireplan account with that ID as well."
         )
+    untimed: list[str] = info.get("untimed_days") or []
+    if untimed:
+        days = ", ".join(f"{date.fromisoformat(d):%d %b %Y}" for d in untimed[:5])
+        more = f" and {len(untimed) - 5} more" if len(untimed) > 5 else ""
+        notes.append(
+            f"Some trades on {days}{more} have no execution time, so their order within the day "
+            "(which can change the book cost) is a guess. Add Date/Time to the Flex Query."
+        )
     problems: dict[str, str] = info.get("problems") or {}
     for problem in problems.values():
         notes.append(f"{problem}, so it can't be compared with the ledger.")

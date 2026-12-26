@@ -319,19 +319,25 @@ def test_a_reused_ticker_mapping_loses_to_the_rows_isin() -> None:
     @dataclass
     class Inst:
         id: uuid.UUID
-        isin: str
+        isin: str | None
         currency: str = "GBP"
 
         def symbol_for(self, source: Any) -> str | None:
             return None
 
     old, new = Inst(uuid.uuid4(), "GB0000000001"), Inst(uuid.uuid4(), VUSA_ISIN)
-    index = InstrumentIndex.build(cast(Any, [old, new]), {"LSE:VUSA": old.id})
+    bare = Inst(uuid.uuid4(), None)
+    mappings = {"LSE:VUSA": old.id, "LSE:BARE": bare.id}
+    index = InstrumentIndex.build(cast(Any, [old, new, bare]), mappings)
     # The ticker was remembered for another security: the row's ISIN wins.
     assert index.find({"symbol": "LSE:VUSA", "isin": VUSA_ISIN}) == new.id
     # Without an ISIN (or with the same one) the remembered mapping still applies.
     assert index.find({"symbol": "LSE:VUSA"}) == old.id
     assert index.find({"symbol": "LSE:VUSA", "isin": "GB0000000001"}) == old.id
+    # A mapping to an instrument without an ISIN loses to one with the row's exact ISIN...
+    assert index.find({"symbol": "LSE:BARE", "isin": VUSA_ISIN}) == new.id
+    # ...but stands when no instrument has that ISIN.
+    assert index.find({"symbol": "LSE:BARE", "isin": "GB0000000002"}) == bare.id
 
 
 def test_statement_level_problems() -> None:
@@ -449,6 +455,11 @@ def test_file_row_budget_and_same_day_order(monkeypatch: pytest.MonkeyPatch) -> 
     )
     [st] = ibkr.parse(flex(statement(body=body)))
     assert [r.data["external_id"] for r in st.rows] == ["1", "2"]
+    assert st.untimed_days == []
+    # Without times, the order of a day's trades in one instrument is flagged as a guess.
+    untimed = body.replace('dateTime="20250110;100000"', "")
+    [st] = ibkr.parse(flex(statement(body=untimed)))
+    assert st.untimed_days == ["2025-01-10"]
 
 
 async def upload_xml(client: AsyncClient, account_id: str, content: bytes, code: int = 201) -> Any:
@@ -678,6 +689,18 @@ async def test_a_conversion_repeated_in_the_file_still_imports(
     )
     preview = await upload_xml(client, a, flex(statement(body=f"<Trades>{fx}{fx}</Trades>")))
     assert sorted(r["status"] for r in preview["rows"]) == ["duplicate", "duplicate", "new", "new"]
+    await client.delete(f"/api/imports/{preview['batch']['id']}")
+
+    # One ID on two different pairs: three distinct legs, so none is imported.
+    other = fx.replace("GBP.USD", "GBP.EUR").replace('currency="USD"', 'currency="EUR"')
+    preview = await upload_xml(client, a, flex(statement(body=f"<Trades>{fx}{other}</Trades>")))
+    rows = {(r["data"]["external_id"], r["status"]) for r in preview["rows"]}
+    assert rows == {
+        ("77:GBP", "error"),
+        ("77:USD", "error"),
+        ("77:EUR", "error"),
+        ("77:GBP", "duplicate"),
+    }, rows
 
 
 async def test_statements_are_routed_by_the_ibkr_account_id(
