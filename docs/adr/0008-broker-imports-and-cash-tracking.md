@@ -176,8 +176,16 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
 - **Strictness**: dates must be `yyyyMMdd` (or `yyyy-MM-dd`), because IBKR's day- and month-first
   formats are ambiguous. The account ID must look like an account number, not an alias. Trades
   need `netCash` or `proceeds`, and currency trades need a transaction ID. Splits with a cash
-  amount, or in several rows (units removed and reissued), are errors. More than 20,000 rows in a
-  statement is refused, like CSV files.
+  amount, or in several rows (units removed and reissued), are errors. Every importable row needs
+  a transaction ID (the dedupe key), and splits an action ID. More than 20,000 rows in a file is
+  refused, like CSV files, as is a file with two statements for one account. Figures beyond
+  `NUMERIC(20,6)` are row errors.
+- **Incomplete reports** (Open Positions without summary rows or quantities, Cash Report rows
+  without ending cash) aren't compared, and the preview says why. The Cash Report's base summary
+  stands in for per-currency rows only when every trade and cash row is in the base currency
+  (IBKR leaves the breakout out then). Positions are summed per fireplan instrument.
+- **Commit** re-checks that the account's IBKR ID still matches the staged statement, and keeps
+  the file's order within a day (by time, splits first) in the transactions' creation times.
 - **Same-day order**: the ledger replay applies a split first on its day (effective from the start
   of the day), whatever order the transactions were added in. This applies to every account.
 - **Dedupe** on IBKR's `transactionID` (`external_id`), so overlapping statements and later syncs

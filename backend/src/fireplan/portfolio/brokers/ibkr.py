@@ -49,7 +49,14 @@ from typing import Any
 import defusedxml.ElementTree as defused
 from defusedxml import DefusedXmlException
 from fireplan.models import TransactionType
-from fireplan.portfolio.importing import ImportFileError, ParsedRow, parse_date, parse_decimal
+from fireplan.portfolio.importing import (
+    MAX_ABS_VALUE,
+    MAX_ROWS,
+    ImportFileError,
+    ParsedRow,
+    parse_date,
+    parse_decimal,
+)
 from fireplan.schemas.types import format_decimal
 
 T = TransactionType
@@ -75,6 +82,8 @@ _SPLITS = {"FS", "RS"}
 _SECURITIES = {"STK", "FUND"}
 
 REVERSED_FEE = "Charged and reversed the same day; skipped"
+NO_TRANSACTION_ID = "no Transaction ID (add it to the query): rows are deduplicated by it"
+_ROW_TAGS = frozenset({"Trade", "CashTransaction", "CorporateAction", "Transfer"})
 
 
 def is_flex_xml(raw: bytes) -> bool:
@@ -103,9 +112,12 @@ class Statement:
     to_date: date | None
     base_currency: str | None
     rows: list[ParsedRow] = field(default_factory=list)
-    # None when the query has no such section: there is nothing to compare with then.
+    # None when the query has no such section, or it's incomplete (`problems` says why): there
+    # is nothing reliable to compare with then.
     positions: list[Position] | None = None
     cash: dict[str, str] | None = None  # ending cash per currency
+    # Section label ("Open Positions", "Cash Report") -> why it can't be compared.
+    problems: dict[str, str] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         """What the preview needs later (kept on the import batch)."""
@@ -116,6 +128,7 @@ class Statement:
             "base_currency": self.base_currency,
             "positions": None if self.positions is None else [p.to_json() for p in self.positions],
             "cash": self.cash,
+            "problems": self.problems,
         }
 
 
@@ -131,6 +144,11 @@ def parse(raw: bytes) -> list[Statement]:
         raise ImportFileError(f"This XML file can't be read ({exc})") from exc
     if root.tag != ROOT:
         raise ImportFileError("This isn't an IBKR Flex Query file")
+    # A row budget for the whole file before any row is built (short elements are cheap to
+    # send; each becomes staged rows).
+    elements = sum(1 for el in root.iter() if el.tag in _ROW_TAGS)
+    if elements > MAX_ROWS:
+        raise ImportFileError(f"The file has more than {MAX_ROWS:,} rows")
     try:
         statements = [_statement(el) for el in root.iter("FlexStatement")]
     except ImportFileError:
@@ -318,27 +336,50 @@ def _statement(el: ET.Element) -> Statement:
             )
         )
     # By date; a split comes first on its day (it's effective from the start of the day), as
-    # in the ledger's replay.
-    items.sort(key=lambda item: (item[0] or date.min, item[1].data.get("type") != T.SPLIT.value))
+    # in the ledger's replay; then by time (yyyyMMdd;HHmmss sorts as text). Committing keeps
+    # this order within a day.
+    items.sort(
+        key=lambda item: (
+            item[0] or date.min,
+            item[1].data.get("type") != T.SPLIT.value,
+            item[1].data.get("raw", {}).get("dateTime", ""),
+        )
+    )
     for n, (_, row) in enumerate(items, start=1):
         row.row_number = n
         st.rows.append(row)
 
     if el.find("OpenPositions") is not None:
-        st.positions = _positions(el)
+        try:
+            st.positions = _positions(el)
+        except _Incomplete as exc:
+            st.problems["Open Positions"] = str(exc)
     if el.find("CashReport") is not None:
-        st.cash = _ending_cash(el.iter("CashReportCurrency"), base)
+        try:
+            st.cash = _ending_cash(el, base)
+        except _Incomplete as exc:
+            st.problems["Cash Report"] = str(exc)
     return st
+
+
+class _Incomplete(Exception):
+    pass
 
 
 def _positions(el: ET.Element) -> list[Position]:
     positions: list[Position] = []
-    for pos in el.iter("OpenPosition"):
-        if (_attr(pos, "levelOfDetail") or "SUMMARY").upper() != "SUMMARY":
-            continue
+    rows = list(el.iter("OpenPosition"))
+    summary = [p for p in rows if (_attr(p, "levelOfDetail") or "SUMMARY").upper() == "SUMMARY"]
+    if rows and not summary:
+        raise _Incomplete(
+            "The Open Positions section has no summary rows (set its level of detail to Summary)"
+        )
+    for pos in summary:
         quantity = _decimal(pos, "position")
         if quantity is None:
-            continue
+            raise _Incomplete(
+                "The Open Positions section has rows without a Position (add the field)"
+            )
         inst = _instrument(pos)
         positions.append(
             Position(
@@ -354,21 +395,33 @@ def _positions(el: ET.Element) -> list[Position]:
     return positions
 
 
-def _ending_cash(rows: Iterable[ET.Element], base: str | None) -> dict[str, str]:
-    """Ending cash per currency. Single-currency statements may only have the base summary."""
+def _ending_cash(el: ET.Element, base: str | None) -> dict[str, str]:
+    """Ending cash per currency. The base summary is a total converted across currencies, so
+    it stands in for the per-currency rows only for a single-currency statement: IBKR leaves
+    them out when everything happened in the base currency."""
     per_currency: dict[str, str] = {}
-    summary: str | None = None
-    for row in rows:
-        currency, ending = _attr(row, "currency"), _decimal(row, "endingCash")
-        if currency is None or ending is None:
-            continue
+    summary: Decimal | None = None
+    for row in el.iter("CashReportCurrency"):
+        currency = _attr(row, "currency")
         if currency == "BASE_SUMMARY":
-            summary = format_decimal(ending)
-        elif re.fullmatch(r"[A-Z]{3}", currency):
-            per_currency[currency] = format_decimal(ending)
-    if not per_currency and summary is not None and base:
-        per_currency[base] = summary
-    return per_currency
+            summary = _decimal(row, "endingCash")
+            continue
+        if currency is None or not re.fullmatch(r"[A-Z]{3}", currency):
+            continue
+        ending = _decimal(row, "endingCash")
+        if ending is None:
+            raise _Incomplete("The Cash Report has rows without Ending Cash (add the field)")
+        per_currency[currency] = format_decimal(ending)
+    if per_currency:
+        return per_currency
+    currencies = {
+        _attr(row, "currency") for tag in ("Trade", "CashTransaction") for row in el.iter(tag)
+    }
+    if summary is not None and base and currencies <= {base}:
+        return {base: format_decimal(summary)}
+    raise _Incomplete(
+        "The Cash Report has no per-currency rows (tick its Currency Breakout option)"
+    )
 
 
 # --- trades -------------------------------------------------------------------------------
@@ -395,6 +448,8 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
     if category == "CASH":
         return [(day, row) for row in _fx_trade(el, raw, day, tid)]
     try:
+        if not tid:
+            raise ValueError(NO_TRANSACTION_ID)
         if category not in _SECURITIES:
             raise ValueError(f"IBKR asset category {category or '?'} isn't supported yet")
         if side not in ("BUY", "SELL"):
@@ -418,6 +473,8 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
             amount = proceeds + sum(
                 (_decimal(el, k) or Decimal(0) for k in ("ibCommission", "taxes")), Decimal(0)
             )
+            if abs(amount) >= MAX_ABS_VALUE:
+                raise ValueError("the trade's amount is too large")
         tx = T.BUY if side == "BUY" else T.SELL
         quantity = abs(quantity) if tx is T.BUY else -abs(quantity)
         price = _decimal(el, "tradePrice")
@@ -444,9 +501,8 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
     label = f"{'Automatic currency' if automatic else 'Currency'} conversion {symbol}"
     base_row: dict[str, Any] = {"raw": raw, "description": label, "trade_date": day.isoformat()}
     try:
-        if not tid:
-            # The legs are linked and deduped by it.
-            raise ValueError("a currency trade without a transaction ID (add it to the query)")
+        if not tid:  # the legs are also linked by it
+            raise ValueError(NO_TRANSACTION_ID)
         if not pair:
             raise ValueError(f"unknown currency pair '{symbol}'")
         base, quote = pair.groups()
@@ -523,6 +579,8 @@ def _cash_transactions(
             currency = _attr(el, "currency")
             if amount is None or not currency:
                 raise ValueError("no amount or currency")
+            if not data["external_id"]:
+                raise ValueError(NO_TRANSACTION_ID)
             data.update(trade_date=day.isoformat(), amount=_money(amount), currency=currency)
             if kind == _DEPOSITS:
                 data["type"] = (T.DEPOSIT if amount > 0 else T.WITHDRAWAL).value
@@ -598,6 +656,11 @@ def _corporate_actions(
             data["trade_date"] = day.isoformat()
             if kind not in _SPLITS:
                 raise ValueError(f"IBKR corporate action '{kind or '?'}' isn't supported yet")
+            if not data["external_id"]:
+                raise ValueError(NO_TRANSACTION_ID)
+            if not _attr(el, "actionID"):
+                # Without it, a split in several rows can't be told from separate splits.
+                raise ValueError("a split without an Action ID (add it to the query)")
             quantity = _decimal(el, "quantity")
             if not quantity:
                 raise ValueError("a split without a change in units")

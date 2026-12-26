@@ -11,7 +11,7 @@ import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -158,8 +158,12 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
     except imp.ImportFileError as exc:
         raise HTTPException(_422, str(exc)) from exc
     ids = [s.account_id for s in statements]
-    # Lock the account, so two first uploads into it can't claim different IBKR IDs.
-    await db.refresh(account, ["broker_account_id"], with_for_update=True)
+    if len(set(ids)) < len(ids):
+        raise HTTPException(_422, "This file has more than one statement for the same IBKR account")
+    # Lock the account, so two first uploads into it can't claim different IBKR IDs. NO KEY
+    # UPDATE doesn't conflict with the KEY SHARE locks of rows referencing the account (the
+    # new batch), which would deadlock two uploads.
+    await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
     wanted = account.broker_account_id
     if wanted is None:
         if len(statements) > 1:
@@ -200,6 +204,23 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
         },
     }
     return statement.rows
+
+
+async def _check_statement_account(db: DbSession, user: CurrentUser, batch: ImportBatch) -> None:
+    """A staged broker statement still belongs to the account: its broker account ID may have
+    been changed or cleared since staging. The account stays locked until the commit."""
+    statement = (batch.options or {}).get("statement")
+    if not statement:
+        return
+    account = await _account(db, user, batch.account_id)
+    await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
+    if account.broker_account_id != statement.get("account_id"):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This statement is for IBKR account {statement.get('account_id')}, but the "
+            "account's IBKR ID has changed since it was uploaded. Re-check the file "
+            "(change the format and back) or discard it.",
+        )
 
 
 def _parse_table(batch: ImportBatch, account: Account, options: ImportOptions) -> list[ParsedRow]:
@@ -916,7 +937,13 @@ def _statement_notes(
             f"The file also has statements for IBKR account{'s' if len(others) > 1 else ''} "
             f"{', '.join(others)}. Upload it into the fireplan account with that ID as well."
         )
+    problems: dict[str, str] = info.get("problems") or {}
+    for problem in problems.values():
+        notes.append(f"{problem}, so it can't be compared with the ledger.")
     if not info.get("to_date"):
+        notes.append(
+            "The statement has no end date (toDate), so it can't be compared with the ledger."
+        )
         return notes
     on = date.fromisoformat(info["to_date"])
     when = f"{on:%d %b %Y}"
@@ -933,14 +960,15 @@ def _statement_notes(
     missing = [
         label
         for label, value in (("Open Positions", positions), ("Cash Report", cash))
-        if value is None
+        if value is None and label not in problems
     ]
     if missing:
         notes.append(
             f"The statement has no {' or '.join(missing)} section, so it can't be compared "
             "with the ledger. Add the section to the Flex Query."
         )
-    reported: set[uuid.UUID] = set()
+    # Summed per instrument: two IBKR lines (e.g. listings sharing an ISIN) may be one here.
+    reported: dict[uuid.UUID, Decimal] = {}
     for pos in positions or []:
         quantity = Decimal(pos["quantity"])
         iid = index.find(pos)
@@ -951,7 +979,8 @@ def _statement_notes(
                 "isn't matched to an instrument yet."
             )
             continue
-        reported.add(iid)
+        reported[iid] = reported.get(iid, Decimal(0)) + quantity
+    for iid, quantity in reported.items():
         held = state.positions[iid].quantity if iid in state.positions else Decimal(0)
         if held != quantity:
             notes.append(
@@ -1345,6 +1374,7 @@ async def commit_import(
     then revaluation)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
+    await _check_statement_account(db, user, batch)
     rows = await _resolve(db, batch)
     blocking = [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
     if blocking and not body.skip_invalid:
@@ -1358,8 +1388,11 @@ async def commit_import(
     repo = TransactionsRepository(db, user.household_id)
     prices = 0
     links: dict[str, uuid.UUID] = {}
+    # The ledger orders a day's transactions by creation time: one microsecond apart keeps the
+    # file's order within a day (a sale before a repurchase changes the pooled cost).
+    created = utcnow()
     try:
-        for _, p in planned:
+        for n, (_, p) in enumerate(planned):
             await repo.add(
                 Transaction(
                     account_id=batch.account_id,
@@ -1376,6 +1409,7 @@ async def commit_import(
                     dedupe_hash=p.dedupe_hash(batch.account_id),
                     import_batch_id=batch.id,
                     link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
+                    created_at=created + timedelta(microseconds=n),
                 )
             )
         if _is_snapshot(batch):

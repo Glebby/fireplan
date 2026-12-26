@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -276,9 +277,24 @@ def test_incomplete_or_ambiguous_rows_are_errors() -> None:
         '<Trades><Trade assetCategory="CASH" symbol="GBP.USD" currency="USD" '
         'tradeDate="20250701" buySell="BUY" quantity="100" proceeds="-125" {} /></Trades>'
     )
-    assert parse_one(fx.format("")).error == (
-        "a currency trade without a transaction ID (add it to the query)"
+    # Every importable row needs IBKR's transaction ID: it's the dedupe key across uploads.
+    assert parse_one(fx.format("")).error == ibkr.NO_TRANSACTION_ID
+    assert parse_one(trade(transactionID="")).error == ibkr.NO_TRANSACTION_ID
+    cash = (
+        '<CashTransactions><CashTransaction type="Deposits/Withdrawals" currency="GBP" '
+        'dateTime="20250105" amount="1000" description="DEPOSIT" /></CashTransactions>'
     )
+    assert parse_one(cash).error == ibkr.NO_TRANSACTION_ID
+    split = (
+        f'<CorporateActions><CorporateAction {VUSA_ATTRS} currency="GBP" type="FS" '
+        'dateTime="20251015" quantity="6" transactionID="9" {} /></CorporateActions>'
+    )
+    # Without an Action ID, a split in several rows looks like separate splits.
+    assert parse_one(split.format("")).error == "a split without an Action ID (add it to the query)"
+    assert parse_one(split.format('actionID="A9"')).error is None
+    # Figures beyond NUMERIC(20,6), or absurd exponents, are row errors, not crashes.
+    assert parse_one(trade(quantity="100000000000000")).error == "'100000000000000' is too large"
+    assert parse_one(trade(netCash="1e100")).error == "'1e100' is too large"
     # A positive commission (a credit) stays positive, so the ledger refuses it as a fee.
     [st] = ibkr.parse(
         flex(
@@ -313,6 +329,59 @@ def test_statement_level_problems() -> None:
     )
     [st] = ibkr.parse(bare)
     assert (st.positions, st.cash) == (None, None)
+
+    # Incomplete reports aren't compared as if they were complete.
+    lots = EXPORT.replace(b'levelOfDetail="SUMMARY"', b'levelOfDetail="LOT"')
+    [st] = ibkr.parse(lots)
+    assert st.positions is None
+    assert "no summary rows" in st.problems["Open Positions"]
+    no_position = EXPORT.replace(b'position="12"', b"")
+    assert "without a Position" in ibkr.parse(no_position)[0].problems["Open Positions"]
+    no_ending = EXPORT.replace(b'endingCash="0.02356"', b"")
+    [st] = ibkr.parse(no_ending)
+    assert st.cash is None
+    assert "without Ending Cash" in st.problems["Cash Report"]
+    # The base summary is a converted total, not cash in the base currency.
+    summary_only = re.sub(
+        rb'<CashReportCurrency [^>]*currency="(GBP|USD)"[^>]*/>', b"", EXPORT, flags=re.S
+    )
+    [st] = ibkr.parse(summary_only)  # the statement has USD rows
+    assert st.cash is None
+    assert "Currency Breakout" in st.problems["Cash Report"]
+    # IBKR leaves the breakout out when everything is in the base currency.
+    gbp_only = re.sub(
+        rb'<CashReportCurrency [^>]*currency="(GBP|USD)"[^>]*/>',
+        b"",
+        flex(statement(body=trade())),
+        flags=re.S,
+    )
+    [st] = ibkr.parse(gbp_only)
+    assert (st.cash, st.problems) == ({"GBP": "585.27"}, {})
+
+
+def test_file_row_budget_and_same_day_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Counted over the whole file before rows are built, including other accounts' statements.
+    monkeypatch.setattr(ibkr, "MAX_ROWS", 5)
+    with pytest.raises(ImportFileError, match="more than 5 rows"):
+        ibkr.parse(flex(statement(body=""), statement("U9990002")))
+    monkeypatch.undo()
+
+    # Same-day executions in time order, whatever their order in the file.
+    body = (
+        "<Trades>"
+        + trade(dateTime="20250110;150000", buySell="BUY", transactionID="2")[8:-9]
+        + trade(
+            dateTime="20250110;100000",
+            buySell="SELL",
+            quantity="-5",
+            proceeds="400",
+            netCash="400",
+            transactionID="1",
+        )[8:-9]
+        + "</Trades>"
+    )
+    [st] = ibkr.parse(flex(statement(body=body)))
+    assert [r.data["external_id"] for r in st.rows] == ["1", "2"]
 
 
 async def upload_xml(client: AsyncClient, account_id: str, content: bytes, code: int = 201) -> Any:
@@ -484,6 +553,64 @@ async def test_a_split_applies_before_a_same_day_sale(
         Decimal(10),
         Decimal(500),
     )
+
+
+async def test_statement_checks_at_upload_preview_and_commit(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia", broker_account_id="U9990001"))["id"]
+    # Two statements for one account: neither may be dropped silently.
+    error = await upload_xml(client, a, flex(statement(), statement(body="")), 422)
+    assert error["detail"] == "This file has more than one statement for the same IBKR account"
+
+    # Two IBKR lines with one ISIN, one instrument here: compared as a total.
+    gbp = await make_instrument(client, name="Example S&P 500 GBP", currency="GBP", isin=VUSA_ISIN)
+    await make_instrument(client, name="Example S&P 500 USD", currency="USD", isin=VUSA_ISIN)
+    await add_tx(client, a, type="deposit", amount="2000")
+    await add_tx(client, a, type="buy", instrument_id=gbp["id"], quantity="15", amount="-1200")
+    dividend = f"""<CashTransactions>
+      <CashTransaction {VUSA_ATTRS} conid="9990101" type="Dividends" currency="USD"
+          dateTime="20250625" amount="13" transactionID="4001" description="VUSA DIVIDEND" />
+    </CashTransactions>"""
+    two_lines = flex(statement(body=dividend)).replace(
+        b"</OpenPositions>",
+        f'<OpenPosition {VUSA_ATTRS} currency="USD" position="3" levelOfDetail="SUMMARY" />'
+        "</OpenPositions>".encode(),
+    )
+    preview = await upload_xml(client, a, two_lines)
+    warnings = preview["effect"]["warnings"]
+    assert not any("units of" in w for w in warnings), warnings
+    # The USD payment goes to the security's GBP listing, not the USD line.
+    [row] = preview["rows"]
+    assert row["instrument_id"] == gbp["id"], row
+
+    # The account's IBKR ID changed after staging: the statement isn't its own any more.
+    await client.patch(f"/api/accounts/{a}", json={"broker_account_id": "U9990009"})
+    response = await client.post(f"/api/imports/{preview['batch']['id']}/commit", json={})
+    assert response.status_code == 409
+    assert "has changed since it was uploaded" in response.json()["detail"]
+
+    # A statement without an end date can't be reconciled, and says so.
+    await client.patch(f"/api/accounts/{a}", json={"broker_account_id": "U9990001"})
+    undated = EXPORT.replace(b'toDate="20251231"', b"")
+    notes = (await upload_xml(client, a, undated))["effect"]["warnings"]
+    assert (
+        "The statement has no end date (toDate), so it can't be compared with the ledger." in notes
+    )
+
+
+async def test_a_conversion_repeated_in_the_file_still_imports(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    fx = (
+        '<Trade assetCategory="CASH" symbol="GBP.USD" currency="USD" tradeDate="20250701" '
+        'buySell="BUY" quantity="100" proceeds="-125" transactionID="77" />'
+    )
+    preview = await upload_xml(client, a, flex(statement(body=f"<Trades>{fx}{fx}</Trades>")))
+    assert sorted(r["status"] for r in preview["rows"]) == ["duplicate", "duplicate", "new", "new"]
 
 
 async def test_statements_are_routed_by_the_ibkr_account_id(

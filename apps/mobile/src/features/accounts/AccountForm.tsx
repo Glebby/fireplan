@@ -68,7 +68,9 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   };
   // Shown for IBKR accounts, and for accounts that have or had one (so it can be changed or
   // cleared without the field disappearing while it's empty).
-  const savedBrokerId = account?.broker_account_id ?? null;
+  // The value the form opened with (like `brokerId`'s initial state), not the latest prop: a
+  // refetch while the form is open mustn't turn an untouched field into a change.
+  const [savedBrokerId] = useState(account?.broker_account_id ?? null);
   const showBrokerId = provider.integration === "ibkr" || Boolean(savedBrokerId) || Boolean(brokerId.trim());
   const brokerIdValue = brokerId.trim().toUpperCase() || null;
   const valid = !Object.values(errors).some(Boolean);

@@ -25,6 +25,7 @@ from fireplan.schemas.types import format_decimal
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 20_000
+MAX_ABS_VALUE = Decimal(10) ** 14  # amounts, quantities and prices are NUMERIC(20,6)
 
 
 class ImportSource(enum.StrEnum):
@@ -254,6 +255,9 @@ def parse_decimal(text: str | None) -> Decimal | None:
         raise ValueError(f"'{text.strip()}' is not a number") from exc
     if not value.is_finite():
         raise ValueError(f"'{text.strip()}' is not a number")
+    # Stored as NUMERIC(20,6): at most 14 digits before the point.
+    if abs(value) >= MAX_ABS_VALUE:
+        raise ValueError(f"'{text.strip()}' is too large")
     value = -value if negative else value
     return value.quantize(Decimal("0.000001"))
 
@@ -455,13 +459,12 @@ class InstrumentIndex:
         isin = data.get("isin")
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
-            # Prefer the line in the row's currency, then sterling lines.
+            # Prefer the line in the security's listing currency (a payment's currency may
+            # differ, e.g. a USD dividend on a GBP line), then sterling lines.
+            listing = data.get("price_currency") or data.get("currency")
             ranked = sorted(
                 candidates,
-                key=lambda i: (
-                    i.currency != data.get("currency"),
-                    i.currency not in ("GBP", "GBX"),
-                ),
+                key=lambda i: (i.currency != listing, i.currency not in ("GBP", "GBX")),
             )
             return ranked[0].id
         return None
@@ -560,7 +563,19 @@ def _keep_links_whole(
         if data.get("link"):
             groups.setdefault(str(data["link"]), []).append(i)
     for members in groups.values():
-        if len({out[i].status for i in members}) > 1:
-            for i in members:
+        # A leg repeated in the same file is a duplicate of a new leg, not a missing side.
+        new_ids = {
+            parsed[i][0].get("external_id") for i in members if out[i].status is ImportRowStatus.NEW
+        }
+        legs = [
+            i
+            for i in members
+            if not (
+                out[i].status is ImportRowStatus.DUPLICATE
+                and parsed[i][0].get("external_id") in new_ids
+            )
+        ]
+        if len({out[i].status for i in legs}) > 1:
+            for i in legs:
                 if out[i].status is ImportRowStatus.NEW:
                     out[i] = Resolution(ImportRowStatus.ERROR, ORPHAN_LEG, out[i].instrument_id)
