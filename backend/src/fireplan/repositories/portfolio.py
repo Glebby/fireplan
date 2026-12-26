@@ -46,7 +46,8 @@ class ProvidersRepository(HouseholdScopedRepository[Provider]):
     default_order: ClassVar = (func.lower(Provider.name),)
 
     async def get_by_name(self, name: str) -> Provider | None:
-        stmt = self.select().where(func.lower(Provider.name) == name.lower())
+        # Both sides lowered by PostgreSQL, so the check agrees with the unique index.
+        stmt = self.select().where(func.lower(Provider.name) == func.lower(name))
         obj: Provider | None = await self.db.scalar(stmt)
         return obj
 

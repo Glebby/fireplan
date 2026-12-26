@@ -78,6 +78,18 @@ async def test_provider_crud_and_account_link(client: AsyncClient, login_as: Log
     assert unknown.status_code == 422
 
 
+async def test_the_old_free_text_provider_field_is_refused(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    """Outdated clients get a validation error instead of a silently provider-less account."""
+    await login_as(client)
+    old = {"name": "X", "wrapper": "gia", "provider": "Example Broker"}
+    assert (await client.post("/api/accounts", json=old)).status_code == 422
+    account = await make_account(client)
+    patched = await client.patch(f"/api/accounts/{account['id']}", json={"provider": "Example"})
+    assert patched.status_code == 422
+
+
 async def test_races_past_the_checks_get_clean_errors(
     client: AsyncClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch
 ) -> None:

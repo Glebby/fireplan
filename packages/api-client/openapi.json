@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "AccountCreate": {
+        "additionalProperties": false,
         "properties": {
           "currency": {
             "anyOf": [
@@ -292,6 +293,7 @@
         "type": "object"
       },
       "AccountUpdate": {
+        "additionalProperties": false,
         "properties": {
           "currency": {
             "anyOf": [

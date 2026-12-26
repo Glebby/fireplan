@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, field_validator, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from fireplan.models import (
     AccountKind,
@@ -91,6 +91,10 @@ class AccountOut(ApiModel):
 
 
 class AccountCreate(ApiModel):
+    # Unknown fields are refused, so a client still sending the old free-text `provider` gets
+    # a validation error rather than an account without a provider.
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
     name: Name
     wrapper: Wrapper
     kind: AccountKind | None = Field(
@@ -108,6 +112,8 @@ class AccountCreate(ApiModel):
 
 
 class AccountUpdate(ApiModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")  # see AccountCreate
+
     name: Name | None = None
     wrapper: Wrapper | None = None
     kind: AccountKind | None = None

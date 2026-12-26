@@ -135,7 +135,9 @@ export function useCreateProvider() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ProviderCreate) => unwrap(api.POST("/api/providers", { body })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+    // Also after a failure: a 409 means someone else just added that name, and the refreshed
+    // list lets the picker select it.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
   });
 }
 

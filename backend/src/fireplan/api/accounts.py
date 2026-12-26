@@ -137,9 +137,12 @@ async def update_account(
         await _check_owner(db, user.household_id, changes["owner_person_id"])
     if changes.get("provider_id") is not None:
         await _check_provider(db, user.household_id, changes["provider_id"])
+    tags = None
     if (tag_ids := changes.pop("tag_ids", None)) is not None:
-        account.tags = await _tags(db, user.household_id, tag_ids)
+        tags = await _tags(db, user.household_id, tag_ids)
 
+    # Before any change is pending: the queries below would autoflush it outside the guarded
+    # commit (a tag deleted meanwhile would then fail with a 500).
     if (kind := changes.get("kind")) is not None and kind != account.kind:
         # Switching kind would orphan the other kind's data.
         has_data = (
@@ -153,6 +156,8 @@ async def update_account(
                 "Delete the account's transactions or valuations before changing its kind",
             )
 
+    if tags is not None:
+        account.tags = tags
     nullable = {"owner_person_id", "provider_id"}
     for field, value in changes.items():
         if value is None and field not in nullable:
@@ -161,7 +166,7 @@ async def update_account(
     async with _references_still_exist(db):
         await db.commit()
     await db.refresh(account)
-    await db.refresh(account, ["provider"])
+    await db.refresh(account, ["provider", "tags"])
     if "currency" in changes or "kind" in changes:
         await revalue(user.household_id)
     return AccountOut.model_validate(account)
