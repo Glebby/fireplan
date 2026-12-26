@@ -35,6 +35,7 @@ class ImportSource(enum.StrEnum):
     AJBELL_PORTFOLIO = "ajbell_portfolio"
     HL = "hl"
     HL_PORTFOLIO = "hl_portfolio"
+    IBKR = "ibkr"  # Flex Query XML (not a table: see `brokers.ibkr`)
 
 
 SOURCE_GENERIC_CSV = ImportSource.GENERIC_CSV.value
@@ -51,6 +52,7 @@ MAPPING_SOURCE: dict[ImportSource, SymbolSource] = {
     ImportSource.AJBELL_PORTFOLIO: SymbolSource.AJBELL,
     ImportSource.HL: SymbolSource.HL,
     ImportSource.HL_PORTFOLIO: SymbolSource.HL,
+    ImportSource.IBKR: SymbolSource.IBKR,
 }
 
 
@@ -392,6 +394,8 @@ class PlannedTx:
     book_cost: Decimal | None = None
     description: str | None = None
     external_id: str | None = None
+    # Rows with the same link become linked transactions (the two legs of a currency trade).
+    link: str | None = None
 
     def dedupe_hash(self, account_id: uuid.UUID) -> str:
         return ledger.dedupe_hash(
@@ -531,4 +535,24 @@ def resolve(
         if external_id:
             seen_ids.add(external_id)
         out.append(Resolution(ImportRowStatus.NEW, None, instrument_id, digest))
+    _keep_links_whole(parsed, out)
     return out
+
+
+ORPHAN_LEG = "The other side of this currency conversion can't be imported"
+
+
+def _keep_links_whole(
+    parsed: Sequence[tuple[dict[str, Any], str | None]], out: list[Resolution]
+) -> None:
+    """Linked rows (both legs of a conversion) are committed together or not at all: if one
+    isn't new (an error, or already imported), the new ones are errors."""
+    groups: dict[str, list[int]] = {}
+    for i, (data, _) in enumerate(parsed):
+        if data.get("link"):
+            groups.setdefault(str(data["link"]), []).append(i)
+    for members in groups.values():
+        if len({out[i].status for i in members}) > 1:
+            for i in members:
+                if out[i].status is ImportRowStatus.NEW:
+                    out[i] = Resolution(ImportRowStatus.ERROR, ORPHAN_LEG, out[i].instrument_id)

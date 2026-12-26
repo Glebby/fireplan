@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from fireplan.api.accounts import get_account_or_404
+from fireplan.api.accounts import BROKER_ID_TAKEN, get_account_or_404
 from fireplan.api.instruments import HttpDep, LookupDep, online_hit, price_new
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
@@ -45,7 +45,9 @@ from fireplan.models import (
 from fireplan.portfolio import brokers, catalogue, creation, matching, price_check, snapshot
 from fireplan.portfolio import importing as imp
 from fireplan.portfolio import lookup as lk
+from fireplan.portfolio.brokers import ibkr
 from fireplan.portfolio.holdings import TxRow, Valuer, replay, value_state
+from fireplan.portfolio.importing import ParsedRow
 from fireplan.portfolio.service import HouseholdLedger, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
@@ -76,7 +78,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
@@ -115,6 +117,84 @@ async def _stage(
 ) -> None:
     """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
     unmapped instruments online (ADR 0009)."""
+    if options.source is imp.ImportSource.IBKR or (
+        options.source is None and ibkr.is_flex_xml(batch.raw)
+    ):
+        parsed = await _ibkr_statement(db, batch, account)
+    else:
+        parsed = _parse_table(batch, account, options)
+    await ImportBatchesRepository(db, batch.household_id).clear_rows(batch.id)
+    for p in parsed:
+        data = dict(p.data)
+        if p.error:
+            data["parse_error"] = p.error
+        if p.ignored:
+            data["ignored"] = p.ignored
+        db.add(
+            ImportRow(
+                household_id=batch.household_id,
+                batch_id=batch.id,
+                row_number=p.row_number,
+                data=data,
+                status=ImportRowStatus.IGNORED
+                if p.ignored
+                else ImportRowStatus.ERROR
+                if p.error
+                else ImportRowStatus.NEW,
+                message=p.ignored or p.error,
+            )
+        )
+    await db.flush()
+    await _resolve(db, batch)
+    await _look_up_unmapped(db, batch, lookup)
+
+
+async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -> list[ParsedRow]:
+    """The rows of the file's statement for this account (ADR 0008: routed by the IBKR account
+    ID). An account without one takes the ID of a single-statement file, if no other account
+    has it. The statement's positions and cash are kept on the batch for the preview."""
+    try:
+        statements = ibkr.parse(batch.raw)
+    except imp.ImportFileError as exc:
+        raise HTTPException(_422, str(exc)) from exc
+    ids = [s.account_id for s in statements]
+    wanted = account.broker_account_id
+    if wanted is None:
+        if len(statements) > 1:
+            raise HTTPException(
+                _422,
+                f"This file has statements for several IBKR accounts ({', '.join(ids)}). Set "
+                "the IBKR account ID on this account first.",
+            )
+        wanted = ids[0]
+        other = await AccountsRepository(db, batch.household_id).get_by_broker_account_id(wanted)
+        if other is not None:
+            raise HTTPException(
+                _422, f"This statement is for IBKR account {wanted}, which is '{other.name}'."
+            )
+        account.broker_account_id = wanted  # remembered with the upload
+    statement = next((s for s in statements if s.account_id == wanted), None)
+    if statement is None:
+        raise HTTPException(
+            _422,
+            f"This file has no statement for this account's IBKR ID {wanted} (it has "
+            f"{', '.join(ids)}).",
+        )
+    batch.source = imp.ImportSource.IBKR.value
+    batch.options = {
+        "headers": [],
+        "mapping": {},
+        "date_format": None,
+        "statement": {
+            **statement.summary(),
+            "other_accounts": [i for i in ids if i != wanted],
+        },
+    }
+    return statement.rows
+
+
+def _parse_table(batch: ImportBatch, account: Account, options: ImportOptions) -> list[ParsedRow]:
+    """A CSV file: a broker export (detected, or `options.source`) or generic CSV."""
     try:
         prefer = account.provider.integration if account.provider else None
         found = brokers.read_table(batch.raw, options.source, prefer)
@@ -144,30 +224,7 @@ async def _stage(
         "mapping": {k.value: v for k, v in mapping.items()},
         "date_format": options.date_format if fmt is None else None,
     }
-    await ImportBatchesRepository(db, batch.household_id).clear_rows(batch.id)
-    for p in parsed:
-        data = dict(p.data)
-        if p.error:
-            data["parse_error"] = p.error
-        if p.ignored:
-            data["ignored"] = p.ignored
-        db.add(
-            ImportRow(
-                household_id=batch.household_id,
-                batch_id=batch.id,
-                row_number=p.row_number,
-                data=data,
-                status=ImportRowStatus.IGNORED
-                if p.ignored
-                else ImportRowStatus.ERROR
-                if p.error
-                else ImportRowStatus.NEW,
-                message=p.ignored or p.error,
-            )
-        )
-    await db.flush()
-    await _resolve(db, batch)
-    await _look_up_unmapped(db, batch, lookup)
+    return parsed
 
 
 async def _price_new_instruments(
@@ -499,6 +556,7 @@ def _planned(
                     price=_price_for_instrument(d, instrument),
                     description=d.get("description") or d.get("name"),
                     external_id=d.get("external_id"),
+                    link=d.get("link"),
                 ),
             )
         )
@@ -827,6 +885,78 @@ async def _snapshot_notes(db: DbSession, batch: ImportBatch) -> list[str]:
     ]
 
 
+STATEMENT_CASH_TOLERANCE = Decimal("0.01")
+
+
+def _statement_notes(
+    batch: ImportBatch,
+    planned: Sequence[tuple[ImportRow, imp.PlannedTx]],
+    ledger: HouseholdLedger,
+    instruments: dict[uuid.UUID, Instrument],
+    mappings: dict[str, uuid.UUID],
+) -> list[str]:
+    """For a broker statement with positions and cash (IBKR): where the ledger after committing
+    would differ from the broker's own figures on the statement's last day."""
+    info = (batch.options or {}).get("statement")
+    if not info:
+        return []
+    notes: list[str] = []
+    others: list[str] = info.get("other_accounts") or []
+    if others:
+        notes.append(
+            f"The file also has statements for IBKR account{'s' if len(others) > 1 else ''} "
+            f"{', '.join(others)}. Upload it into the fireplan account with that ID as well."
+        )
+    if not info.get("to_date"):
+        return notes
+    on = date.fromisoformat(info["to_date"])
+    when = f"{on:%d %b %Y}"
+    combined = [*ledger.transactions[batch.account_id], *(_tx_row(p) for _, p in planned)]
+    state = replay(combined, ledger.valuer, until=on)
+    index = imp.InstrumentIndex.build(list(instruments.values()), mappings)
+
+    def name(iid: uuid.UUID) -> str:
+        inst = instruments.get(iid)
+        return inst.name if inst else "an instrument"
+
+    reported: set[uuid.UUID] = set()
+    for pos in info.get("positions") or []:
+        quantity = Decimal(pos["quantity"])
+        iid = index.find(pos)
+        if iid is None:
+            label = pos.get("symbol") or pos.get("isin") or pos.get("name") or "an instrument"
+            notes.append(
+                f"IBKR reports {format_decimal(quantity)} units of {label} on {when}, which "
+                "isn't matched to an instrument yet."
+            )
+            continue
+        reported.add(iid)
+        held = state.positions[iid].quantity if iid in state.positions else Decimal(0)
+        if held != quantity:
+            notes.append(
+                f"IBKR reports {format_decimal(quantity)} units of {name(iid)} on {when}; the "
+                f"ledger would have {format_decimal(held)}."
+            )
+    for iid, p in state.positions.items():
+        if p.quantity and iid not in reported:
+            notes.append(
+                f"The ledger would hold {format_decimal(p.quantity)} units of {name(iid)} on "
+                f"{when}, which IBKR doesn't report."
+            )
+    cash: dict[str, str] = info.get("cash") or {}
+    if state.tracks_cash(on):
+        for currency in sorted(set(cash) | set(state.cash)):
+            theirs = Decimal(cash.get(currency, "0"))
+            ours = state.cash.get(currency, Decimal(0))
+            # Under a penny is IBKR's sales tax (VAT on fees), which no imported row carries.
+            if abs(theirs - ours) >= STATEMENT_CASH_TOLERANCE:
+                notes.append(
+                    f"IBKR reports {currency} cash of {format_decimal(theirs)} on {when}; the "
+                    f"ledger would have {format_decimal(ours)}."
+                )
+    return notes
+
+
 async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> ImportPreviewOut:
     """The preview. Online suggestions come from the lookup cache only: providers are called on
     upload, re-staging, "create instruments" and explicit searches, never here."""
@@ -842,8 +972,13 @@ async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> Impo
     )
     effect = None
     if ledger is not None:
-        notes = [*await _snapshot_notes(db, batch), *price_warnings]
-        effect = _effect(batch, rows, _planned(batch, rows, instruments, ledger), ledger, notes)
+        planned = _planned(batch, rows, instruments, ledger)
+        notes = [
+            *await _snapshot_notes(db, batch),
+            *price_warnings,
+            *_statement_notes(batch, planned, ledger, instruments, await _mappings(db, batch)),
+        ]
+        effect = _effect(batch, rows, planned, ledger, notes)
     generic = _source(batch) is imp.ImportSource.GENERIC_CSV
     return ImportPreviewOut(
         batch=await _batch_out(db, batch, rows),
@@ -897,12 +1032,15 @@ async def list_imports(
     return out
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 422: {}})
+@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 409: {}, 422: {}})
 async def upload_import(
     user: CurrentUserDep,
     db: DbSession,
     account_id: Annotated[uuid.UUID, Form()],
-    file: Annotated[UploadFile, File(description="CSV file (UTF-8 or Windows-1252, max 5 MB)")],
+    file: Annotated[
+        UploadFile,
+        File(description="CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB"),
+    ],
     lookup: LookupDep,
     http: HttpDep,
     options: Annotated[str | None, Form(description="ImportOptions as JSON")] = None,
@@ -931,7 +1069,11 @@ async def upload_import(
         )
     )
     await _stage(db, batch, account, opts, lookup)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # another account took the statement's IBKR ID meanwhile
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
     await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
@@ -1184,6 +1326,7 @@ async def commit_import(
     planned = _planned(batch, rows, instruments, ledger)
     repo = TransactionsRepository(db, user.household_id)
     prices = 0
+    links: dict[str, uuid.UUID] = {}
     try:
         for _, p in planned:
             await repo.add(
@@ -1201,6 +1344,7 @@ async def commit_import(
                     external_id=p.external_id,
                     dedupe_hash=p.dedupe_hash(batch.account_id),
                     import_batch_id=batch.id,
+                    link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
                 )
             )
         if _is_snapshot(batch):

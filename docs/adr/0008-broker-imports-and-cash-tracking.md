@@ -149,10 +149,42 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   account form. When detecting an upload's format, the account's integration's formats are tried
   first.
 
+### Interactive Brokers Flex Query XML (agreed with the user on 2026-12-26)
+- **Upload** (`source = ibkr`): an Activity Flex Query in XML, set up as in
+  [`docs/ibkr-flex-setup.md`](../ibkr-flex-setup.md). Detected by its root element
+  (`FlexQueryResponse`), not by a CSV header. Parsed with `defusedxml`, and DTDs are refused.
+- **Routing**: accounts have an optional, household-unique `broker_account_id` (IBKR `U1234567`,
+  migration `0009`). An upload stages the file's statement for that ID. An account without one
+  takes the ID of a single-statement file, unless another account has it. A multi-statement file
+  needs the ID set first. Statements for other IDs in the file are listed in the preview, and
+  each is uploaded into its own account. The scheduled sync (#13) will make one batch per account.
+- **Rows**: trades in STK/FUND → buy/sell with IBKR's `netCash` as the amount (so commission is in
+  the book cost), the price in the trade currency. Currency trades (`assetCategory CASH`, e.g.
+  `GBP.USD`, including automatic conversions) → two **linked `fx` legs**
+  (`external_id <transactionID>:<currency>`). A commission on a currency trade is a fee. Legs are
+  committed together or not at all: if one isn't new, the other is an error. Cash transactions:
+  deposits/withdrawals by sign; broker and bond interest → interest; dividends and payments in lieu
+  → dividend on the instrument; withholding tax → fee on the instrument; other fees and commission
+  adjustments → fee. Corporate actions FS/RS → split, unless the ISIN changes. Cancelled trades are
+  ignored rows. Other asset categories, cash transaction types, corporate actions and transfers are
+  error rows until a sample shows them.
+- **Fees charged and reversed**: IBKR charges and immediately waives some market-data fees (−0.02
+  and +0.02 on the same day, same description). Such pairs are ignored rows. A positive fee left
+  over is an error: a fee is never positive in the ledger.
+- **Dedupe** on IBKR's `transactionID` (`external_id`), so overlapping statements and later syncs
+  don't double-count. Amounts with 7 decimal places (FX proceeds) are rounded half-even to 6.
+- **Instruments** are matched by ISIN and exchange ticker: IBKR's London exchanges (`LSE`,
+  `LSEETF`, ...) are LSE, so `VUSA` on `LSEETF` is Yahoo's `VUSA.L`. Mappings are remembered under
+  `source = ibkr`.
+- **Reconciliation**: the batch keeps the statement's open positions (`SUMMARY` level) and ending
+  cash per currency. The preview compares them with the ledger after committing, on the
+  statement's last day, and warns about each difference. Cash differences under 0.01 are not
+  reported: IBKR's sales tax (VAT on fees, fractions of a penny) is in its cash report but in no
+  row of the query. The user's real statements (2022 to 2026) reconcile exactly otherwise.
+
 ### Other M4 decisions (not built yet)
 - **IBKR Flex** scheduled syncs **auto-commit when every row resolves**, and otherwise stay staged
-  and are flagged. Older history comes from uploaded Flex XML files (same parser, deduped on IBKR
-  IDs).
+  and are flagged. They use the uploaded files' parser.
 - **Instrument merge** has two tools: *merge duplicates* (repoint everything from A to B and
   delete A) and a dated *conversion* A→B with a ratio that carries book cost and isn't a
   contribution (a new linked ledger type).

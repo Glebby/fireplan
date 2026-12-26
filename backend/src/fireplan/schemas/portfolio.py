@@ -31,6 +31,16 @@ Isin = Annotated[
 ]
 Symbol = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)]
+BrokerAccountId = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        to_upper=True,
+        min_length=1,
+        max_length=32,
+        pattern=r"^[A-Za-z0-9_-]+$",
+    ),
+]
 
 # --- tags ---------------------------------------------------------------------------------
 
@@ -83,6 +93,9 @@ class AccountOut(ApiModel):
     wrapper: Wrapper
     kind: AccountKind
     provider: ProviderRefOut | None
+    broker_account_id: str | None = Field(
+        description="The broker's account number (IBKR: U1234567); statements are routed by it."
+    )
     currency: str
     owner_person_id: uuid.UUID | None = Field(description="null = held jointly")
     include_in_planner: bool
@@ -101,6 +114,9 @@ class AccountCreate(ApiModel):
         default=None, description="Defaults to manual for workplace/DB pensions, cash, property."
     )
     provider_id: uuid.UUID | None = None
+    broker_account_id: BrokerAccountId | None = Field(
+        default=None, description="Unique per household. Saved by the first IBKR upload if unset."
+    )
     currency: CurrencyCode | None = Field(
         default=None, description="Defaults to the base currency."
     )
@@ -118,6 +134,7 @@ class AccountUpdate(ApiModel):
     wrapper: Wrapper | None = None
     kind: AccountKind | None = None
     provider_id: uuid.UUID | None = None
+    broker_account_id: BrokerAccountId | None = Field(default=None, description="null clears it")
     currency: CurrencyCode | None = None
     owner_person_id: uuid.UUID | None = None
     include_in_planner: bool | None = None

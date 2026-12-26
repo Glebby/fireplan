@@ -48,6 +48,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
   const [tagIds, setTagIds] = useState<string[]>(account?.tags.map((t) => t.id) ?? []);
   const [planner, setPlanner] = useState(account?.include_in_planner ?? true);
   const [plannerTouched, setPlannerTouched] = useState(Boolean(account));
+  const [brokerId, setBrokerId] = useState(account?.broker_account_id ?? "");
   const [newTag, setNewTag] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
@@ -63,7 +64,10 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
     currency: /^[A-Z]{3}$/.test(currency.trim().toUpperCase()) ? null : "Use a 3-letter code, e.g. GBP.",
     owner: !owner ? "Choose who owns it." : null,
     provider: provider.error,
+    brokerId: /^[A-Za-z0-9_-]{0,32}$/.test(brokerId.trim()) ? null : "Letters and digits only, e.g. U1234567.",
   };
+  // Shown for IBKR accounts, and whenever one is set (so it can be cleared).
+  const showBrokerId = provider.integration === "ibkr" || Boolean(brokerId.trim());
   const valid = !Object.values(errors).some(Boolean);
 
   const submit = async () => {
@@ -79,6 +83,7 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
       name: name.trim(),
       wrapper,
       provider_id: providerId,
+      broker_account_id: brokerId.trim().toUpperCase() || null,
       currency: currency.trim().toUpperCase(),
       owner_person_id: owner === JOINT ? null : owner,
       include_in_planner: planner,
@@ -143,6 +148,18 @@ export function AccountForm({ account, kindLocked = false, onDone }: AccountForm
           className="w-32"
         />
       </View>
+      {showBrokerId ? (
+        <TextField
+          label="IBKR account ID"
+          value={brokerId}
+          onChangeText={(v) => setBrokerId(v.toUpperCase())}
+          maxLength={32}
+          autoCapitalize="characters"
+          placeholder="e.g. U1234567"
+          hint="Which statement in a Flex Query file is this account's. Leave empty: the first upload fills it in."
+          error={submitted ? errors.brokerId : null}
+        />
+      ) : null}
       <SegmentedControl
         label="Tracking"
         options={options(ACCOUNT_KIND_LABELS)}

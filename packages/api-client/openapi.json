@@ -4,6 +4,21 @@
       "AccountCreate": {
         "additionalProperties": false,
         "properties": {
+          "broker_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unique per household. Saved by the first IBKR upload if unset.",
+            "title": "Broker Account Id"
+          },
           "currency": {
             "anyOf": [
               {
@@ -181,6 +196,18 @@
       },
       "AccountOut": {
         "properties": {
+          "broker_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The broker's account number (IBKR: U1234567); statements are routed by it.",
+            "title": "Broker Account Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -246,6 +273,7 @@
           "wrapper",
           "kind",
           "provider",
+          "broker_account_id",
           "currency",
           "owner_person_id",
           "include_in_planner",
@@ -295,6 +323,21 @@
       "AccountUpdate": {
         "additionalProperties": false,
         "properties": {
+          "broker_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null clears it",
+            "title": "Broker Account Id"
+          },
           "currency": {
             "anyOf": [
               {
@@ -673,7 +716,7 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "CSV file (UTF-8 or Windows-1252, max 5 MB)",
+            "description": "CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB",
             "format": "binary",
             "title": "File",
             "type": "string"
@@ -1891,7 +1934,8 @@
           "ajbell",
           "ajbell_portfolio",
           "hl",
-          "hl_portfolio"
+          "hl_portfolio",
+          "ibkr"
         ],
         "title": "ImportSource",
         "type": "string"
@@ -5225,6 +5269,9 @@
             },
             "description": "Successful Response"
           },
+          "409": {
+            "description": "Conflict"
+          },
           "422": {
             "description": "Unprocessable Content"
           }
@@ -6188,6 +6235,9 @@
           },
           "404": {
             "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
           },
           "422": {
             "description": "Unprocessable Content"

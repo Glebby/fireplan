@@ -305,9 +305,9 @@ function ColumnsCard({ preview }: { preview: ImportPreview }) {
         {formatPicker}
         {setOptions.error ? <Notice tone="error" message={setOptions.error.message} /> : null}
         <Text className="text-sm text-slate-600">
-          This broker export has a fixed layout, so there are no columns to match. Instruments are
-          identified by name (and ticker, when the file has one); map each one below and fireplan
-          remembers it for the broker&apos;s next export.
+          {preview.batch.source === "ibkr"
+            ? "An IBKR statement has a fixed layout, so there are no columns to match. Instruments are identified by ISIN and exchange ticker; map any unknown one below and fireplan remembers it. The statement's positions and cash are compared with the ledger under the effect."
+            : "This broker export has a fixed layout, so there are no columns to match. Instruments are identified by name (and ticker, when the file has one); map each one below and fireplan remembers it for the broker's next export."}
         </Text>
       </Card>
     );

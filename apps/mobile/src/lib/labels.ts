@@ -121,6 +121,7 @@ export const IMPORT_SOURCE_LABELS: Record<ImportSource, string> = {
   ajbell_portfolio: "AJ Bell holdings (portfolio)",
   hl: "HL transaction history",
   hl_portfolio: "HL holdings",
+  ibkr: "IBKR Flex Query (XML)",
 };
 
 /** Holdings snapshots are reconciled against the ledger rather than added to it. */

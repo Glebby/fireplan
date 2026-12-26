@@ -53,14 +53,29 @@ async def _check_provider(db: DbSession, household_id: uuid.UUID, provider_id: u
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown provider")
 
 
+BROKER_ID_TAKEN = "Another account already has that broker account ID"
+_BROKER_ID_INDEX = "uq_accounts_household_broker_account_id"
+
+
+async def _check_broker_account_id(
+    db: DbSession, household_id: uuid.UUID, value: str, account_id: uuid.UUID | None = None
+) -> None:
+    other = await AccountsRepository(db, household_id).get_by_broker_account_id(value)
+    if other is not None and other.id != account_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN)
+
+
 @asynccontextmanager
 async def _references_still_exist(db: DbSession) -> AsyncIterator[None]:
     """The owner, provider and tags were checked, but another request may delete one before the
-    commit: the foreign key then fails. Answer 422 like the checks do, not 500."""
+    commit: the foreign key then fails. Answer 422 like the checks do, not 500. (A broker
+    account ID taken meanwhile is a 409, like its check.)"""
     try:
         yield
     except IntegrityError as exc:
         await db.rollback()
+        if _BROKER_ID_INDEX in str(exc.orig):
+            raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Its owner, provider or a tag no longer exists"
         ) from exc
@@ -82,12 +97,14 @@ async def list_accounts(user: CurrentUserDep, db: DbSession) -> list[AccountOut]
     return [AccountOut.model_validate(a) for a in accounts]
 
 
-@router.post("/accounts", status_code=status.HTTP_201_CREATED, responses={422: {}})
+@router.post("/accounts", status_code=status.HTTP_201_CREATED, responses={409: {}, 422: {}})
 async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSession) -> AccountOut:
     if body.owner_person_id is not None:
         await _check_owner(db, user.household_id, body.owner_person_id)
     if body.provider_id is not None:
         await _check_provider(db, user.household_id, body.provider_id)
+    if body.broker_account_id is not None:
+        await _check_broker_account_id(db, user.household_id, body.broker_account_id)
     tags = await _tags(db, user.household_id, body.tag_ids)
     household = await db.get_one(Household, user.household_id)
 
@@ -104,6 +121,7 @@ async def create_account(body: AccountCreate, user: CurrentUserDep, db: DbSessio
         wrapper=body.wrapper,
         kind=kind,
         provider_id=body.provider_id,
+        broker_account_id=body.broker_account_id,
         currency=body.currency or household.base_currency,
         owner_person_id=body.owner_person_id,
         include_in_planner=include,
@@ -137,6 +155,10 @@ async def update_account(
         await _check_owner(db, user.household_id, changes["owner_person_id"])
     if changes.get("provider_id") is not None:
         await _check_provider(db, user.household_id, changes["provider_id"])
+    if changes.get("broker_account_id") is not None:
+        await _check_broker_account_id(
+            db, user.household_id, changes["broker_account_id"], account.id
+        )
     tags = None
     if (tag_ids := changes.pop("tag_ids", None)) is not None:
         tags = await _tags(db, user.household_id, tag_ids)
@@ -158,7 +180,7 @@ async def update_account(
 
     if tags is not None:
         account.tags = tags
-    nullable = {"owner_person_id", "provider_id"}
+    nullable = {"owner_person_id", "provider_id", "broker_account_id"}
     for field, value in changes.items():
         if value is None and field not in nullable:
             continue
