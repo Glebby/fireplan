@@ -39,7 +39,10 @@ export default function LoginScreen() {
   const me = useMe();
   const providers = useProviders();
 
-  if (me.data) return <Redirect href={next as Href} />;
+  // Only a session that is valid now: after a failed re-check (e.g. a 401 once the session
+  // ended), TanStack Query keeps the old user in `me.data`, and redirecting on that would bounce
+  // straight back to the auth gate, which redirects here again, in a loop.
+  if (me.isSuccess) return <Redirect href={next as Href} />;
 
   const errorMessage = params.error
     ? (LOGIN_ERRORS[params.error] ?? "Sign-in failed. Please try again.")
