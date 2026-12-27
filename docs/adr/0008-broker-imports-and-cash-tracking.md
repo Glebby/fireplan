@@ -218,7 +218,9 @@ Some providers export a year at a time, so an import batch holds one or more fil
 - **Overlaps**: rows with a broker ID are one row across files. Rows without one (AJ Bell, HL,
   generic CSV) are deduplicated by content: for each identical row, the batch keeps as many copies
   as the file with the most of them, less those already in the ledger. Overlapping exports count
-  shared rows once, and genuine repeats within one file are kept.
+  shared rows once, and genuine repeats within one file are kept. IBKR fees are paired with
+  their same-day reversals once for the whole batch (each fee by transaction ID), so a charge in
+  one file and its reversal in another are both skipped.
 - **IBKR**: every file is routed by the account's IBKR ID. A first upload into an account without
   one needs every file to be for the same IBKR account. Each statement is compared with the ledger
   after the whole batch, on that statement's own end date, and notes name the file.

@@ -6309,6 +6309,9 @@
           "409": {
             "description": "Conflict"
           },
+          "413": {
+            "description": "Content Too Large"
+          },
           "422": {
             "description": "Unprocessable Content"
           }
@@ -6509,6 +6512,9 @@
           },
           "409": {
             "description": "Conflict"
+          },
+          "413": {
+            "description": "Content Too Large"
           },
           "422": {
             "description": "Unprocessable Content"

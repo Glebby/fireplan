@@ -17,6 +17,7 @@ from fireplan.models import Account, AccountKind, Household, Tag, Wrapper
 from fireplan.repositories.household import PeopleRepository
 from fireplan.repositories.portfolio import (
     AccountsRepository,
+    ImportBatchesRepository,
     ProvidersRepository,
     TagsRepository,
     TransactionsRepository,
@@ -54,7 +55,7 @@ async def _check_provider(db: DbSession, household_id: uuid.UUID, provider_id: u
 
 
 BROKER_ID_TAKEN = "Another account already has that broker account ID"
-_BROKER_ID_INDEX = "uq_accounts_household_broker_account_id"
+BROKER_ID_INDEX = "uq_accounts_household_broker_account_id"
 
 
 async def _check_broker_account_id(
@@ -74,7 +75,7 @@ async def _references_still_exist(db: DbSession) -> AsyncIterator[None]:
         yield
     except IntegrityError as exc:
         await db.rollback()
-        if _BROKER_ID_INDEX in str(exc.orig):
+        if BROKER_ID_INDEX in str(exc.orig):
             raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Its owner, provider or a tag no longer exists"
@@ -203,6 +204,8 @@ async def delete_account(
     """Deletes the account with all its transactions, valuations and imports."""
     repo = AccountsRepository(db, user.household_id)
     account = await get_account_or_404(repo, account_id)
+    # Same lock order as imports (batch, then account), so deleting can't deadlock with one.
+    await ImportBatchesRepository(db, user.household_id).lock_for_account(account.id)
     await repo.delete(account)
     await db.commit()
     await revalue(user.household_id)

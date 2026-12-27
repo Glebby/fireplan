@@ -284,6 +284,30 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
     model = ImportBatch
     default_order: ClassVar = (ImportBatch.created_at.desc(),)
 
+    async def get_locked(self, batch_id: uuid.UUID) -> ImportBatch | None:
+        """The batch, its row locked until the transaction ends (FOR NO KEY UPDATE, which
+        doesn't block inserting its files and rows) and re-read, or None if it's gone."""
+        stmt = (
+            self.select()
+            .where(ImportBatch.id == batch_id)
+            .with_for_update(key_share=True)
+            .execution_options(populate_existing=True)
+        )
+        batch: ImportBatch | None = await self.db.scalar(stmt)
+        return batch
+
+    async def lock_for_account(self, account_id: uuid.UUID) -> None:
+        """Locks the account's batches (before the account is deleted), so an import being
+        committed or edited finishes first: imports lock a batch, then its account."""
+        stmt = (
+            select(ImportBatch.id)
+            .where(ImportBatch.household_id == self.household_id)
+            .where(ImportBatch.account_id == account_id)
+            .order_by(ImportBatch.id)
+            .with_for_update()
+        )
+        await self.db.execute(stmt)
+
     async def rows(self, batch_id: uuid.UUID) -> Sequence[ImportRow]:
         stmt = (
             select(ImportRow)

@@ -3,9 +3,11 @@ data only."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
+from fireplan.api.imports import MAX_UPLOAD_BODY
 from httpx import AsyncClient
 
 from .conftest import LoginAs
@@ -243,6 +245,19 @@ async def test_a_fee_reversed_in_one_file_is_skipped_in_the_other(
         assert {r["status"] for r in preview["rows"]} == {"ignored"}, preview["rows"]
         await client.delete(f"/api/imports/{preview['batch']['id']}")
 
+    # Two identical fees and one reversal: one fee stands, however each file paired them.
+    early = cash_rows(("Other Fees", "-0.02", "51"), ("Other Fees", "0.02", "52"))
+    late = cash_rows(
+        ("Other Fees", "-0.02", "51"), ("Other Fees", "-0.02", "53"), ("Other Fees", "0.02", "52")
+    )
+    for files in (
+        (("early.xml", early), ("late.xml", late)),
+        (("late.xml", late), ("early.xml", early)),
+    ):
+        preview = await post_files(client, a, *files)
+        assert statuses(preview).count("new") == 1, preview["rows"]
+        await client.delete(f"/api/imports/{preview['batch']['id']}")
+
 
 async def test_ledger_copies_count_against_every_file(
     client: AsyncClient, login_as: LoginAs
@@ -321,6 +336,10 @@ async def test_file_limits_and_edits_are_checked(
     response = await client.put(f"/api/imports/{other['id']}/options", json={"source": "ibkr"})
     assert response.status_code == 422
     assert "same format" not in response.json()["detail"]
+    # So do several CSVs: they are all in one format, just not this one.
+    response = await client.put(f"/api/imports/{b}/options", json={"source": "ibkr"})
+    assert response.status_code == 422
+    assert "same format" not in response.json()["detail"]
     # Mixed formats are named readably.
     error = await upload_files(client, a, ("a.csv", EARLY), ("b.xml", EXPORT), code=422)
     assert error["detail"] == (
@@ -333,10 +352,36 @@ async def test_oversized_uploads_are_refused_before_reading(
 ) -> None:
     await login_as(client)
     a = (await make_account(client))["id"]
+    size = MAX_UPLOAD_BODY + 1
     response = await client.post(
         "/api/imports",
         data={"account_id": a},
-        files=[("file", ("big.csv", b"x" * (101 * 1024 * 1024 + 1), "text/csv"))],
+        files=[("file", ("big.csv", b"x" * size, "text/csv"))],
+    )
+    assert response.status_code == 413
+
+    # Without a Content-Length (chunked), it's refused once the limit is passed.
+    async def chunked() -> AsyncIterator[bytes]:
+        yield (
+            b'--b\r\nContent-Disposition: form-data; name="account_id"\r\n\r\n'
+            + a.encode()
+            + b'\r\n--b\r\nContent-Disposition: form-data; name="file"; filename="big.csv"\r\n'
+            b"Content-Type: text/csv\r\n\r\n"
+        )
+        for _ in range(size // (1024 * 1024) + 1):
+            yield b"x" * (1024 * 1024)
+        yield b"\r\n--b--\r\n"
+
+    response = await client.post(
+        "/api/imports",
+        content=chunked(),
+        headers={"Content-Type": "multipart/form-data; boundary=b"},
+    )
+    assert response.status_code == 413
+    # Other files endpoint too.
+    b = (await upload_files(client, a, ("a.csv", EARLY)))["batch"]["id"]
+    response = await client.post(
+        f"/api/imports/{b}/files", files=[("file", ("big.csv", b"x" * size, "text/csv"))]
     )
     assert response.status_code == 413
 

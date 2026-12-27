@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from fireplan.api.accounts import BROKER_ID_TAKEN, get_account_or_404
+from fireplan.api.accounts import BROKER_ID_INDEX, BROKER_ID_TAKEN, get_account_or_404
 from fireplan.api.instruments import HttpDep, LookupDep, online_hit, price_new
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
@@ -80,6 +80,9 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 MAX_FILES = 20  # per import batch
+# An upload request: MAX_FILES files of MAX_BYTES each, plus form overhead. Refused (413) while
+# the body streams in, before it's buffered.
+MAX_UPLOAD_BODY = MAX_FILES * imp.MAX_BYTES + 1024 * 1024
 _SOURCE_LABELS = {
     imp.ImportSource.GENERIC_CSV: "generic CSV",
     imp.ImportSource.AJBELL: "AJ Bell transactions",
@@ -99,15 +102,12 @@ _CATALOGUE_CANDIDATES = [
 async def _get_batch(
     repo: ImportBatchesRepository, batch_id: uuid.UUID, *, lock: bool = False
 ) -> ImportBatch:
-    """The batch; with `lock`, its row is locked until the transaction ends and re-read, so
-    concurrent changes to one batch (adding files, committing) run one at a time. Lock the
-    batch before its account. NO KEY UPDATE doesn't block the KEY SHARE locks taken by
-    inserting its files and rows."""
-    batch = await repo.get(batch_id)
+    """The batch; with `lock`, its row is locked until the transaction ends, so concurrent
+    changes to one batch (adding files, committing, re-resolving) run one at a time. Lock the
+    batch before its account."""
+    batch = await (repo.get_locked(batch_id) if lock else repo.get(batch_id))
     if batch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Import not found")
-    if lock:
-        await repo.db.refresh(batch, with_for_update={"key_share": True})
     return batch
 
 
@@ -141,8 +141,8 @@ async def _stage(
     files = list(await repo.files(batch.id, with_raw=True))
     xml = [ibkr.is_flex_xml(f.raw) for f in files]
     if options.source is imp.ImportSource.IBKR or (options.source is None and any(xml)):
-        # One file in another format gets the parser's own message instead.
-        if len(files) > 1 and not all(xml):
+        # When no file is Flex XML, the parser's own message (for the first file) says so.
+        if any(xml) and not all(xml):
             raise HTTPException(
                 _422, _mixed(files, ["IBKR Flex XML" if x else "not Flex XML" for x in xml])
             )
@@ -162,6 +162,8 @@ async def _stage(
     if len(files) > 1:
         timed = _source(batch) is imp.ImportSource.IBKR
         combined.sort(key=lambda fp: _combined_order(fp[1], timed=timed))  # stable: file order
+        if timed:
+            ibkr.net_reversed_fees(p for _, p in combined)
     await repo.clear_rows(batch.id)
     for n, (f, p) in enumerate(combined, start=1):
         data = dict(p.data)
@@ -1239,7 +1241,12 @@ async def list_imports(
     return out
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 409: {}, 422: {}})
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {}, 409: {}, 413: {}, 422: {}},
+    max_body_size=MAX_UPLOAD_BODY,
+)
 async def upload_import(
     user: CurrentUserDep,
     db: DbSession,
@@ -1319,7 +1326,7 @@ async def _restage(
 def _conflict(exc: IntegrityError) -> HTTPException:
     """A uniqueness clash while staging: another account took the statement's IBKR ID, or
     (rarely) the import changed meanwhile."""
-    if "broker_account_id" in str(exc.orig):
+    if BROKER_ID_INDEX in str(exc.orig):
         return HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN)
     return HTTPException(
         status.HTTP_409_CONFLICT, "The import changed meanwhile: reload it and try again"
@@ -1335,7 +1342,11 @@ def _current_options(batch: ImportBatch) -> ImportOptions:
     )
 
 
-@router.post("/{batch_id}/files", responses={404: {}, 409: {}, 422: {}})
+@router.post(
+    "/{batch_id}/files",
+    responses={404: {}, 409: {}, 413: {}, 422: {}},
+    max_body_size=MAX_UPLOAD_BODY,
+)
 async def add_import_files(
     batch_id: uuid.UUID,
     user: CurrentUserDep,
@@ -1393,10 +1404,14 @@ async def get_import(
 ) -> ImportPreviewOut:
     """The preview, re-resolved against the current ledger and instrument mappings. Online
     suggestions come from earlier lookups only."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id)
     if batch.status in _EDITABLE:
-        await _resolve(db, batch)
-        await db.commit()
+        # Re-resolving rewrites the rows: not while another request re-stages them.
+        batch = await _get_batch(repo, batch_id, lock=True)
+        if batch.status in _EDITABLE:
+            await _resolve(db, batch)
+            await db.commit()
     return await _preview(db, batch, lookup)
 
 
