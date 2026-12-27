@@ -65,16 +65,22 @@ Free-plan private repos can't enforce branch protection, so this is a convention
    uncommitted changes, work in a separate `git worktree` instead of switching its branch.
 3. **Commit** with `type(scope): summary` messages (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`).
    Run the checks above before pushing.
-4. **PR**: `gh pr create`. Use a `type(scope): summary` title. The body says what changed and why, how it
-   was tested, and `Closes #N`. The user's account setting requests Copilot automatically (and again on
-   new pushes); `--reviewer @copilot` fails on this repo, so don't pass it. If Copilot isn't requested,
-   say so in the PR and tell the user.
-5. **Copilot review gates the merge.** Wait for Copilot's review (`gh pr view N --json reviews`; author
-   `copilot-pull-request-reviewer`). Address every comment: fix it on the branch, or reply in the thread
-   explaining why not. Then resolve the thread. If a push triggers a new review, handle its comments too.
-   If no review shows up within ~15 min, say so in the PR and tell the user, and don't merge: the PR waits
-   until a review arrives or the user explicitly says to merge without one.
-6. **Merge**: when CI is green, Copilot has reviewed, and none of its comments is left unaddressed,
+4. **PR**: `gh pr create` (no `--reviewer`). Use a `type(scope): summary` title. The body says what
+   changed and why, how it was tested, and `Closes #N`.
+5. **A code-review subagent gates the merge** (user decision, Dec 2026; it replaces Copilot, which
+   has no review credits left). Start a subagent for an adversarial review of the PR diff
+   (`git diff origin/main...HEAD`):
+   - Give it the issue's context and agreed decisions (not to be relitigated), the key files, and
+     what to hunt for: correctness, data loss, household isolation, concurrency, 500s instead of
+     4xx, bypassable limits, API/client mismatches, frontend bugs and missing tests.
+   - It reviews only: no edits, commits or pushes, and never touches the `fireplan` DB. It may run
+     pytest (which truncates `fireplan_test`) unless that DB is in use for UI testing.
+   - It reports numbered findings with severity, file:line, a failing scenario and a fix.
+
+   Address every finding: fix it on the branch, or explain in a PR comment why not. After a push
+   with fixes, send the same subagent another round on the new commits, until a round has no
+   findings. Summarise the rounds and their outcome in a PR comment.
+6. **Merge**: when CI is green and the latest review round has no unaddressed findings,
    squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need to ask each time. If CI
    fails, fix it on the branch. Don't merge red or skip checks. Then update the local `main` and remove
    any worktree you created.
