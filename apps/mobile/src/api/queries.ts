@@ -42,6 +42,9 @@ export function useLocalLogin() {
     mutationFn: (body: { email: string; password: string }) =>
       unwrap(api.POST("/api/auth/local", { body })),
     onSuccess: (me) => {
+      // Drop anything cached under an earlier session that ended without a logout: it may be
+      // another user's household.
+      queryClient.clear();
       queryClient.setQueryData(queryKeys.me, me);
     },
   });
