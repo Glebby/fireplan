@@ -68,19 +68,24 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 4. **PR**: `gh pr create` (no `--reviewer`). Use a `type(scope): summary` title. The body says what
    changed and why, how it was tested, and `Closes #N`.
 5. **A code-review subagent gates the merge** (user decision, Dec 2026; it replaces Copilot, which
-   has no review credits left). Start a subagent for an adversarial review of the PR diff
-   (`git diff origin/main...HEAD`):
-   - Give it the issue's context and agreed decisions (not to be relitigated), the key files, and
-     what to hunt for: correctness, data loss, household isolation, concurrency, 500s instead of
-     4xx, bypassable limits, API/client mismatches, frontend bugs and missing tests.
+   has no review credits left). Once the PR is open, start a subagent for an adversarial review of
+   its diff:
+   - Give it the checkout path and branch (a worktree, if you use one) and the diff command
+     (`git diff origin/main...HEAD` after `git fetch`).
+   - Give it the issue's context and agreed decisions (not to be relitigated), the key files, the
+     Conventions section above, and what to hunt for: correctness, data loss, household isolation,
+     concurrency, 500s instead of 4xx, bypassable limits, API/client mismatches, frontend bugs and
+     missing tests.
    - It reviews only: no edits, commits or pushes, and never touches the `fireplan` DB. It may run
-     pytest (which truncates `fireplan_test`) unless that DB is in use for UI testing.
+     pytest (which truncates `fireplan_test`), but not while your own checks or a UI test use that DB.
    - It reports numbered findings with severity, file:line, a failing scenario and a fix.
 
-   Address every finding: fix it on the branch, or explain in a PR comment why not. After a push
-   with fixes, send the same subagent another round on the new commits, until a round has no
-   findings. Summarise the rounds and their outcome in a PR comment.
-6. **Merge**: when CI is green and the latest review round has no unaddressed findings,
+   Address every finding: fix it on the branch, or explain in a PR comment why not. Push the fixes,
+   then resume the same subagent (pass its session ID) for another round on the new commits
+   (`git diff <last reviewed commit>..HEAD`), listing any findings you declined and why; it doesn't
+   raise those again unless the reasons are wrong. Repeat until a round has no new findings, then
+   summarise the rounds and their outcome in a PR comment.
+6. **Merge**: when CI is green and the latest review round has no new findings,
    squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need to ask each time. If CI
    fails, fix it on the branch. Don't merge red or skip checks. Then update the local `main` and remove
    any worktree you created.
