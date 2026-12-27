@@ -54,7 +54,9 @@ export function useLogout() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(api.POST("/api/auth/logout")),
-    onSettled: () => {
+    // Only once the server has ended the session: if the request failed, the user is still
+    // signed in (the session cookie is still valid), and the app says so.
+    onSuccess: () => {
       // Drop every cached household query; the next user must not see them.
       queryClient.clear();
     },

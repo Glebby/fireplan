@@ -1,10 +1,10 @@
 import { router, usePathname, type Href } from "expo-router";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useLogout } from "@/api/queries";
-import { Button } from "@/components";
+import { Button, ConfirmDialog } from "@/components";
 import { useCurrentMe } from "@/features/auth/me-context";
 import { cn } from "@/lib/cn";
 
@@ -26,9 +26,34 @@ function isActive(pathname: string, path: string): boolean {
 
 function useSignOut() {
   const logout = useLogout();
+  // A failed logout leaves the session valid: say so, rather than seeming to sign out. The
+  // dialog stays open while retrying.
+  const [failed, setFailed] = useState(false);
   const signOut = () =>
-    logout.mutate(undefined, { onSettled: () => router.replace("/login") });
-  return { signOut, pending: logout.isPending };
+    logout.mutate(undefined, {
+      onSuccess: () => {
+        setFailed(false);
+        router.replace("/login");
+      },
+      onError: () => setFailed(true),
+    });
+  const dialog = (
+    <ConfirmDialog
+      visible={failed}
+      title="Couldn't log out"
+      message="The server didn't confirm the logout, so you're still signed in. Check your connection and try again."
+      confirmLabel="Try again"
+      cancelLabel="Close"
+      loading={logout.isPending}
+      error={logout.error}
+      onConfirm={signOut}
+      onCancel={() => {
+        setFailed(false);
+        logout.reset();
+      }}
+    />
+  );
+  return { signOut, pending: logout.isPending, dialog };
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -39,10 +64,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 function WideShell({ children }: { children: ReactNode }) {
   const me = useCurrentMe();
   const pathname = usePathname();
-  const { signOut, pending } = useSignOut();
+  const { signOut, pending, dialog } = useSignOut();
 
   return (
     <View className="flex-1 flex-row bg-slate-50">
+      {dialog}
       <View
         accessibilityRole="navigation"
         className="w-60 justify-between border-r border-slate-200 bg-white px-4 py-6"
@@ -103,10 +129,11 @@ function WideShell({ children }: { children: ReactNode }) {
 function NarrowShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { signOut, pending } = useSignOut();
+  const { signOut, pending, dialog } = useSignOut();
 
   return (
     <View className="flex-1 bg-slate-50">
+      {dialog}
       <View
         style={{ paddingTop: insets.top }}
         className="flex-row items-center justify-between border-b border-slate-200 bg-white px-4"
