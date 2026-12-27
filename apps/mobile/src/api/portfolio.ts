@@ -444,20 +444,28 @@ export function useImportPreview(id: string) {
   });
 }
 
+export interface UploadFile {
+  name: string;
+  blob: Blob;
+}
+
+/** Form data with each file under the repeated `file` field. */
+function filesForm(files: UploadFile[], fields: Record<string, string> = {}): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, value);
+  for (const f of files) form.append("file", f.blob, f.name);
+  return form;
+}
+
 export function useUploadImport() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ accountId, file, name }: { accountId: string; file: Blob; name: string }) =>
+    mutationFn: ({ accountId, files }: { accountId: string; files: UploadFile[] }) =>
       unwrap(
         api.POST("/api/imports", {
-          // The generated type says `string` for binary fields; FormData carries the Blob.
-          body: { account_id: accountId, file: "" },
-          bodySerializer: () => {
-            const form = new FormData();
-            form.append("account_id", accountId);
-            form.append("file", file, name);
-            return form;
-          },
+          // The generated type says `string` for binary fields; FormData carries the Blobs.
+          body: { account_id: accountId, file: [] },
+          bodySerializer: () => filesForm(files, { account_id: accountId }),
         }),
       ),
     onSuccess: (preview) => {
@@ -487,6 +495,28 @@ function useImportMutation<Vars, Data>(
       if (ledger) invalidateLedger(queryClient);
     },
   });
+}
+
+export function useAddImportFiles(id: string) {
+  return useImportMutation(id, (files: UploadFile[]) =>
+    unwrap(
+      api.POST("/api/imports/{batch_id}/files", {
+        params: { path: { batch_id: id } },
+        body: { file: [] },
+        bodySerializer: () => filesForm(files),
+      }),
+    ),
+  );
+}
+
+export function useRemoveImportFile(id: string) {
+  return useImportMutation(id, (fileId: string) =>
+    unwrap(
+      api.DELETE("/api/imports/{batch_id}/files/{file_id}", {
+        params: { path: { batch_id: id, file_id: fileId } },
+      }),
+    ),
+  );
 }
 
 export function useImportOptions(id: string) {

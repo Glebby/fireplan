@@ -8,12 +8,14 @@ from typing import Any, ClassVar
 from sqlalchemy import Select, delete, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from fireplan.models import (
     Account,
     AccountValuation,
     DailyValuation,
     ImportBatch,
+    ImportFile,
     ImportRow,
     Instrument,
     InstrumentLookup,
@@ -289,6 +291,54 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
             .order_by(ImportRow.row_number)
         )
         return (await self.db.scalars(stmt)).all()
+
+    async def files(self, batch_id: uuid.UUID, *, with_raw: bool = False) -> Sequence[ImportFile]:
+        """The batch's files in upload order (their bytes only when asked: they're large)."""
+        stmt = (
+            select(ImportFile)
+            .where(ImportFile.household_id == self.household_id, ImportFile.batch_id == batch_id)
+            .order_by(ImportFile.position)
+        )
+        if with_raw:
+            stmt = stmt.options(undefer(ImportFile.raw))
+        return (await self.db.scalars(stmt)).all()
+
+    async def file(self, batch_id: uuid.UUID, file_id: uuid.UUID) -> ImportFile | None:
+        obj: ImportFile | None = await self.db.scalar(
+            select(ImportFile)
+            .options(undefer(ImportFile.raw))
+            .where(
+                ImportFile.household_id == self.household_id,
+                ImportFile.batch_id == batch_id,
+                ImportFile.id == file_id,
+            )
+        )
+        return obj
+
+    async def add_file(self, batch: ImportBatch, filename: str, raw: bytes) -> ImportFile:
+        if batch.household_id != self.household_id:
+            raise PermissionError("object belongs to another household")
+        last = await self.db.scalar(
+            select(func.max(ImportFile.position)).where(
+                ImportFile.household_id == self.household_id, ImportFile.batch_id == batch.id
+            )
+        )
+        obj = ImportFile(
+            household_id=self.household_id,
+            batch_id=batch.id,
+            position=0 if last is None else last + 1,
+            filename=filename,
+            raw=raw,
+        )
+        self.db.add(obj)
+        await self.db.flush()
+        return obj
+
+    async def delete_file(self, obj: ImportFile) -> None:
+        if obj.household_id != self.household_id:
+            raise PermissionError("object belongs to another household")
+        await self.db.delete(obj)
+        await self.db.flush()
 
     async def clear_rows(self, batch_id: uuid.UUID) -> None:
         await self.db.execute(

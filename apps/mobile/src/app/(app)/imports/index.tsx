@@ -28,15 +28,15 @@ export default function ImportsScreen() {
   const imports = useImports();
   const upload = useUploadImport();
   const [accountId, setAccountId] = useState("");
-  const [file, setFile] = useState<PickedFile | null>(null);
+  const [files, setFiles] = useState<PickedFile[]>([]);
   const ledgerAccounts = (accounts.data ?? []).filter((a) => a.kind === "ledger");
   const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.name ?? "Deleted account";
 
   return (
     <Screen title="Imports" subtitle="Bring in transactions from broker exports. Nothing is added until you commit.">
       <Card
-        title="Upload a file"
-        description="AJ Bell and Hargreaves Lansdown (HL) transaction-history and holdings exports, and Interactive Brokers (IBKR) Flex Query XML statements, are recognised automatically; holdings files and IBKR statements check the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
+        title="Upload files"
+        description="AJ Bell and Hargreaves Lansdown (HL) transaction-history and holdings exports, and Interactive Brokers (IBKR) Flex Query XML statements, are recognised automatically; holdings files and IBKR statements check the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview. Choose several files of one kind (e.g. a year each) to preview and import them together: rows in more than one file are imported once."
       >
         <View className="gap-4">
           <Select
@@ -47,22 +47,22 @@ export default function ImportsScreen() {
             hint={ledgerAccounts.length ? undefined : "Add an account that tracks transactions first."}
           />
           <FilePicker
-            label="File"
+            label="Files"
             accept=".csv,text/csv,.xml,application/xml,text/xml"
-            file={file}
-            onPick={setFile}
-            hint="A CSV export (UTF-8 or Windows-1252) or an IBKR Flex Query XML file, up to 5 MB."
+            files={files}
+            onPick={setFiles}
+            multiple
+            hint="CSV exports (UTF-8 or Windows-1252) or IBKR Flex Query XML files, all of one kind, up to 5 MB each. Holdings exports go one at a time."
           />
           {upload.error ? <Notice tone="error" message={upload.error.message} /> : null}
           <Button
             title="Upload and preview"
             className="self-start"
-            disabled={!accountId || !file}
+            disabled={!accountId || files.length === 0}
             loading={upload.isPending}
             onPress={() =>
-              file &&
               upload.mutate(
-                { accountId, file: file.blob, name: file.name },
+                { accountId, files },
                 { onSuccess: (preview) => router.push(`/imports/${preview.batch.id}`) },
               )
             }
@@ -83,7 +83,7 @@ export default function ImportsScreen() {
               <ListRow
                 key={batch.id}
                 last={index === imports.data.length - 1}
-                title={batch.filename}
+                title={batch.files.length > 1 ? `${batch.filename} + ${batch.files.length - 1} more` : batch.filename}
                 subtitle={`${accountName(batch.account_id)} · ${IMPORT_SOURCE_LABELS[batch.source]} · uploaded ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
                 badges={<Badge label={batch.status} tone={IMPORT_STATUS_TONE[batch.status]} />}
                 actions={

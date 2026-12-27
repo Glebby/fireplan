@@ -207,6 +207,25 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   reported: IBKR's sales tax (VAT on fees, fractions of a penny) is in its cash report but in no
   row of the query. The user's real statements (2022 to 2026) reconcile exactly otherwise.
 
+### Several files in one import (#19)
+Some providers export a year at a time, so an import batch holds one or more files
+(`import_files`, each with its original bytes) and has one preview, commit and undo.
+- **One format**: every file must be detected (or set) as the same source; a mixed set is
+  refused. Holdings snapshots (AJ Bell / HL portfolio exports) stay one file per import.
+- **Combined rows**: each file is parsed on its own. With several files, their rows are sorted by
+  date (stable, so in upload order on a tie), with splits first on a day and, for IBKR, by
+  execution time. Each row keeps its file and its row number in that file.
+- **Overlaps**: rows with a broker ID are one row across files. Rows without one (AJ Bell, HL,
+  generic CSV) are deduplicated by content: for each identical row, the batch keeps as many copies
+  as the file with the most of them, less those already in the ledger. Overlapping exports count
+  shared rows once, and genuine repeats within one file are kept.
+- **IBKR**: every file is routed by the account's IBKR ID. A first upload into an account without
+  one needs every file to be for the same IBKR account. Each statement is compared with the ledger
+  after the whole batch, on that statement's own end date, and notes name the file.
+- **Editing**: files can be added (in the batch's format) or removed while the batch is staged;
+  the preview is recalculated. The last file can't be removed: the batch is discarded instead.
+  Limits: 5 MB per file, 20 files and 20,000 rows per batch.
+
 ### Other M4 decisions (not built yet)
 - **IBKR Flex** scheduled syncs **auto-commit when every row resolves**, and otherwise stay staged
   and are flagged. They use the uploaded files' parser.

@@ -707,6 +707,25 @@
         "title": "AuthProviders",
         "type": "object"
       },
+      "Body_add_import_files_api_imports__batch_id__files_post": {
+        "properties": {
+          "file": {
+            "description": "More files in the batch's format (repeat the field)",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "type": "string"
+            },
+            "title": "File",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_import_files_api_imports__batch_id__files_post",
+        "type": "object"
+      },
       "Body_upload_import_api_imports_post": {
         "properties": {
           "account_id": {
@@ -715,11 +734,14 @@
             "type": "string"
           },
           "file": {
-            "contentMediaType": "application/octet-stream",
-            "description": "CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB",
-            "format": "binary",
+            "description": "One or more files of the same format (repeat the field): CSV (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB each, at most 20",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "format": "binary",
+              "type": "string"
+            },
             "title": "File",
-            "type": "string"
+            "type": "array"
           },
           "options": {
             "anyOf": [
@@ -1463,8 +1485,17 @@
             "type": "string"
           },
           "filename": {
+            "description": "The first file's name.",
             "title": "Filename",
             "type": "string"
+          },
+          "files": {
+            "description": "In upload order; one or more.",
+            "items": {
+              "$ref": "#/components/schemas/ImportFileOut"
+            },
+            "title": "Files",
+            "type": "array"
           },
           "id": {
             "format": "uuid",
@@ -1500,6 +1531,7 @@
           "account_id",
           "source",
           "filename",
+          "files",
           "status",
           "created_at",
           "committed_at",
@@ -1652,6 +1684,31 @@
         ],
         "title": "ImportField",
         "type": "string"
+      },
+      "ImportFileOut": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "rows": {
+            "description": "Staged rows from this file.",
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "filename",
+          "rows"
+        ],
+        "title": "ImportFileOut",
+        "type": "object"
       },
       "ImportOptions": {
         "properties": {
@@ -1875,6 +1932,16 @@
             "title": "Data",
             "type": "object"
           },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "file_row": {
+            "description": "The row's number in its own file.",
+            "title": "File Row",
+            "type": "integer"
+          },
           "instrument_id": {
             "anyOf": [
               {
@@ -1899,6 +1966,7 @@
             "title": "Message"
           },
           "row_number": {
+            "description": "Order of the batch's combined rows.",
             "title": "Row Number",
             "type": "integer"
           },
@@ -1908,6 +1976,8 @@
         },
         "required": [
           "row_number",
+          "file_id",
+          "file_row",
           "status",
           "message",
           "instrument_id",
@@ -4949,7 +5019,7 @@
             "title": "Isin"
           },
           "key": {
-            "description": "ISIN, else the symbol, else the name.",
+            "description": "The listing when the file gives one (IBKR), else the ISIN, else the symbol, else the name.",
             "title": "Key",
             "type": "string"
           },
@@ -6210,7 +6280,7 @@
         ]
       },
       "post": {
-        "description": "Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.\nThe format (a broker export or generic CSV) is detected unless `options.source` is given.\nUnknown instruments are looked up online unless the household turned that off (ADR 0009).\nYahoo-priced instruments without prices get their recent closes.",
+        "description": "Stages the files for `account_id` and returns one combined preview. Nothing is committed\nyet. The format (a broker export or generic CSV) is detected unless `options.source` is\ngiven; every file must be in the same one. Rows in several files (overlapping exports) are\nimported once. Unknown instruments are looked up online unless the household turned that\noff (ADR 0009). Yahoo-priced instruments without prices get their recent closes.",
         "operationId": "upload_import_api_imports_post",
         "requestBody": {
           "content": {
@@ -6397,6 +6467,167 @@
         ]
       }
     },
+    "/api/imports/{batch_id}/files": {
+      "post": {
+        "description": "Adds files to a staged batch and returns the recalculated combined preview. They must\nbe in the batch's format.",
+        "operationId": "add_import_files_api_imports__batch_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_import_files_api_imports__batch_id__files_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Add Import Files",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/files/{file_id}": {
+      "delete": {
+        "description": "Removes a file (and its rows) from a staged batch and returns the recalculated preview.\nThe last file can't be removed: discard the import instead.",
+        "operationId": "remove_import_file_api_imports__batch_id__files__file_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Remove Import File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/imports/{batch_id}/files/{file_id}/raw": {
+      "get": {
+        "description": "One of the batch's original uploaded files.",
+        "operationId": "download_file_api_imports__batch_id__files__file_id__raw_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download File",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
     "/api/imports/{batch_id}/instruments": {
       "post": {
         "description": "Creates instruments for unmapped keys (`body.keys`, else those with `create_default`).\nEach is looked up first (ISIN, else exchange ticker, else name; ADR 0009): from the\ncatalogue where the ISIN or ticker is known, else from the best online listing, else named\nafter the file (Yahoo-priced for exchange tickers, else manually) with a guessed split. Keys\nwithout an ISIN are remembered as mappings to the new instruments.",
@@ -6572,7 +6803,7 @@
     },
     "/api/imports/{batch_id}/raw": {
       "get": {
-        "description": "The original uploaded file.",
+        "description": "The batch's first uploaded file (`/files/{file_id}/raw` gives any of them).",
         "operationId": "download_raw_api_imports__batch_id__raw_get",
         "parameters": [
           {

@@ -8,8 +8,10 @@ export interface PickedFile {
 export interface FilePickerProps {
   label: string;
   accept?: string;
-  file: PickedFile | null;
-  onPick: (file: PickedFile | null) => void;
+  /** The chosen files (one at most unless `multiple`). */
+  files: PickedFile[];
+  onPick: (files: PickedFile[]) => void;
+  multiple?: boolean;
   hint?: string;
 }
 
