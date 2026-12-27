@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from fireplan.api.accounts import BROKER_ID_TAKEN, get_account_or_404
+from fireplan.api.accounts import BROKER_ID_INDEX, BROKER_ID_TAKEN, get_account_or_404
 from fireplan.api.instruments import HttpDep, LookupDep, online_hit, price_new
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
@@ -31,6 +31,7 @@ from fireplan.models import (
     Account,
     AccountKind,
     ImportBatch,
+    ImportFile,
     ImportRow,
     ImportRowStatus,
     ImportStatus,
@@ -51,6 +52,7 @@ from fireplan.portfolio.importing import ParsedRow
 from fireplan.portfolio.service import HouseholdLedger, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
+    BatchBusy,
     ImportBatchesRepository,
     InstrumentsRepository,
     PricesRepository,
@@ -73,20 +75,42 @@ from fireplan.schemas import (
     UnmappedInstrumentOut,
     format_decimal,
 )
+from fireplan.schemas.imports import ImportFileOut
 
 router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
+MAX_FILES = 20  # per import batch
+# An upload request: MAX_FILES files of MAX_BYTES each, plus form overhead. Refused (413) while
+# the body streams in, before it's buffered.
+MAX_UPLOAD_BODY = MAX_FILES * imp.MAX_BYTES + 1024 * 1024
+_SOURCE_LABELS = {
+    imp.ImportSource.GENERIC_CSV: "generic CSV",
+    imp.ImportSource.AJBELL: "AJ Bell transactions",
+    imp.ImportSource.AJBELL_PORTFOLIO: "AJ Bell holdings",
+    imp.ImportSource.HL: "HL transactions",
+    imp.ImportSource.HL_PORTFOLIO: "HL holdings",
+    imp.ImportSource.IBKR: "IBKR Flex XML",
+}
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing", "cash_fee")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
 ]
 
 
-async def _get_batch(repo: ImportBatchesRepository, batch_id: uuid.UUID) -> ImportBatch:
-    batch = await repo.get(batch_id)
+async def _get_batch(
+    repo: ImportBatchesRepository,
+    batch_id: uuid.UUID,
+    *,
+    lock: bool = False,
+    nowait: bool = False,
+) -> ImportBatch:
+    """The batch; with `lock`, its row is locked until the transaction ends, so concurrent
+    changes to one batch (adding files, committing, re-resolving) run one at a time. Lock the
+    batch before its account. With `nowait`, raises `BatchBusy` if it's locked."""
+    batch = await (repo.get_locked(batch_id, nowait=nowait) if lock else repo.get(batch_id))
     if batch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Import not found")
     return batch
@@ -115,16 +139,38 @@ def _mapping_source(batch: ImportBatch) -> SymbolSource:
 async def _stage(
     db: DbSession, batch: ImportBatch, account: Account, options: ImportOptions, lookup: lk.Lookup
 ) -> None:
-    """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
-    unmapped instruments online (ADR 0009)."""
-    if options.source is imp.ImportSource.IBKR or (
-        options.source is None and ibkr.is_flex_xml(batch.raw)
-    ):
-        parsed = await _ibkr_statement(db, batch, account)
+    """(Re-)parse the batch's files into staged rows using `options`, then resolve them, looking
+    up unmapped instruments online (ADR 0009). Every file must be in the same format; their rows
+    are combined (in date order when there are several)."""
+    repo = ImportBatchesRepository(db, batch.household_id)
+    files = list(await repo.files(batch.id, with_raw=True))
+    xml = [ibkr.is_flex_xml(f.raw) for f in files]
+    if options.source is imp.ImportSource.IBKR or (options.source is None and any(xml)):
+        # When no file is Flex XML, the parser's own message (for the first file) says so.
+        if any(xml) and not all(xml):
+            raise HTTPException(
+                _422, _mixed(files, ["IBKR Flex XML" if x else "not Flex XML" for x in xml])
+            )
+        per_file = await _ibkr_statements(db, batch, account, files)
     else:
-        parsed = _parse_table(batch, account, options)
-    await ImportBatchesRepository(db, batch.household_id).clear_rows(batch.id)
-    for p in parsed:
+        per_file = _parse_tables(batch, account, options, files)
+    if len(files) > 1 and _is_snapshot(batch):
+        raise HTTPException(
+            _422, "A portfolio export is a snapshot of one day: import one file at a time"
+        )
+    combined = [(f, p) for f, rows in per_file for p in rows]
+    if len(combined) > imp.MAX_ROWS:
+        what = "The files have" if len(files) > 1 else "The statement has"
+        if _source(batch) is not imp.ImportSource.IBKR and len(files) == 1:
+            what = "The file has"
+        raise HTTPException(_422, f"{what} more than {imp.MAX_ROWS:,} rows")
+    if len(files) > 1:
+        timed = _source(batch) is imp.ImportSource.IBKR
+        combined.sort(key=lambda fp: _combined_order(fp[1], timed=timed))  # stable: file order
+        if timed:
+            ibkr.net_reversed_fees(p for _, p in combined)
+    await repo.clear_rows(batch.id)
+    for n, (f, p) in enumerate(combined, start=1):
         data = dict(p.data)
         if p.error:
             data["parse_error"] = p.error
@@ -134,7 +180,9 @@ async def _stage(
             ImportRow(
                 household_id=batch.household_id,
                 batch_id=batch.id,
-                row_number=p.row_number,
+                file_id=f.id,
+                row_number=n,
+                file_row=p.row_number,
                 data=data,
                 status=ImportRowStatus.IGNORED
                 if p.ignored
@@ -149,30 +197,72 @@ async def _stage(
     await _look_up_unmapped(db, batch, lookup)
 
 
-async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -> list[ParsedRow]:
-    """The rows of the file's statement for this account (ADR 0008: routed by the IBKR account
-    ID). An account without one takes the ID of a single-statement file, if no other account
-    has it. The statement's positions and cash are kept on the batch for the preview."""
-    try:
-        statements = ibkr.parse(batch.raw)
-    except imp.ImportFileError as exc:
-        raise HTTPException(_422, str(exc)) from exc
-    ids = [s.account_id for s in statements]
-    if len(set(ids)) < len(ids):
-        raise HTTPException(_422, "This file has more than one statement for the same IBKR account")
+def _mixed(files: Sequence[ImportFile], kinds: Sequence[object]) -> str:
+    names = ", ".join(f"{f.filename} ({k})" for f, k in zip(files, kinds, strict=True))
+    return f"The files must all be in the same format: {names}"
+
+
+def _combined_order(p: ParsedRow, *, timed: bool) -> tuple[str, bool, str]:
+    """Several files' rows by date; on a day, splits first and (IBKR) by execution time, as a
+    single statement is sorted. Rows without a date (errors) come first."""
+    raw = p.data.get("raw") or {}
+    return (
+        str(p.data.get("trade_date") or ""),
+        p.data.get("type") != TransactionType.SPLIT.value,
+        str(raw.get("dateTime", "")) if timed else "",
+    )
+
+
+def _label(files: Sequence[ImportFile], f: ImportFile) -> str:
+    """The file's name, with its position when another file of the batch has the same name
+    (IBKR downloads often do)."""
+    if sum(1 for o in files if o.filename == f.filename) > 1:
+        return f"{f.filename} (#{list(files).index(f) + 1})"
+    return f.filename
+
+
+def _in_file(files: Sequence[ImportFile], f: ImportFile, message: str) -> str:
+    """`message`, naming the file when the batch has several."""
+    return f"{_label(files, f)}: {message}" if len(files) > 1 else message
+
+
+async def _ibkr_statements(
+    db: DbSession, batch: ImportBatch, account: Account, files: Sequence[ImportFile]
+) -> list[tuple[ImportFile, list[ParsedRow]]]:
+    """Each file's statement for this account (ADR 0008: routed by the IBKR account ID). An
+    account without one takes the ID of single-statement files, all for one IBKR account, if
+    no other account has it. Each statement's positions and cash are kept on the batch for the
+    preview."""
+    parsed: list[tuple[ImportFile, list[ibkr.Statement]]] = []
+    for f in files:
+        try:
+            statements = ibkr.parse(f.raw)
+        except imp.ImportFileError as exc:
+            raise HTTPException(_422, _in_file(files, f, str(exc))) from exc
+        ids = [s.account_id for s in statements]
+        if len(set(ids)) < len(ids):
+            raise HTTPException(
+                _422,
+                _in_file(
+                    files, f, "This file has more than one statement for the same IBKR account"
+                ),
+            )
+        parsed.append((f, statements))
+    all_ids = sorted({s.account_id for _, statements in parsed for s in statements})
     # Lock the account, so two first uploads into it can't claim different IBKR IDs. NO KEY
     # UPDATE doesn't conflict with the KEY SHARE locks of rows referencing the account (the
     # new batch), which would deadlock two uploads.
     await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
     wanted = account.broker_account_id
     if wanted is None:
-        if len(statements) > 1:
+        if len(all_ids) > 1:
+            several = "These files have" if len(files) > 1 else "This file has"
             raise HTTPException(
                 _422,
-                f"This file has statements for several IBKR accounts ({', '.join(ids)}). Set "
+                f"{several} statements for several IBKR accounts ({', '.join(all_ids)}). Set "
                 "the IBKR account ID on this account first.",
             )
-        wanted = ids[0]
+        wanted = all_ids[0]
         other = await AccountsRepository(db, batch.household_id).get_by_broker_account_id(wanted)
         if other is not None:
             raise HTTPException(
@@ -184,77 +274,108 @@ async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -
         except IntegrityError as exc:  # another account took it meanwhile
             await db.rollback()
             raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
-    statement = next((s for s in statements if s.account_id == wanted), None)
-    if statement is None:
-        raise HTTPException(
-            _422,
-            f"This file has no statement for this account's IBKR ID {wanted} (it has "
-            f"{', '.join(ids)}).",
-        )
-    if len(statement.rows) > imp.MAX_ROWS:
-        raise HTTPException(_422, f"The statement has more than {imp.MAX_ROWS:,} rows")
+    out: list[tuple[ImportFile, list[ParsedRow]]] = []
+    summaries: list[dict[str, Any]] = []
+    for f, statements in parsed:
+        statement = next((s for s in statements if s.account_id == wanted), None)
+        if statement is None:
+            has = ", ".join(s.account_id for s in statements)
+            raise HTTPException(
+                _422,
+                _in_file(
+                    files,
+                    f,
+                    f"This file has no statement for this account's IBKR ID {wanted} (it has "
+                    f"{has}).",
+                ),
+            )
+        out.append((f, statement.rows))
+        summaries.append({**statement.summary(), "file": _label(files, f)})
     batch.source = imp.ImportSource.IBKR.value
     batch.options = {
         "headers": [],
         "mapping": {},
         "date_format": None,
-        "statement": {
-            **statement.summary(),
-            "other_accounts": [i for i in ids if i != wanted],
-        },
+        # One per file, each compared with the ledger at its own end date.
+        "statements": summaries,
+        "other_accounts": [i for i in all_ids if i != wanted],
     }
-    return statement.rows
+    return out
+
+
+def _statements(batch: ImportBatch) -> list[dict[str, Any]]:
+    """The batch's staged broker statement summaries (batches staged before several files
+    were supported have a single `statement`)."""
+    options = batch.options or {}
+    if "statements" in options:
+        return list(options["statements"])
+    single = options.get("statement")
+    return [single] if single else []
 
 
 async def _check_statement_account(db: DbSession, user: CurrentUser, batch: ImportBatch) -> None:
     """A staged broker statement still belongs to the account: its broker account ID may have
     been changed or cleared since staging. The account stays locked until the commit."""
-    statement = (batch.options or {}).get("statement")
-    if not statement:
+    statements = _statements(batch)
+    if not statements:
         return
     account = await _account(db, user, batch.account_id)
     await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
-    if account.broker_account_id != statement.get("account_id"):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"This statement is for IBKR account {statement.get('account_id')}, but the "
-            "account's IBKR ID has changed since it was uploaded. Re-check the file "
-            "(change the format and back) or discard it.",
-        )
+    for statement in statements:
+        if account.broker_account_id != statement.get("account_id"):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"This statement is for IBKR account {statement.get('account_id')}, but the "
+                "account's IBKR ID has changed since it was uploaded. Re-check the file "
+                "(change the format and back) or discard it.",
+            )
 
 
-def _parse_table(batch: ImportBatch, account: Account, options: ImportOptions) -> list[ParsedRow]:
-    """A CSV file: a broker export (detected, or `options.source`) or generic CSV."""
-    try:
-        prefer = account.provider.integration if account.provider else None
-        found = brokers.read_table(batch.raw, options.source, prefer)
-    except imp.ImportFileError as exc:
-        raise HTTPException(_422, str(exc)) from exc
-    source, headers, table = found.source, found.headers, found.rows
+def _parse_tables(
+    batch: ImportBatch, account: Account, options: ImportOptions, files: Sequence[ImportFile]
+) -> list[tuple[ImportFile, list[ParsedRow]]]:
+    """CSV files: a broker export (detected, or `options.source`) or generic CSV, the same for
+    every file. A generic CSV mapping (given or detected from the first file) applies to all."""
+    prefer = account.provider.integration if account.provider else None
+    found: list[tuple[ImportFile, brokers.Table]] = []
+    for f in files:
+        try:
+            found.append((f, brokers.read_table(f.raw, options.source, prefer)))
+        except imp.ImportFileError as exc:
+            raise HTTPException(_422, _in_file(files, f, str(exc))) from exc
+    sources = [t.source for _, t in found]
+    if len(set(sources)) > 1:
+        raise HTTPException(_422, _mixed(files, [_SOURCE_LABELS.get(s, s.value) for s in sources]))
+    source, first = sources[0], found[0][1]
     fmt = brokers.FORMATS.get(source)
-    if fmt is None:
-        mapping = options.mapping or imp.detect_mapping(headers)
-        unknown = [h for h in mapping.values() if h not in headers]
-        if unknown:
-            raise HTTPException(_422, f"No column named {unknown[0]!r}")
-        parsed = imp.parse_rows(
-            headers,
-            table,
-            mapping,
-            date_format=options.date_format,
-            default_currency=account.currency,
-        )
-    else:
-        if not fmt.matches(headers):
-            raise HTTPException(_422, f"This file isn't in the {source.value} format")
-        mapping, parsed = {}, fmt.parse(headers, table, found.preamble)
+    mapping = (options.mapping or imp.detect_mapping(first.headers)) if fmt is None else {}
+    out: list[tuple[ImportFile, list[ParsedRow]]] = []
+    for f, table in found:
+        if fmt is None:
+            unknown = [h for h in mapping.values() if h not in table.headers]
+            if unknown:
+                raise HTTPException(_422, _in_file(files, f, f"No column named {unknown[0]!r}"))
+            parsed = imp.parse_rows(
+                table.headers,
+                table.rows,
+                mapping,
+                date_format=options.date_format,
+                default_currency=account.currency,
+            )
+        else:
+            if not fmt.matches(table.headers):
+                raise HTTPException(
+                    _422, _in_file(files, f, f"This file isn't in the {source.value} format")
+                )
+            parsed = fmt.parse(table.headers, table.rows, table.preamble)
+        out.append((f, parsed))
     batch.source = source.value
     batch.options = {
-        "headers": headers,
+        "headers": first.headers,
         "mapping": {k.value: v for k, v in mapping.items()},
         "date_format": options.date_format if fmt is None else None,
     }
-    return parsed
+    return out
 
 
 async def _price_new_instruments(
@@ -409,6 +530,7 @@ async def _resolve(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
             index=index,
             existing_hashes=await txs.dedupe_counts(batch.account_id),
             existing_external_ids=await txs.external_ids(batch.account_id),
+            files=[r.file_id for r in rows],
         )
     for row, res in zip(rows, resolutions, strict=True):
         row.status = res.status
@@ -429,11 +551,14 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
         )
     )
     counts = Counter(r.status for r in rows)
+    per_file = Counter(r.file_id for r in rows)
+    files = await ImportBatchesRepository(db, batch.household_id).files(batch.id)
     return ImportBatchOut(
         id=batch.id,
         account_id=batch.account_id,
         source=_source(batch),
         filename=batch.filename,
+        files=[ImportFileOut(id=f.id, filename=f.filename, rows=per_file[f.id]) for f in files],
         status=batch.status,
         created_at=batch.created_at,
         committed_at=batch.committed_at,
@@ -925,18 +1050,39 @@ def _statement_notes(
     instruments: dict[uuid.UUID, Instrument],
     mappings: dict[str, uuid.UUID],
 ) -> list[str]:
-    """For a broker statement with positions and cash (IBKR): where the ledger after committing
-    would differ from the broker's own figures on the statement's last day."""
-    info = (batch.options or {}).get("statement")
-    if not info:
+    """For broker statements with positions and cash (IBKR): where the ledger after committing
+    the whole batch would differ from each statement's own figures on its last day."""
+    statements = _statements(batch)
+    if not statements:
         return []
     notes: list[str] = []
-    others: list[str] = info.get("other_accounts") or []
+    others: list[str] = (
+        (batch.options or {}).get("other_accounts") or statements[0].get("other_accounts") or []
+    )
     if others:
+        files = "files also have" if len(statements) > 1 else "file also has"
         notes.append(
-            f"The file also has statements for IBKR account{'s' if len(others) > 1 else ''} "
-            f"{', '.join(others)}. Upload it into the fireplan account with that ID as well."
+            f"The {files} statements for IBKR account{'s' if len(others) > 1 else ''} "
+            f"{', '.join(others)}. Upload {'them' if len(statements) > 1 else 'it'} into the "
+            "fireplan account with that ID as well."
         )
+    combined = [*ledger.transactions[batch.account_id], *(_tx_row(p) for _, p in planned)]
+    index = imp.InstrumentIndex.build(list(instruments.values()), mappings)
+    for info in statements:
+        prefix = f"{info['file']}: " if len(statements) > 1 and info.get("file") else ""
+        found = _one_statement_notes(info, combined, ledger, instruments, index)
+        notes.extend(prefix + n for n in found)
+    return notes
+
+
+def _one_statement_notes(
+    info: dict[str, Any],
+    combined: list[TxRow],
+    ledger: HouseholdLedger,
+    instruments: dict[uuid.UUID, Instrument],
+    index: imp.InstrumentIndex,
+) -> list[str]:
+    notes: list[str] = []
     untimed: list[str] = info.get("untimed_days") or []
     if untimed:
         days = ", ".join(f"{date.fromisoformat(d):%d %b %Y}" for d in untimed[:5])
@@ -955,9 +1101,7 @@ def _statement_notes(
         return notes
     on = date.fromisoformat(info["to_date"])
     when = f"{on:%d %b %Y}"
-    combined = [*ledger.transactions[batch.account_id], *(_tx_row(p) for _, p in planned)]
     state = replay(combined, ledger.valuer, until=on)
-    index = imp.InstrumentIndex.build(list(instruments.values()), mappings)
 
     def name(iid: uuid.UUID) -> str:
         inst = instruments.get(iid)
@@ -1057,6 +1201,8 @@ async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> Impo
         rows=[
             ImportRowOut(
                 row_number=r.row_number,
+                file_id=r.file_id,
+                file_row=r.file_row,
                 status=r.status,
                 message=r.message,
                 instrument_id=r.instrument_id,
@@ -1100,50 +1246,161 @@ async def list_imports(
     return out
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 409: {}, 422: {}})
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    responses={404: {}, 409: {}, 413: {}, 422: {}},
+    max_body_size=MAX_UPLOAD_BODY,
+)
 async def upload_import(
     user: CurrentUserDep,
     db: DbSession,
     account_id: Annotated[uuid.UUID, Form()],
     file: Annotated[
-        UploadFile,
-        File(description="CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB"),
+        list[UploadFile],
+        File(
+            description="One or more files of the same format (repeat the field): CSV (UTF-8 "
+            f"or Windows-1252) or IBKR Flex XML, max 5 MB each, at most {MAX_FILES}"
+        ),
     ],
     lookup: LookupDep,
     http: HttpDep,
     options: Annotated[str | None, Form(description="ImportOptions as JSON")] = None,
 ) -> ImportPreviewOut:
-    """Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
-    The format (a broker export or generic CSV) is detected unless `options.source` is given.
-    Unknown instruments are looked up online unless the household turned that off (ADR 0009).
-    Yahoo-priced instruments without prices get their recent closes."""
+    """Stages the files for `account_id` and returns one combined preview. Nothing is committed
+    yet. The format (a broker export or generic CSV) is detected unless `options.source` is
+    given; every file must be in the same one. Rows in several files (overlapping exports) are
+    imported once. Unknown instruments are looked up online unless the household turned that
+    off (ADR 0009). Yahoo-priced instruments without prices get their recent closes."""
     account = await _account(db, user, account_id)
     try:
         opts = ImportOptions.model_validate(json.loads(options)) if options else ImportOptions()
     except (ValueError, ValidationError) as exc:
         raise HTTPException(_422, "Invalid import options") from exc
-    raw = await file.read(imp.MAX_BYTES + 1)
-    if len(raw) > imp.MAX_BYTES:
-        raise HTTPException(_422, "The file is larger than 5 MB")
+    uploads = await _read_uploads(file, already=0)
 
-    batch = await ImportBatchesRepository(db, user.household_id).add(
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await repo.add(
         ImportBatch(
             account_id=account.id,
             source=imp.SOURCE_GENERIC_CSV,
-            filename=(file.filename or "upload.csv")[:255],
-            raw=raw,
+            filename=uploads[0][0],
             status=ImportStatus.STAGED,
             created_by_id=user.id,
         )
     )
-    await _stage(db, batch, account, opts, lookup)
+    for name, raw in uploads:
+        await repo.add_file(batch, name, raw)
+    return await _restage(db, batch, account, opts, lookup, http)
+
+
+async def _read_uploads(files: Sequence[UploadFile], *, already: int) -> list[tuple[str, bytes]]:
+    if not files:
+        raise HTTPException(_422, "No file was uploaded")
+    if already + len(files) > MAX_FILES:
+        raise HTTPException(_422, f"An import has at most {MAX_FILES} files")
+    out: list[tuple[str, bytes]] = []
+    for f in files:
+        name = (f.filename or "upload.csv")[:255]
+        raw = await f.read(imp.MAX_BYTES + 1)
+        if len(raw) > imp.MAX_BYTES:
+            raise HTTPException(_422, f"{name} is larger than 5 MB")
+        out.append((name, raw))
+    return out
+
+
+async def _restage(
+    db: DbSession,
+    batch: ImportBatch,
+    account: Account,
+    options: ImportOptions,
+    lookup: lk.Lookup,
+    http: httpx.AsyncClient,
+) -> ImportPreviewOut:
+    """Stages the batch's files and commits, then prices new instruments; the preview."""
+    await _stage(db, batch, account, options, lookup)
     try:
         await db.commit()
-    except IntegrityError as exc:  # another account took the statement's IBKR ID meanwhile
+    except IntegrityError as exc:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
+        raise _conflict(exc) from exc
     await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
+
+
+def _conflict(exc: IntegrityError) -> HTTPException:
+    """A uniqueness clash while staging: another account took the statement's IBKR ID, or
+    (rarely) the import changed meanwhile."""
+    if BROKER_ID_INDEX in str(exc.orig):
+        return HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN)
+    return HTTPException(
+        status.HTTP_409_CONFLICT, "The import changed meanwhile: reload it and try again"
+    )
+
+
+def _current_options(batch: ImportBatch) -> ImportOptions:
+    """The batch's format and generic CSV settings, to re-stage it with other files."""
+    saved = batch.options or {}
+    mapping = {imp.ImportField(k): v for k, v in (saved.get("mapping") or {}).items()}
+    return ImportOptions(
+        source=_source(batch), mapping=mapping or None, date_format=saved.get("date_format")
+    )
+
+
+@router.post(
+    "/{batch_id}/files",
+    responses={404: {}, 409: {}, 413: {}, 422: {}},
+    max_body_size=MAX_UPLOAD_BODY,
+)
+async def add_import_files(
+    batch_id: uuid.UUID,
+    user: CurrentUserDep,
+    db: DbSession,
+    file: Annotated[
+        list[UploadFile], File(description="More files in the batch's format (repeat the field)")
+    ],
+    lookup: LookupDep,
+    http: HttpDep,
+) -> ImportPreviewOut:
+    """Adds files to a staged batch and returns the recalculated combined preview. They must
+    be in the batch's format."""
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id, lock=True)
+    _require_editable(batch)
+    account = await _account(db, user, batch.account_id)
+    uploads = await _read_uploads(file, already=len(await repo.files(batch.id)))
+    for name, raw in uploads:
+        await repo.add_file(batch, name, raw)
+    return await _restage(db, batch, account, _current_options(batch), lookup, http)
+
+
+@router.delete("/{batch_id}/files/{file_id}", responses={404: {}, 409: {}, 422: {}})
+async def remove_import_file(
+    batch_id: uuid.UUID,
+    file_id: uuid.UUID,
+    user: CurrentUserDep,
+    db: DbSession,
+    lookup: LookupDep,
+    http: HttpDep,
+) -> ImportPreviewOut:
+    """Removes a file (and its rows) from a staged batch and returns the recalculated preview.
+    The last file can't be removed: discard the import instead."""
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id, lock=True)
+    _require_editable(batch)
+    target = await repo.file(batch.id, file_id)
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    remaining = [f for f in await repo.files(batch.id) if f.id != target.id]
+    if not remaining:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This is the import's only file: discard the import instead"
+        )
+    account = await _account(db, user, batch.account_id)
+    options = _current_options(batch)
+    await repo.delete_file(target)
+    batch.filename = remaining[0].filename
+    return await _restage(db, batch, account, options, lookup, http)
 
 
 @router.get("/{batch_id}", responses={404: {}})
@@ -1152,10 +1409,20 @@ async def get_import(
 ) -> ImportPreviewOut:
     """The preview, re-resolved against the current ledger and instrument mappings. Online
     suggestions come from earlier lookups only."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id)
     if batch.status in _EDITABLE:
-        await _resolve(db, batch)
-        await db.commit()
+        # Re-resolving rewrites the rows: not while another request changes the batch. Then
+        # (it may be doing online lookups) the stored rows are shown instead of waiting.
+        try:
+            batch = await _get_batch(repo, batch_id, lock=True, nowait=True)
+        except BatchBusy:
+            await db.rollback()
+            batch = await _get_batch(repo, batch_id)
+        else:
+            if batch.status in _EDITABLE:
+                await _resolve(db, batch)
+                await db.commit()
     return await _preview(db, batch, lookup)
 
 
@@ -1170,7 +1437,7 @@ async def set_import_options(
 ) -> ImportPreviewOut:
     """Re-parses the original file with another format, column mapping or date format.
     Without `source`, the batch keeps its current format."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
     account = await _account(db, user, batch.account_id)
     if body.source is None:
@@ -1193,7 +1460,7 @@ async def map_instrument(
     """Remembers that `key` (a symbol, ISIN or name in this kind of import file) means an
     instrument. A catalogue line or online listing is added to the household's instruments
     first if needed (an online one with a guessed asset-class split), with its recent closes."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
     repo = InstrumentsRepository(db, user.household_id)
     if body.catalogue_ticker is not None:
@@ -1340,7 +1607,7 @@ async def create_unmapped_instruments(
     catalogue where the ISIN or ticker is known, else from the best online listing, else named
     after the file (Yahoo-priced for exchange tickers, else manually) with a guessed split. Keys
     without an ISIN are remembered as mappings to the new instruments."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
     rows = list(await ImportBatchesRepository(db, user.household_id).rows(batch.id))
     wanted = set(body.keys) if body and body.keys is not None else None
@@ -1380,7 +1647,7 @@ async def commit_import(
     """Adds the batch's new rows to the ledger. Duplicates and ignored rows are always
     skipped. Queues a refresh (FX, prices with the full history of newly held instruments,
     then revaluation)."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
+    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
     await _check_statement_account(db, user, batch)
     rows = await _resolve(db, batch)
@@ -1495,7 +1762,7 @@ async def undo_import(
 ) -> ImportBatchOut:
     """Removes every transaction this batch created (including any edited since)."""
     repo = ImportBatchesRepository(db, user.household_id)
-    batch = await _get_batch(repo, batch_id)
+    batch = await _get_batch(repo, batch_id, lock=True)
     if batch.status is not ImportStatus.COMMITTED:
         raise HTTPException(status.HTTP_409_CONFLICT, "Only committed imports can be undone")
     await TransactionsRepository(db, user.household_id).delete_batch(batch.id)
@@ -1510,7 +1777,7 @@ async def undo_import(
 async def discard_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
     """Deletes a staged or undone import and its stored file."""
     repo = ImportBatchesRepository(db, user.household_id)
-    batch = await _get_batch(repo, batch_id)
+    batch = await _get_batch(repo, batch_id, lock=True)
     _require_editable(batch)
     await repo.delete(batch)
     await db.commit()
@@ -1519,11 +1786,35 @@ async def discard_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSessio
 
 @router.get("/{batch_id}/raw", responses={404: {}})
 async def download_raw(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
-    """The original uploaded file."""
-    batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
-    safe = "".join(c for c in batch.filename if c.isalnum() or c in "._- ") or "import.csv"
+    """The batch's first uploaded file (`/files/{file_id}/raw` gives any of them)."""
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id)
+    files = await repo.files(batch.id)
+    if not files:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    first = await repo.file(batch.id, files[0].id)
+    assert first is not None
+    return _file_response(first)
+
+
+@router.get("/{batch_id}/files/{file_id}/raw", responses={404: {}})
+async def download_file(
+    batch_id: uuid.UUID, file_id: uuid.UUID, user: CurrentUserDep, db: DbSession
+) -> Response:
+    """One of the batch's original uploaded files."""
+    repo = ImportBatchesRepository(db, user.household_id)
+    batch = await _get_batch(repo, batch_id)
+    f = await repo.file(batch.id, file_id)
+    if f is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
+    return _file_response(f)
+
+
+def _file_response(f: ImportFile) -> Response:
+    safe = "".join(c for c in f.filename if c.isalnum() or c in "._- ") or "import.csv"
+    xml = safe.lower().endswith(".xml")
     return Response(
-        content=batch.raw,
-        media_type="text/csv",
+        content=f.raw,
+        media_type="application/xml" if xml else "text/csv",
         headers={"Content-Disposition": f'attachment; filename="{safe}"'},
     )

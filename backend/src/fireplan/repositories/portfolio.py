@@ -7,13 +7,16 @@ from typing import Any, ClassVar
 
 from sqlalchemy import Select, delete, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from fireplan.models import (
     Account,
     AccountValuation,
     DailyValuation,
     ImportBatch,
+    ImportFile,
     ImportRow,
     Instrument,
     InstrumentLookup,
@@ -26,6 +29,12 @@ from fireplan.models import (
     Transaction,
 )
 from fireplan.repositories.base import HouseholdScopedRepository
+
+_LOCK_NOT_AVAILABLE = "55P03"  # PostgreSQL: FOR UPDATE NOWAIT found the row locked
+
+
+class BatchBusy(Exception):
+    """Another transaction has the import batch locked."""
 
 
 class TagsRepository(HouseholdScopedRepository[Tag]):
@@ -282,6 +291,37 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
     model = ImportBatch
     default_order: ClassVar = (ImportBatch.created_at.desc(),)
 
+    async def get_locked(self, batch_id: uuid.UUID, *, nowait: bool = False) -> ImportBatch | None:
+        """The batch, its row locked until the transaction ends (FOR NO KEY UPDATE, which
+        doesn't block inserting its files and rows) and re-read, or None if it's gone. With
+        `nowait`, raises `BatchBusy` instead of waiting for another transaction's lock (the
+        session must then be rolled back)."""
+        stmt = (
+            self.select()
+            .where(ImportBatch.id == batch_id)
+            .with_for_update(key_share=True, nowait=nowait)
+            .execution_options(populate_existing=True)
+        )
+        try:
+            batch: ImportBatch | None = await self.db.scalar(stmt)
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE:
+                raise BatchBusy from exc
+            raise
+        return batch
+
+    async def lock_for_account(self, account_id: uuid.UUID) -> None:
+        """Locks the account's batches (before the account is deleted), so an import being
+        committed or edited finishes first: imports lock a batch, then its account."""
+        stmt = (
+            select(ImportBatch.id)
+            .where(ImportBatch.household_id == self.household_id)
+            .where(ImportBatch.account_id == account_id)
+            .order_by(ImportBatch.id)
+            .with_for_update()
+        )
+        await self.db.execute(stmt)
+
     async def rows(self, batch_id: uuid.UUID) -> Sequence[ImportRow]:
         stmt = (
             select(ImportRow)
@@ -289,6 +329,54 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
             .order_by(ImportRow.row_number)
         )
         return (await self.db.scalars(stmt)).all()
+
+    async def files(self, batch_id: uuid.UUID, *, with_raw: bool = False) -> Sequence[ImportFile]:
+        """The batch's files in upload order (their bytes only when asked: they're large)."""
+        stmt = (
+            select(ImportFile)
+            .where(ImportFile.household_id == self.household_id, ImportFile.batch_id == batch_id)
+            .order_by(ImportFile.position)
+        )
+        if with_raw:
+            stmt = stmt.options(undefer(ImportFile.raw))
+        return (await self.db.scalars(stmt)).all()
+
+    async def file(self, batch_id: uuid.UUID, file_id: uuid.UUID) -> ImportFile | None:
+        obj: ImportFile | None = await self.db.scalar(
+            select(ImportFile)
+            .options(undefer(ImportFile.raw))
+            .where(
+                ImportFile.household_id == self.household_id,
+                ImportFile.batch_id == batch_id,
+                ImportFile.id == file_id,
+            )
+        )
+        return obj
+
+    async def add_file(self, batch: ImportBatch, filename: str, raw: bytes) -> ImportFile:
+        if batch.household_id != self.household_id:
+            raise PermissionError("object belongs to another household")
+        last = await self.db.scalar(
+            select(func.max(ImportFile.position)).where(
+                ImportFile.household_id == self.household_id, ImportFile.batch_id == batch.id
+            )
+        )
+        obj = ImportFile(
+            household_id=self.household_id,
+            batch_id=batch.id,
+            position=0 if last is None else last + 1,
+            filename=filename,
+            raw=raw,
+        )
+        self.db.add(obj)
+        await self.db.flush()
+        return obj
+
+    async def delete_file(self, obj: ImportFile) -> None:
+        if obj.household_id != self.household_id:
+            raise PermissionError("object belongs to another household")
+        await self.db.delete(obj)
+        await self.db.flush()
 
     async def clear_rows(self, batch_id: uuid.UUID) -> None:
         await self.db.execute(

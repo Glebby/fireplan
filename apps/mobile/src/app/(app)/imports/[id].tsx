@@ -6,6 +6,7 @@ import { Linking, Text, View } from "react-native";
 import { API_BASE_URL } from "@/api/client";
 import {
   useAccounts,
+  useAddImportFiles,
   useCommitImport,
   useCreateImportInstruments,
   useDiscardImport,
@@ -13,6 +14,7 @@ import {
   useImportPreview,
   useInstruments,
   useMapImportInstrument,
+  useRemoveImportFile,
   useUndoImport,
 } from "@/api/portfolio";
 import {
@@ -23,14 +25,18 @@ import {
   ConfirmDialog,
   DataTable,
   ErrorState,
+  FilePicker,
+  ListRow,
   LoadingState,
   Notice,
   Screen,
   SegmentedControl,
   Select,
   Stat,
+  type PickedFile,
 } from "@/components";
 import { rowCount } from "@/features/imports/counts";
+import { uploadProblem } from "@/features/imports/limits";
 import { formatDate } from "@/lib/dates";
 import {
   IMPORT_FIELD_LABELS,
@@ -79,14 +85,107 @@ export default function ImportPreviewScreen() {
   const editable = data.batch.status !== "committed";
 
   return (
-    <Screen title={data.batch.filename} subtitle={`Import into ${account?.name ?? "…"}`}>
+    <Screen title={importTitle(data)} subtitle={`Import into ${account?.name ?? "…"}`}>
       <SummaryCard preview={data} />
+      <FilesCard preview={data} />
       {data.effect ? <EffectCard preview={data} effect={data.effect} /> : null}
       {editable ? <ColumnsCard preview={data} /> : null}
       {editable && data.unmapped.length ? <UnmappedCard preview={data} /> : null}
       {editable && data.mapped.length ? <MappedCard preview={data} /> : null}
       <RowsCard preview={data} />
     </Screen>
+  );
+}
+
+/** Each file's name, with its position when another file has the same name (as the API does). */
+function fileLabels(files: ImportPreview["batch"]["files"]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const f of files) counts.set(f.filename, (counts.get(f.filename) ?? 0) + 1);
+  return new Map(
+    files.map((f, i) => [f.id, (counts.get(f.filename) ?? 0) > 1 ? `${f.filename} (#${i + 1})` : f.filename]),
+  );
+}
+
+function importTitle(preview: ImportPreview): string {
+  const { files, filename } = preview.batch;
+  return files.length > 1 ? `${filename} + ${files.length - 1} more` : filename;
+}
+
+/** The batch's files: download each; while staged, add more of the same kind or remove one. */
+function FilesCard({ preview }: { preview: ImportPreview }) {
+  const { batch } = preview;
+  const add = useAddImportFiles(batch.id);
+  const remove = useRemoveImportFile(batch.id);
+  const [picked, setPicked] = useState<PickedFile[]>([]);
+  const editable = batch.status !== "committed";
+  const canAdd = editable && !SNAPSHOT_SOURCES.has(batch.source);
+  const several = batch.files.length > 1;
+  const labels = fileLabels(batch.files);
+  const problem = uploadProblem(picked, batch.files.length);
+  return (
+    <Card
+      title={several ? `Files (${batch.files.length})` : "File"}
+      description={
+        several
+          ? "The preview combines every file's rows. Rows in more than one file are imported once."
+          : undefined
+      }
+    >
+      <View className="gap-4">
+        <View>
+          {batch.files.map((f, index) => (
+            <ListRow
+              key={f.id}
+              last={index === batch.files.length - 1}
+              title={labels.get(f.id) ?? f.filename}
+              subtitle={`${f.rows} row${f.rows === 1 ? "" : "s"}`}
+              actions={
+                <>
+                  <Button
+                    title="Download"
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => void Linking.openURL(`${API_BASE_URL}/api/imports/${batch.id}/files/${f.id}/raw`)}
+                  />
+                  {editable && several ? (
+                    <Button
+                      title="Remove"
+                      size="sm"
+                      variant="secondary"
+                      loading={remove.isPending && remove.variables === f.id}
+                      onPress={() => remove.mutate(f.id)}
+                    />
+                  ) : null}
+                </>
+              }
+            />
+          ))}
+        </View>
+        {remove.error ? <Notice tone="error" message={remove.error.message} /> : null}
+        {canAdd ? (
+          <View className="gap-3">
+            <FilePicker
+              label="Add files"
+              accept=".csv,text/csv,.xml,application/xml,text/xml"
+              files={picked}
+              onPick={setPicked}
+              multiple
+              hint={`More files in the same format (${IMPORT_SOURCE_LABELS[batch.source]}), e.g. other years.`}
+            />
+            {problem ? <Notice tone="error" message={problem} /> : null}
+            {add.error ? <Notice tone="error" message={add.error.message} /> : null}
+            <Button
+              title="Add to this import"
+              variant="secondary"
+              className="self-start"
+              disabled={picked.length === 0 || problem !== null}
+              loading={add.isPending}
+              onPress={() => add.mutate(picked, { onSuccess: () => setPicked([]) })}
+            />
+          </View>
+        ) : null}
+      </View>
+    </Card>
   );
 }
 
@@ -168,13 +267,6 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
         ) : (
           <Button title="Undo this import" variant="secondary" className="self-start" onPress={() => setConfirm("undo")} />
         )}
-        <Button
-          title="Download original file"
-          variant="ghost"
-          size="sm"
-          className="self-start"
-          onPress={() => void Linking.openURL(`${API_BASE_URL}/api/imports/${batch.id}/raw`)}
-        />
       </View>
       <ConfirmDialog
         visible={confirm !== null}
@@ -182,7 +274,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
         message={
           confirm === "undo"
             ? `This removes the ${batch.transactions} transactions it added, including any you edited since. You can commit it again later.`
-            : "This deletes the staged rows and the stored file."
+            : `This deletes the staged rows and the stored file${batch.files.length > 1 ? "s" : ""}.`
         }
         confirmLabel={confirm === "undo" ? "Undo import" : "Discard"}
         destructive
@@ -625,7 +717,7 @@ function SnapshotRowsCard({ preview }: { preview: ImportPreview }) {
         minWidth={820}
         empty="No rows."
         columns={[
-          { key: "n", title: "#", width: 50, render: (r) => String(r.row_number) },
+          { key: "n", title: "#", width: 50, render: (r) => String(r.file_row) },
           {
             key: "status",
             title: "Status",
@@ -653,6 +745,9 @@ function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
   const instruments = useInstruments();
   const [filter, setFilter] = useState<ImportRowStatus | "all">("all");
   const rows = preview.rows.filter((r) => filter === "all" || r.status === filter);
+  // With several files, rows are in date order across them; each says which file it's from.
+  const several = preview.batch.files.length > 1;
+  const fileNames = fileLabels(preview.batch.files);
   const name = (r: ImportRow) =>
     (r.instrument_id && instruments.data?.find((i) => i.id === r.instrument_id)?.name) ||
     (r.data.name as string | null) ||
@@ -680,10 +775,13 @@ function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
         <DataTable<ImportRow>
           rows={rows.slice(0, 500)}
           rowKey={(r) => String(r.row_number)}
-          minWidth={860}
+          minWidth={several ? 1000 : 860}
           empty="No rows."
           columns={[
-            { key: "n", title: "#", width: 50, render: (r) => String(r.row_number) },
+            ...(several
+              ? [{ key: "file", title: "File", width: 140, render: (r: ImportRow) => fileNames.get(r.file_id) ?? "" }]
+              : []),
+            { key: "n", title: "#", width: 50, render: (r) => String(r.file_row) },
             {
               key: "status",
               title: "Status",

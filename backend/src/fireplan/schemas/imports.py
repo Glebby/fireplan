@@ -37,11 +37,18 @@ class ImportOptions(ApiModel):
         return value
 
 
+class ImportFileOut(ApiModel):
+    id: uuid.UUID
+    filename: str
+    rows: int = Field(description="Staged rows from this file.")
+
+
 class ImportBatchOut(ApiModel):
     id: uuid.UUID
     account_id: uuid.UUID
     source: ImportSource
-    filename: str
+    filename: str = Field(description="The first file's name.")
+    files: list[ImportFileOut] = Field(description="In upload order; one or more.")
     status: ImportStatus
     created_at: datetime
     committed_at: datetime | None
@@ -51,7 +58,9 @@ class ImportBatchOut(ApiModel):
 
 
 class ImportRowOut(ApiModel):
-    row_number: int
+    row_number: int = Field(description="Order of the batch's combined rows.")
+    file_id: uuid.UUID
+    file_row: int = Field(description="The row's number in its own file.")
     status: ImportRowStatus
     message: str | None
     instrument_id: uuid.UUID | None
@@ -84,7 +93,10 @@ class InstrumentSuggestionOut(ApiModel):
 
 
 class UnmappedInstrumentOut(ApiModel):
-    key: str = Field(description="ISIN, else the symbol, else the name.")
+    key: str = Field(
+        description="The listing when the file gives one (IBKR), else the ISIN, else the "
+        "symbol, else the name."
+    )
     isin: str | None
     symbol: str | None
     name: str | None

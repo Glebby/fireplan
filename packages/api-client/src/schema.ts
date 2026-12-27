@@ -317,10 +317,11 @@ export interface paths {
         put?: never;
         /**
          * Upload Import
-         * @description Stages a CSV file for `account_id` and returns the preview. Nothing is committed yet.
-         *     The format (a broker export or generic CSV) is detected unless `options.source` is given.
-         *     Unknown instruments are looked up online unless the household turned that off (ADR 0009).
-         *     Yahoo-priced instruments without prices get their recent closes.
+         * @description Stages the files for `account_id` and returns one combined preview. Nothing is committed
+         *     yet. The format (a broker export or generic CSV) is detected unless `options.source` is
+         *     given; every file must be in the same one. Rows in several files (overlapping exports) are
+         *     imported once. Unknown instruments are looked up online unless the household turned that
+         *     off (ADR 0009). Yahoo-priced instruments without prices get their recent closes.
          */
         post: operations["upload_import_api_imports_post"];
         delete?: never;
@@ -370,6 +371,68 @@ export interface paths {
          *     then revaluation).
          */
         post: operations["commit_import_api_imports__batch_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Import Files
+         * @description Adds files to a staged batch and returns the recalculated combined preview. They must
+         *     be in the batch's format.
+         */
+        post: operations["add_import_files_api_imports__batch_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/files/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Import File
+         * @description Removes a file (and its rows) from a staged batch and returns the recalculated preview.
+         *     The last file can't be removed: discard the import instead.
+         */
+        delete: operations["remove_import_file_api_imports__batch_id__files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/{batch_id}/files/{file_id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download File
+         * @description One of the batch's original uploaded files.
+         */
+        get: operations["download_file_api_imports__batch_id__files__file_id__raw_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -452,7 +515,7 @@ export interface paths {
         };
         /**
          * Download Raw
-         * @description The original uploaded file.
+         * @description The batch's first uploaded file (`/files/{file_id}/raw` gives any of them).
          */
         get: operations["download_raw_api_imports__batch_id__raw_get"];
         put?: never;
@@ -1328,6 +1391,14 @@ export interface components {
             /** Oidc */
             oidc: components["schemas"]["OidcProvider"][];
         };
+        /** Body_add_import_files_api_imports__batch_id__files_post */
+        Body_add_import_files_api_imports__batch_id__files_post: {
+            /**
+             * File
+             * @description More files in the batch's format (repeat the field)
+             */
+            file: string[];
+        };
         /** Body_upload_import_api_imports_post */
         Body_upload_import_api_imports_post: {
             /**
@@ -1337,10 +1408,9 @@ export interface components {
             account_id: string;
             /**
              * File
-             * Format: binary
-             * @description CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB
+             * @description One or more files of the same format (repeat the field): CSV (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB each, at most 20
              */
-            file: string;
+            file: string[];
             /**
              * Options
              * @description ImportOptions as JSON
@@ -1641,8 +1711,16 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Filename */
+            /**
+             * Filename
+             * @description The first file's name.
+             */
             filename: string;
+            /**
+             * Files
+             * @description In upload order; one or more.
+             */
+            files: components["schemas"]["ImportFileOut"][];
             /**
              * Id
              * Format: uuid
@@ -1729,6 +1807,21 @@ export interface components {
          * @enum {string}
          */
         ImportField: "date" | "type" | "isin" | "symbol" | "name" | "quantity" | "price" | "amount" | "currency" | "external_id" | "description";
+        /** ImportFileOut */
+        ImportFileOut: {
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Rows
+             * @description Staged rows from this file.
+             */
+            rows: number;
+        };
         /** ImportOptions */
         ImportOptions: {
             /**
@@ -1813,11 +1906,24 @@ export interface components {
             data: {
                 [key: string]: unknown;
             };
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /**
+             * File Row
+             * @description The row's number in its own file.
+             */
+            file_row: number;
             /** Instrument Id */
             instrument_id: string | null;
             /** Message */
             message: string | null;
-            /** Row Number */
+            /**
+             * Row Number
+             * @description Order of the batch's combined rows.
+             */
             row_number: number;
             status: components["schemas"]["ImportRowStatus"];
         };
@@ -2973,7 +3079,7 @@ export interface components {
             isin: string | null;
             /**
              * Key
-             * @description ISIN, else the symbol, else the name.
+             * @description The listing when the file gives one (IBKR), else the ISIN, else the symbol, else the name.
              */
             key: string;
             /** Name */
@@ -3897,6 +4003,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Unprocessable Content */
             422: {
                 headers: {
@@ -4020,6 +4133,143 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_import_files_api_imports__batch_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_add_import_files_api_imports__batch_id__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_import_file_api_imports__batch_id__files__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    download_file_api_imports__batch_id__files__file_id__raw_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

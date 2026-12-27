@@ -650,6 +650,7 @@ def _cash_transactions(
                     data.update(_instrument(el, securities))
                     _require_security(data)
                 data["type"] = T.FEE.value
+                data["cash_fee"] = True  # paired with reversals again across files
                 row = ParsedRow(0, data)
                 fees.append((row, amount))
                 out.append((day, row))
@@ -661,6 +662,20 @@ def _cash_transactions(
             out.append((day, ParsedRow(0, data, error=str(exc)[:300])))
     _net_reversed_fees(fees)
     return out
+
+
+def net_reversed_fees(rows: Iterable[ParsedRow]) -> None:
+    """Pairs fees with their reversals again over several statements' rows: each statement
+    paired its own, but a charge may be in one file and its reversal in another, or identical
+    charges paired differently. Each fee (by transaction ID) is paired once for the batch."""
+    fees: list[tuple[ParsedRow, Decimal]] = []
+    for row in rows:
+        if row.data.get("cash_fee"):
+            row.ignored = None
+            row.error = None
+            row.data.pop("reverses", None)
+            fees.append((row, Decimal(row.data["amount"])))
+    _net_reversed_fees(fees)
 
 
 def _net_reversed_fees(fees: list[tuple[ParsedRow, Decimal]]) -> None:

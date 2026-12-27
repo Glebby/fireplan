@@ -415,7 +415,8 @@ class Transaction(UUIDPrimaryKey, CreatedAt, Base):
 
 
 class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
-    """An uploaded file: staged rows -> preview -> commit -> (optional) undo."""
+    """One or more uploaded files of one format (`files`): staged rows -> one combined preview
+    -> commit -> (optional) undo."""
 
     __tablename__ = "import_batches"
 
@@ -426,8 +427,7 @@ class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
         ForeignKey("accounts.id", ondelete="CASCADE"), index=True
     )
     source: Mapped[str] = mapped_column(String(32))
-    filename: Mapped[str] = mapped_column(String(255))
-    raw: Mapped[bytes] = mapped_column(LargeBinary)  # original bytes, for re-parsing (dec. 51)
+    filename: Mapped[str] = mapped_column(String(255))  # the first file's (shown in lists)
     options: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     status: Mapped[ImportStatus] = mapped_column(str_enum(ImportStatus, "import_status"))
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -444,8 +444,24 @@ class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
     )
 
 
+class ImportFile(UUIDPrimaryKey, Base):
+    """A file of an import batch, with its original bytes for re-parsing (decision 51)."""
+
+    __tablename__ = "import_files"
+    __table_args__ = (UniqueConstraint("batch_id", "position"),)
+
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
+    batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("import_batches.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)  # upload order
+    filename: Mapped[str] = mapped_column(String(255))
+    raw: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+
+
 class ImportRow(UUIDPrimaryKey, Base):
-    """A parsed row of a staged import. `data` holds normalised transaction fields as strings."""
+    """A parsed row of a staged import. `data` holds normalised transaction fields as strings.
+    `row_number` orders the batch's combined rows; `file_row` is the row's number in its file."""
 
     __tablename__ = "import_rows"
     __table_args__ = (UniqueConstraint("batch_id", "row_number"),)
@@ -454,7 +470,11 @@ class ImportRow(UUIDPrimaryKey, Base):
         ForeignKey("households.id", ondelete="CASCADE"), index=True
     )
     batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("import_batches.id", ondelete="CASCADE"))
+    file_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("import_files.id", ondelete="CASCADE"), index=True
+    )
     row_number: Mapped[int] = mapped_column(Integer)
+    file_row: Mapped[int] = mapped_column(Integer)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB)
     status: Mapped[ImportRowStatus] = mapped_column(str_enum(ImportRowStatus, "import_row_status"))
     message: Mapped[str | None] = mapped_column(String(300))

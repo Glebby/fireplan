@@ -523,13 +523,15 @@ def resolve(
     index: InstrumentIndex,
     existing_hashes: dict[str, int],
     existing_external_ids: set[str],
+    files: Sequence[object] | None = None,
 ) -> list[Resolution]:
     """Status for each (data, parse_error) row, in order. Rows whose data carries an `ignored`
-    reason are reported as ignored."""
+    reason are reported as ignored. `files` names each row's file, for batches of several."""
     out: list[Resolution] = []
-    seen_hashes: Counter[str] = Counter()
+    seen_hashes: Counter[tuple[object, str]] = Counter()
+    claimed: Counter[str] = Counter()  # copies of each row the new rows already supply
     seen_ids: set[str] = set()
-    for data, parse_error in parsed:
+    for n, (data, parse_error) in enumerate(parsed):
         reverses = data.get("reverses")
         if reverses and reverses in existing_external_ids:
             out.append(Resolution(ImportRowStatus.ERROR, REVERSED_IN_LEDGER.format(reverses)))
@@ -568,30 +570,45 @@ def resolve(
             currency=data["currency"],
         )
         external_id = data.get("external_id")
-        if external_id and (external_id in existing_external_ids or external_id in seen_ids):
+        if external_id and external_id in existing_external_ids:
             out.append(
                 Resolution(
                     ImportRowStatus.DUPLICATE, "Already imported (same ID)", instrument_id, digest
                 )
             )
             continue
-        # The n-th identical row is a duplicate if the account already has n such rows.
-        occurrence = seen_hashes[digest]
-        seen_hashes[digest] += 1
-        if not external_id and occurrence < existing_hashes.get(digest, 0):
-            out.append(
-                Resolution(
-                    ImportRowStatus.DUPLICATE, "Already in the ledger", instrument_id, digest
-                )
-            )
+        if external_id and external_id in seen_ids:
+            out.append(Resolution(ImportRowStatus.DUPLICATE, SAME_ID, instrument_id, digest))
             continue
-        if external_id:
+        if not external_id:
+            # The n-th identical row of a file is new unless the account already has n such
+            # rows, or another file of the batch already supplied an n-th (overlapping files:
+            # the file with the most copies decides).
+            file = files[n] if files is not None else None
+            occurrence = seen_hashes[(file, digest)]
+            seen_hashes[(file, digest)] += 1
+            if occurrence < existing_hashes.get(digest, 0):
+                out.append(
+                    Resolution(
+                        ImportRowStatus.DUPLICATE, "Already in the ledger", instrument_id, digest
+                    )
+                )
+                continue
+            if occurrence < claimed[digest]:
+                out.append(
+                    Resolution(ImportRowStatus.DUPLICATE, IN_OTHER_FILE, instrument_id, digest)
+                )
+                continue
+            claimed[digest] = occurrence + 1
+        else:
             seen_ids.add(external_id)
         out.append(Resolution(ImportRowStatus.NEW, None, instrument_id, digest))
     _keep_links_whole(parsed, out)
     return out
 
 
+SAME_ID = "Also earlier in this import (same ID)"
+IN_OTHER_FILE = "Also in another file of this import"
 ORPHAN_LEG = "The other side of this currency conversion can't be imported"
 NOT_A_PAIR = "This currency conversion's ID is shared by other rows, so its two sides are unclear"
 # A broker reversed a charge that an earlier import already added (`brokers.ibkr`).

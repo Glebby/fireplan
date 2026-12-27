@@ -183,6 +183,8 @@ async def test_imports_are_isolated(
     instrument = await make_instrument(client)
     preview = await upload(client, account["id"], CSV)
     b = preview["batch"]["id"]
+    [file] = preview["batch"]["files"]
+    f = file["id"]
 
     _, _, token = await create_foreign_household(db)
     async with make_client(app) as intruder:
@@ -197,9 +199,15 @@ async def test_imports_are_isolated(
             ("POST", f"/api/imports/{b}/commit", {}),
             ("POST", f"/api/imports/{b}/undo", None),
             ("DELETE", f"/api/imports/{b}", None),
+            ("GET", f"/api/imports/{b}/files/{f}/raw", None),
+            ("DELETE", f"/api/imports/{b}/files/{f}", None),
         ]:
             response = await intruder.request(method, url, json=body)
             assert response.status_code == 404, (method, url)
+        response = await intruder.post(
+            f"/api/imports/{b}/files", files={"file": ("x.csv", CSV, "text/csv")}
+        )
+        assert response.status_code == 404
         response = await intruder.post(
             "/api/imports",
             data={"account_id": account["id"]},
