@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Modal, Pressable, Text, View } from "react-native";
 
 import { errorMessage } from "@/api/errors";
@@ -32,20 +33,24 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  const titleId = useId();
+  // Escape (web) and the back button (Android) close it too, but not while it's working.
+  const close = loading ? undefined : onCancel;
   return (
-    <Modal visible={visible} transparent animationType={MODAL_ANIMATION} onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType={MODAL_ANIMATION} onRequestClose={() => close?.()}>
       <View className="flex-1 items-center justify-center p-4">
         <Pressable
           accessibilityLabel="Close dialog"
-          onPress={loading ? undefined : onCancel}
+          onPress={close}
           className="absolute inset-0 bg-slate-900/40"
         />
         <View
-          accessibilityRole="alert"
+          role="alertdialog"
           aria-modal
+          aria-labelledby={titleId}
           className="w-full max-w-md gap-4 rounded-xl bg-white p-6 shadow-xl"
         >
-          <Text accessibilityRole="header" className="text-lg font-semibold text-slate-900">
+          <Text nativeID={titleId} accessibilityRole="header" className="text-lg font-semibold text-slate-900">
             {title}
           </Text>
           <Text className="text-base leading-6 text-slate-600">{message}</Text>

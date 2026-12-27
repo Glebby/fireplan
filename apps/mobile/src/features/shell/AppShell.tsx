@@ -48,6 +48,7 @@ function useSignOut() {
       error={logout.error}
       onConfirm={signOut}
       onCancel={() => {
+        if (logout.isPending) return; // Escape / back while retrying: let it finish
         setFailed(false);
         logout.reset();
       }}
@@ -56,19 +57,34 @@ function useSignOut() {
   return { signOut, pending: logout.isPending, dialog };
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
-  const { width } = useWindowDimensions();
-  return width >= WIDE ? <WideShell>{children}</WideShell> : <NarrowShell>{children}</NarrowShell>;
+interface ShellProps {
+  children: ReactNode;
+  signOut: () => void;
+  pending: boolean;
 }
 
-function WideShell({ children }: { children: ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
+  const { width } = useWindowDimensions();
+  // Signing out lives here, not in a shell: resizing across WIDE swaps the shells, which would
+  // lose a logout in progress (its result and failure dialog).
+  const { signOut, pending, dialog } = useSignOut();
+  const Shell = width >= WIDE ? WideShell : NarrowShell;
+  return (
+    <>
+      <Shell signOut={signOut} pending={pending}>
+        {children}
+      </Shell>
+      {dialog}
+    </>
+  );
+}
+
+function WideShell({ children, signOut, pending }: ShellProps) {
   const me = useCurrentMe();
   const pathname = usePathname();
-  const { signOut, pending, dialog } = useSignOut();
 
   return (
     <View className="flex-1 flex-row bg-slate-50">
-      {dialog}
       <View
         accessibilityRole="navigation"
         className="w-60 justify-between border-r border-slate-200 bg-white px-4 py-6"
@@ -126,14 +142,12 @@ function WideShell({ children }: { children: ReactNode }) {
   );
 }
 
-function NarrowShell({ children }: { children: ReactNode }) {
+function NarrowShell({ children, signOut, pending }: ShellProps) {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
-  const { signOut, pending, dialog } = useSignOut();
 
   return (
     <View className="flex-1 bg-slate-50">
-      {dialog}
       <View
         style={{ paddingTop: insets.top }}
         className="flex-row items-center justify-between border-b border-slate-200 bg-white px-4"
