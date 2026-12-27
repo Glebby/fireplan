@@ -463,6 +463,8 @@ export function useUploadImport() {
     onSuccess: (preview) => {
       queryClient.setQueryData(portfolioKeys.importPreview(preview.batch.id), preview);
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports, exact: true });
+      // An IBKR statement may have saved the account's broker account ID.
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
     },
   });
 }
@@ -488,9 +490,15 @@ function useImportMutation<Vars, Data>(
 }
 
 export function useImportOptions(id: string) {
-  return useImportMutation(id, (body: ImportOptions) =>
-    unwrap(api.PUT("/api/imports/{batch_id}/options", { params: { path: { batch_id: id } }, body })),
-  );
+  const queryClient = useQueryClient();
+  return useImportMutation(id, async (body: ImportOptions) => {
+    const preview = await unwrap(
+      api.PUT("/api/imports/{batch_id}/options", { params: { path: { batch_id: id } }, body }),
+    );
+    // Re-staging as an IBKR statement may save the account's broker account ID.
+    void queryClient.invalidateQueries({ queryKey: portfolioKeys.accounts });
+    return preview;
+  });
 }
 
 export function useMapImportInstrument(id: string) {

@@ -11,7 +11,7 @@ import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -21,7 +21,7 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from fireplan.api.accounts import get_account_or_404
+from fireplan.api.accounts import BROKER_ID_TAKEN, get_account_or_404
 from fireplan.api.instruments import HttpDep, LookupDep, online_hit, price_new
 from fireplan.auth.deps import CurrentUser, CurrentUserDep
 from fireplan.auth.service import utcnow
@@ -45,7 +45,9 @@ from fireplan.models import (
 from fireplan.portfolio import brokers, catalogue, creation, matching, price_check, snapshot
 from fireplan.portfolio import importing as imp
 from fireplan.portfolio import lookup as lk
+from fireplan.portfolio.brokers import ibkr
 from fireplan.portfolio.holdings import TxRow, Valuer, replay, value_state
+from fireplan.portfolio.importing import ParsedRow
 from fireplan.portfolio.service import HouseholdLedger, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
@@ -76,7 +78,7 @@ router = APIRouter(prefix="/imports", tags=["imports"])
 
 _422 = status.HTTP_422_UNPROCESSABLE_CONTENT
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
@@ -115,6 +117,114 @@ async def _stage(
 ) -> None:
     """(Re-)parse the raw file into staged rows using `options`, then resolve them, looking up
     unmapped instruments online (ADR 0009)."""
+    if options.source is imp.ImportSource.IBKR or (
+        options.source is None and ibkr.is_flex_xml(batch.raw)
+    ):
+        parsed = await _ibkr_statement(db, batch, account)
+    else:
+        parsed = _parse_table(batch, account, options)
+    await ImportBatchesRepository(db, batch.household_id).clear_rows(batch.id)
+    for p in parsed:
+        data = dict(p.data)
+        if p.error:
+            data["parse_error"] = p.error
+        if p.ignored:
+            data["ignored"] = p.ignored
+        db.add(
+            ImportRow(
+                household_id=batch.household_id,
+                batch_id=batch.id,
+                row_number=p.row_number,
+                data=data,
+                status=ImportRowStatus.IGNORED
+                if p.ignored
+                else ImportRowStatus.ERROR
+                if p.error
+                else ImportRowStatus.NEW,
+                message=p.ignored or p.error,
+            )
+        )
+    await db.flush()
+    await _resolve(db, batch)
+    await _look_up_unmapped(db, batch, lookup)
+
+
+async def _ibkr_statement(db: DbSession, batch: ImportBatch, account: Account) -> list[ParsedRow]:
+    """The rows of the file's statement for this account (ADR 0008: routed by the IBKR account
+    ID). An account without one takes the ID of a single-statement file, if no other account
+    has it. The statement's positions and cash are kept on the batch for the preview."""
+    try:
+        statements = ibkr.parse(batch.raw)
+    except imp.ImportFileError as exc:
+        raise HTTPException(_422, str(exc)) from exc
+    ids = [s.account_id for s in statements]
+    if len(set(ids)) < len(ids):
+        raise HTTPException(_422, "This file has more than one statement for the same IBKR account")
+    # Lock the account, so two first uploads into it can't claim different IBKR IDs. NO KEY
+    # UPDATE doesn't conflict with the KEY SHARE locks of rows referencing the account (the
+    # new batch), which would deadlock two uploads.
+    await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
+    wanted = account.broker_account_id
+    if wanted is None:
+        if len(statements) > 1:
+            raise HTTPException(
+                _422,
+                f"This file has statements for several IBKR accounts ({', '.join(ids)}). Set "
+                "the IBKR account ID on this account first.",
+            )
+        wanted = ids[0]
+        other = await AccountsRepository(db, batch.household_id).get_by_broker_account_id(wanted)
+        if other is not None:
+            raise HTTPException(
+                _422, f"This statement is for IBKR account {wanted}, which is '{other.name}'."
+            )
+        account.broker_account_id = wanted  # remembered with the upload
+        try:
+            await db.flush()
+        except IntegrityError as exc:  # another account took it meanwhile
+            await db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
+    statement = next((s for s in statements if s.account_id == wanted), None)
+    if statement is None:
+        raise HTTPException(
+            _422,
+            f"This file has no statement for this account's IBKR ID {wanted} (it has "
+            f"{', '.join(ids)}).",
+        )
+    if len(statement.rows) > imp.MAX_ROWS:
+        raise HTTPException(_422, f"The statement has more than {imp.MAX_ROWS:,} rows")
+    batch.source = imp.ImportSource.IBKR.value
+    batch.options = {
+        "headers": [],
+        "mapping": {},
+        "date_format": None,
+        "statement": {
+            **statement.summary(),
+            "other_accounts": [i for i in ids if i != wanted],
+        },
+    }
+    return statement.rows
+
+
+async def _check_statement_account(db: DbSession, user: CurrentUser, batch: ImportBatch) -> None:
+    """A staged broker statement still belongs to the account: its broker account ID may have
+    been changed or cleared since staging. The account stays locked until the commit."""
+    statement = (batch.options or {}).get("statement")
+    if not statement:
+        return
+    account = await _account(db, user, batch.account_id)
+    await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
+    if account.broker_account_id != statement.get("account_id"):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"This statement is for IBKR account {statement.get('account_id')}, but the "
+            "account's IBKR ID has changed since it was uploaded. Re-check the file "
+            "(change the format and back) or discard it.",
+        )
+
+
+def _parse_table(batch: ImportBatch, account: Account, options: ImportOptions) -> list[ParsedRow]:
+    """A CSV file: a broker export (detected, or `options.source`) or generic CSV."""
     try:
         prefer = account.provider.integration if account.provider else None
         found = brokers.read_table(batch.raw, options.source, prefer)
@@ -144,30 +254,7 @@ async def _stage(
         "mapping": {k.value: v for k, v in mapping.items()},
         "date_format": options.date_format if fmt is None else None,
     }
-    await ImportBatchesRepository(db, batch.household_id).clear_rows(batch.id)
-    for p in parsed:
-        data = dict(p.data)
-        if p.error:
-            data["parse_error"] = p.error
-        if p.ignored:
-            data["ignored"] = p.ignored
-        db.add(
-            ImportRow(
-                household_id=batch.household_id,
-                batch_id=batch.id,
-                row_number=p.row_number,
-                data=data,
-                status=ImportRowStatus.IGNORED
-                if p.ignored
-                else ImportRowStatus.ERROR
-                if p.error
-                else ImportRowStatus.NEW,
-                message=p.ignored or p.error,
-            )
-        )
-    await db.flush()
-    await _resolve(db, batch)
-    await _look_up_unmapped(db, batch, lookup)
+    return parsed
 
 
 async def _price_new_instruments(
@@ -499,6 +586,7 @@ def _planned(
                     price=_price_for_instrument(d, instrument),
                     description=d.get("description") or d.get("name"),
                     external_id=d.get("external_id"),
+                    link=d.get("link"),
                 ),
             )
         )
@@ -827,6 +915,116 @@ async def _snapshot_notes(db: DbSession, batch: ImportBatch) -> list[str]:
     ]
 
 
+STATEMENT_CASH_TOLERANCE = Decimal("0.01")
+
+
+def _statement_notes(
+    batch: ImportBatch,
+    planned: Sequence[tuple[ImportRow, imp.PlannedTx]],
+    ledger: HouseholdLedger,
+    instruments: dict[uuid.UUID, Instrument],
+    mappings: dict[str, uuid.UUID],
+) -> list[str]:
+    """For a broker statement with positions and cash (IBKR): where the ledger after committing
+    would differ from the broker's own figures on the statement's last day."""
+    info = (batch.options or {}).get("statement")
+    if not info:
+        return []
+    notes: list[str] = []
+    others: list[str] = info.get("other_accounts") or []
+    if others:
+        notes.append(
+            f"The file also has statements for IBKR account{'s' if len(others) > 1 else ''} "
+            f"{', '.join(others)}. Upload it into the fireplan account with that ID as well."
+        )
+    untimed: list[str] = info.get("untimed_days") or []
+    if untimed:
+        days = ", ".join(f"{date.fromisoformat(d):%d %b %Y}" for d in untimed[:5])
+        more = f" and {len(untimed) - 5} more" if len(untimed) > 5 else ""
+        notes.append(
+            f"Some trades on {days}{more} have no execution time, so their order within the day "
+            "(which can change the book cost) is a guess. Add Date/Time to the Flex Query."
+        )
+    problems: dict[str, str] = info.get("problems") or {}
+    for problem in problems.values():
+        notes.append(f"{problem}, so it can't be compared with the ledger.")
+    if not info.get("to_date"):
+        notes.append(
+            "The statement has no end date (toDate), so it can't be compared with the ledger."
+        )
+        return notes
+    on = date.fromisoformat(info["to_date"])
+    when = f"{on:%d %b %Y}"
+    combined = [*ledger.transactions[batch.account_id], *(_tx_row(p) for _, p in planned)]
+    state = replay(combined, ledger.valuer, until=on)
+    index = imp.InstrumentIndex.build(list(instruments.values()), mappings)
+
+    def name(iid: uuid.UUID) -> str:
+        inst = instruments.get(iid)
+        return inst.name if inst else "an instrument"
+
+    positions: list[dict[str, Any]] | None = info.get("positions")
+    cash: dict[str, str] | None = info.get("cash")
+    missing = [
+        label
+        for label, value in (("Open Positions", positions), ("Cash Report", cash))
+        if value is None and label not in problems
+    ]
+    if missing:
+        notes.append(
+            f"The statement has no {' or '.join(missing)} section, so it can't be compared "
+            "with the ledger. Add the section to the Flex Query."
+        )
+    # Summed per instrument: two IBKR lines (e.g. listings sharing an ISIN) may be one here.
+    reported: dict[uuid.UUID, Decimal] = {}
+    for pos in positions or []:
+        quantity = Decimal(pos["quantity"])
+        iid = index.find(pos)
+        if iid is None:
+            label = pos.get("ticker") or pos.get("isin") or pos.get("name") or "an instrument"
+            notes.append(
+                f"IBKR reports {format_decimal(quantity)} units of {label} on {when}, which "
+                "isn't matched to an instrument yet."
+            )
+            continue
+        reported[iid] = reported.get(iid, Decimal(0)) + quantity
+    for iid, quantity in reported.items():
+        held = state.positions[iid].quantity if iid in state.positions else Decimal(0)
+        if held != quantity:
+            notes.append(
+                f"IBKR reports {format_decimal(quantity)} units of {name(iid)} on {when}; the "
+                f"ledger would have {format_decimal(held)}."
+            )
+    for iid, p in state.positions.items():
+        if positions is not None and p.quantity and iid not in reported:
+            notes.append(
+                f"The ledger would hold {format_decimal(p.quantity)} units of {name(iid)} on "
+                f"{when}, which IBKR doesn't report."
+            )
+    if cash is None:
+        return notes
+    if not state.tracks_cash(on):
+        nonzero = sorted(c for c, v in cash.items() if Decimal(v))
+        if nonzero:
+            figures = ", ".join(f"{c} {format_decimal(Decimal(cash[c]))}" for c in nonzero)
+            notes.append(
+                f"IBKR reports cash of {figures} on {when}, but the ledger doesn't track this "
+                "account's cash yet (no deposits before then). Import earlier statements with "
+                "the deposits, or set the cash balance on the account."
+            )
+        return notes
+    for currency in sorted(set(cash) | set(state.cash)):
+        theirs = Decimal(cash.get(currency, "0"))
+        ours = state.cash.get(currency, Decimal(0))
+        # Under a penny is IBKR's sales tax (VAT on fees), which no imported row carries.
+        if abs(theirs - ours) >= STATEMENT_CASH_TOLERANCE:
+            notes.append(
+                f"IBKR reports {currency} cash of {format_decimal(theirs)} on {when}; the "
+                f"ledger would have {format_decimal(ours)}."
+            )
+    return notes
+
+
 async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> ImportPreviewOut:
     """The preview. Online suggestions come from the lookup cache only: providers are called on
     upload, re-staging, "create instruments" and explicit searches, never here."""
@@ -842,8 +1040,13 @@ async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> Impo
     )
     effect = None
     if ledger is not None:
-        notes = [*await _snapshot_notes(db, batch), *price_warnings]
-        effect = _effect(batch, rows, _planned(batch, rows, instruments, ledger), ledger, notes)
+        planned = _planned(batch, rows, instruments, ledger)
+        notes = [
+            *await _snapshot_notes(db, batch),
+            *price_warnings,
+            *_statement_notes(batch, planned, ledger, instruments, await _mappings(db, batch)),
+        ]
+        effect = _effect(batch, rows, planned, ledger, notes)
     generic = _source(batch) is imp.ImportSource.GENERIC_CSV
     return ImportPreviewOut(
         batch=await _batch_out(db, batch, rows),
@@ -897,12 +1100,15 @@ async def list_imports(
     return out
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 422: {}})
+@router.post("", status_code=status.HTTP_201_CREATED, responses={404: {}, 409: {}, 422: {}})
 async def upload_import(
     user: CurrentUserDep,
     db: DbSession,
     account_id: Annotated[uuid.UUID, Form()],
-    file: Annotated[UploadFile, File(description="CSV file (UTF-8 or Windows-1252, max 5 MB)")],
+    file: Annotated[
+        UploadFile,
+        File(description="CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB"),
+    ],
     lookup: LookupDep,
     http: HttpDep,
     options: Annotated[str | None, Form(description="ImportOptions as JSON")] = None,
@@ -931,7 +1137,11 @@ async def upload_import(
         )
     )
     await _stage(db, batch, account, opts, lookup)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:  # another account took the statement's IBKR ID meanwhile
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, BROKER_ID_TAKEN) from exc
     await _price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
@@ -1172,6 +1382,7 @@ async def commit_import(
     then revaluation)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id)
     _require_editable(batch)
+    await _check_statement_account(db, user, batch)
     rows = await _resolve(db, batch)
     blocking = [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
     if blocking and not body.skip_invalid:
@@ -1184,8 +1395,16 @@ async def commit_import(
     planned = _planned(batch, rows, instruments, ledger)
     repo = TransactionsRepository(db, user.household_id)
     prices = 0
+    links: dict[str, uuid.UUID] = {}
+    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
+    # IBKR statement's order within a day (time order, splits first), since a sale before a
+    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
+    # HL files list the newest first, so their rows keep one shared time, as before.
+    in_order = batch.source == imp.ImportSource.IBKR.value
+    created = utcnow()
     try:
-        for _, p in planned:
+        for n, (_, p) in enumerate(planned):
+            order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
             await repo.add(
                 Transaction(
                     account_id=batch.account_id,
@@ -1201,6 +1420,8 @@ async def commit_import(
                     external_id=p.external_id,
                     dedupe_hash=p.dedupe_hash(batch.account_id),
                     import_batch_id=batch.id,
+                    link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
+                    **order,
                 )
             )
         if _is_snapshot(batch):

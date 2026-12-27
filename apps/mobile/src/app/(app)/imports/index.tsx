@@ -33,10 +33,10 @@ export default function ImportsScreen() {
   const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.name ?? "Deleted account";
 
   return (
-    <Screen title="Imports" subtitle="Bring in transactions from CSV exports. Nothing is added until you commit.">
+    <Screen title="Imports" subtitle="Bring in transactions from broker exports. Nothing is added until you commit.">
       <Card
-        title="Upload a CSV"
-        description="AJ Bell and Hargreaves Lansdown (HL) transaction-history and holdings exports are recognised automatically; a holdings file checks the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
+        title="Upload a file"
+        description="AJ Bell and Hargreaves Lansdown (HL) transaction-history and holdings exports, and Interactive Brokers (IBKR) Flex Query XML statements, are recognised automatically; holdings files and IBKR statements check the account's units and cash against the broker's. For other CSVs, columns are matched by name (date, type, ISIN or symbol, quantity, price, amount, currency, ID); you can change the matching in the preview."
       >
         <View className="gap-4">
           <Select
@@ -46,7 +46,13 @@ export default function ImportsScreen() {
             onChange={setAccountId}
             hint={ledgerAccounts.length ? undefined : "Add an account that tracks transactions first."}
           />
-          <FilePicker label="File" accept=".csv,text/csv" file={file} onPick={setFile} hint="UTF-8 or Windows-1252, up to 5 MB." />
+          <FilePicker
+            label="File"
+            accept=".csv,text/csv,.xml,application/xml,text/xml"
+            file={file}
+            onPick={setFile}
+            hint="A CSV export (UTF-8 or Windows-1252) or an IBKR Flex Query XML file, up to 5 MB."
+          />
           {upload.error ? <Notice tone="error" message={upload.error.message} /> : null}
           <Button
             title="Upload and preview"

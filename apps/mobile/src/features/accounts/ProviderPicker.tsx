@@ -77,6 +77,11 @@ export function useProviderChoice(initialId: string) {
     }
   };
 
+  /** The chosen provider's broker integration ("none" for custom providers or none chosen). */
+  const integration = value.startsWith(BUILTIN_PREFIX)
+    ? value.slice(BUILTIN_PREFIX.length)
+    : (providers.data?.find((p) => p.id === value)?.integration ?? "none");
+
   return {
     value,
     setValue,
@@ -90,6 +95,7 @@ export function useProviderChoice(initialId: string) {
     resolve,
     resolving,
     conflict,
+    integration,
   };
 }
 

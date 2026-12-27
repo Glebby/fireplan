@@ -193,6 +193,16 @@ class Provider(UUIDPrimaryKey, CreatedAt, Base):
 
 class Account(UUIDPrimaryKey, CreatedAt, Base):
     __tablename__ = "accounts"
+    # A broker account ID belongs to one account: imports and syncs are routed by it.
+    __table_args__ = (
+        Index(
+            "uq_accounts_household_broker_account_id",
+            "household_id",
+            "broker_account_id",
+            unique=True,
+            postgresql_where=text("broker_account_id IS NOT NULL"),
+        ),
+    )
 
     household_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("households.id", ondelete="CASCADE"), index=True
@@ -203,6 +213,8 @@ class Account(UUIDPrimaryKey, CreatedAt, Base):
     # NO ACTION rather than RESTRICT, so deleting a household (which cascades to both tables in
     # one statement) works. The API refuses to delete a provider that accounts use.
     provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("providers.id"), index=True)
+    # The broker's own account number (IBKR "U1234567"): which statement in a file is this one.
+    broker_account_id: Mapped[str | None] = mapped_column(String(32))
     currency: Mapped[str] = mapped_column(String(3))
     # NULL owner = held jointly by the household's people.
     owner_person_id: Mapped[uuid.UUID | None] = mapped_column(

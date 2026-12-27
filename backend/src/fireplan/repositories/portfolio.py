@@ -72,6 +72,11 @@ class AccountsRepository(HouseholdScopedRepository[Account]):
         )
         return int(await self.db.scalar(stmt) or 0)
 
+    async def get_by_broker_account_id(self, broker_account_id: str) -> Account | None:
+        stmt = self.select().where(Account.broker_account_id == broker_account_id)
+        obj: Account | None = await self.db.scalar(stmt)
+        return obj
+
 
 class InstrumentsRepository(HouseholdScopedRepository[Instrument]):
     model = Instrument

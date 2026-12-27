@@ -13,7 +13,7 @@ import io
 import re
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -25,6 +25,7 @@ from fireplan.schemas.types import format_decimal
 
 MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 20_000
+MAX_ABS_VALUE = Decimal(10) ** 14  # amounts, quantities and prices are NUMERIC(20,6)
 
 
 class ImportSource(enum.StrEnum):
@@ -35,6 +36,7 @@ class ImportSource(enum.StrEnum):
     AJBELL_PORTFOLIO = "ajbell_portfolio"
     HL = "hl"
     HL_PORTFOLIO = "hl_portfolio"
+    IBKR = "ibkr"  # Flex Query XML (not a table: see `brokers.ibkr`)
 
 
 SOURCE_GENERIC_CSV = ImportSource.GENERIC_CSV.value
@@ -51,6 +53,7 @@ MAPPING_SOURCE: dict[ImportSource, SymbolSource] = {
     ImportSource.AJBELL_PORTFOLIO: SymbolSource.AJBELL,
     ImportSource.HL: SymbolSource.HL,
     ImportSource.HL_PORTFOLIO: SymbolSource.HL,
+    ImportSource.IBKR: SymbolSource.IBKR,
 }
 
 
@@ -252,6 +255,9 @@ def parse_decimal(text: str | None) -> Decimal | None:
         raise ValueError(f"'{text.strip()}' is not a number") from exc
     if not value.is_finite():
         raise ValueError(f"'{text.strip()}' is not a number")
+    # Stored as NUMERIC(20,6): at most 14 digits before the point.
+    if abs(value) >= MAX_ABS_VALUE:
+        raise ValueError(f"'{text.strip()}' is too large")
     value = -value if negative else value
     return value.quantize(Decimal("0.000001"))
 
@@ -372,9 +378,10 @@ _UNIT_OR_CASH_TYPES = {
 
 
 def instrument_key(data: dict[str, Any]) -> str | None:
-    """The identifier shown to the user for mapping: the ISIN when present, else the symbol,
+    """The identifier shown to the user for mapping: the listing when the broker gives one
+    (IBKR: lines sharing an ISIN are separate instruments), else the ISIN, else the symbol,
     else the name (some brokers, e.g. AJ Bell, give only a description)."""
-    return data.get("isin") or data.get("symbol") or data.get("name")
+    return data.get("listing") or data.get("isin") or data.get("symbol") or data.get("name")
 
 
 @dataclass(frozen=True)
@@ -392,6 +399,8 @@ class PlannedTx:
     book_cost: Decimal | None = None
     description: str | None = None
     external_id: str | None = None
+    # Rows with the same link become linked transactions (the two legs of a currency trade).
+    link: str | None = None
 
     def dedupe_hash(self, account_id: uuid.UUID) -> str:
         return ledger.dedupe_hash(
@@ -426,6 +435,7 @@ class InstrumentIndex:
     # Remembered mappings (symbol, ISIN or name -> instrument) for the import's source.
     by_mapping: dict[str, uuid.UUID] = field(default_factory=dict)
     by_yahoo: dict[str, uuid.UUID] = field(default_factory=dict)
+    isin_of: dict[uuid.UUID, str] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -435,29 +445,72 @@ class InstrumentIndex:
         for inst in instruments:
             if inst.isin:
                 index.by_isin.setdefault(inst.isin, []).append(inst)
+                index.isin_of[inst.id] = inst.isin
             yahoo = inst.symbol_for(SymbolSource.YAHOO)
             if yahoo:
                 index.by_yahoo.setdefault(yahoo.upper(), inst.id)
         return index
 
     def find(self, data: dict[str, Any]) -> uuid.UUID | None:
-        for key in (data.get("symbol"), data.get("isin"), data.get("name")):
+        isin: str | None = data.get("isin")
+
+        def fits(found: uuid.UUID) -> bool:
+            """A ticker or name match must not contradict the row's ISIN: tickers get reused,
+            and an instrument with that exact ISIN beats one without an ISIN."""
+            if not isin:
+                return True
+            known = self.isin_of.get(found)
+            if known is not None:
+                return known == isin
+            return isin not in self.by_isin
+
+        def mapped(key: str | None) -> uuid.UUID | None:
             if key and key in self.by_mapping:
-                return self.by_mapping[key]
+                found = self.by_mapping[key]
+                if key == isin or fits(found):
+                    return found
+            return None
+
         # An exchange ticker (e.g. AJ Bell's "LSE:VUSA") is an identifier, like an ISIN.
         yahoo = yahoo_symbol(data.get("ticker"), data.get("exchange"))
-        if yahoo and yahoo.upper() in self.by_yahoo:
-            return self.by_yahoo[yahoo.upper()]
-        isin = data.get("isin")
+
+        def by_listing() -> uuid.UUID | None:
+            if yahoo and yahoo.upper() in self.by_yahoo:
+                found = self.by_yahoo[yahoo.upper()]
+                if fits(found):
+                    return found
+            return None
+
+        # A row naming its listing (IBKR) is matched to that line first: an ISIN mapping
+        # (from a row without a listing) mustn't pull another line's trades onto it.
+        listing = data.get("listing")
+        steps: tuple[Callable[[], uuid.UUID | None], ...]
+        if listing:
+            steps = (
+                lambda: mapped(listing),
+                by_listing,
+                lambda: mapped(isin),
+                lambda: mapped(data.get("name")),
+            )
+        else:
+            steps = (
+                lambda: mapped(isin),
+                lambda: mapped(data.get("symbol")),
+                lambda: mapped(data.get("name")),
+                by_listing,
+            )
+        for step in steps:
+            found = step()
+            if found is not None:
+                return found
         if isin and isin in self.by_isin:
             candidates = self.by_isin[isin]
-            # Prefer the line in the row's currency, then sterling lines.
+            # Prefer the line in the security's listing currency (a payment's currency may
+            # differ, e.g. a USD dividend on a GBP line), then sterling lines.
+            currency = data.get("price_currency") or data.get("currency")
             ranked = sorted(
                 candidates,
-                key=lambda i: (
-                    i.currency != data.get("currency"),
-                    i.currency not in ("GBP", "GBX"),
-                ),
+                key=lambda i: (i.currency != currency, i.currency not in ("GBP", "GBX")),
             )
             return ranked[0].id
         return None
@@ -477,6 +530,10 @@ def resolve(
     seen_hashes: Counter[str] = Counter()
     seen_ids: set[str] = set()
     for data, parse_error in parsed:
+        reverses = data.get("reverses")
+        if reverses and reverses in existing_external_ids:
+            out.append(Resolution(ImportRowStatus.ERROR, REVERSED_IN_LEDGER.format(reverses)))
+            continue
         if data.get("ignored"):
             out.append(Resolution(ImportRowStatus.IGNORED, str(data["ignored"])))
             continue
@@ -531,4 +588,46 @@ def resolve(
         if external_id:
             seen_ids.add(external_id)
         out.append(Resolution(ImportRowStatus.NEW, None, instrument_id, digest))
+    _keep_links_whole(parsed, out)
     return out
+
+
+ORPHAN_LEG = "The other side of this currency conversion can't be imported"
+NOT_A_PAIR = "This currency conversion's ID is shared by other rows, so its two sides are unclear"
+# A broker reversed a charge that an earlier import already added (`brokers.ibkr`).
+REVERSED_IN_LEDGER = (
+    "This reverses fee {}, which an earlier import added: delete that fee from the ledger"
+)
+
+
+def _keep_links_whole(
+    parsed: Sequence[tuple[dict[str, Any], str | None]], out: list[Resolution]
+) -> None:
+    """Linked rows (both legs of a conversion) are committed together or not at all: if one
+    isn't new (an error, or already imported), the new ones are errors."""
+    groups: dict[str, list[int]] = {}
+    for i, (data, _) in enumerate(parsed):
+        if data.get("link"):
+            groups.setdefault(str(data["link"]), []).append(i)
+    for members in groups.values():
+        # A leg repeated in the same file is a duplicate of a new leg, not a missing side.
+        new_ids = {
+            parsed[i][0].get("external_id") for i in members if out[i].status is ImportRowStatus.NEW
+        }
+        legs = [
+            i
+            for i in members
+            if not (
+                out[i].status is ImportRowStatus.DUPLICATE
+                and parsed[i][0].get("external_id") in new_ids
+            )
+        ]
+        # A conversion is exactly two legs (rows sharing a broker ID across different pairs
+        # would otherwise commit three or more together).
+        message = ORPHAN_LEG if len({out[i].status for i in legs}) > 1 else None
+        if len(legs) != 2:
+            message = NOT_A_PAIR
+        if message:
+            for i in legs:
+                if out[i].status is ImportRowStatus.NEW:
+                    out[i] = Resolution(ImportRowStatus.ERROR, message, out[i].instrument_id)

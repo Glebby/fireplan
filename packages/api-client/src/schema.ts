@@ -1069,6 +1069,11 @@ export interface components {
         /** AccountCreate */
         AccountCreate: {
             /**
+             * Broker Account Id
+             * @description Unique per household. Saved by the first IBKR upload if unset.
+             */
+            broker_account_id?: string | null;
+            /**
              * Currency
              * @description Defaults to the base currency.
              */
@@ -1133,6 +1138,11 @@ export interface components {
         /** AccountOut */
         AccountOut: {
             /**
+             * Broker Account Id
+             * @description The broker's account number (IBKR: U1234567); statements are routed by it.
+             */
+            broker_account_id: string | null;
+            /**
              * Created At
              * Format: date-time
              */
@@ -1179,6 +1189,11 @@ export interface components {
         };
         /** AccountUpdate */
         AccountUpdate: {
+            /**
+             * Broker Account Id
+             * @description null clears it
+             */
+            broker_account_id?: string | null;
             /** Currency */
             currency?: string | null;
             /** Include In Planner */
@@ -1323,7 +1338,7 @@ export interface components {
             /**
              * File
              * Format: binary
-             * @description CSV file (UTF-8 or Windows-1252, max 5 MB)
+             * @description CSV file (UTF-8 or Windows-1252) or IBKR Flex XML, max 5 MB
              */
             file: string;
             /**
@@ -1816,7 +1831,7 @@ export interface components {
          * @description File format of an import. Stored on the batch; broker formats are auto-detected.
          * @enum {string}
          */
-        ImportSource: "generic_csv" | "ajbell" | "ajbell_portfolio" | "hl" | "hl_portfolio";
+        ImportSource: "generic_csv" | "ajbell" | "ajbell_portfolio" | "hl" | "hl_portfolio" | "ibkr";
         /**
          * ImportStatus
          * @enum {string}
@@ -3110,6 +3125,13 @@ export interface operations {
                     "application/json": components["schemas"]["AccountOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Unprocessable Content */
             422: {
                 headers: {
@@ -3863,6 +3885,13 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

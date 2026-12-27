@@ -234,8 +234,15 @@ def cash_on(
     return state.cash.get(currency, ZERO), tracked
 
 
+def replay_order(t: TxRow) -> tuple[date, bool]:
+    """Transactions are applied by date. A split comes first on its day: it's effective from
+    the start of the day, so a same-day sale is of the split units (otherwise selling more units
+    than were held would clear the book cost). Otherwise the given order is kept."""
+    return (t.trade_date, t.type is not TransactionType.SPLIT)
+
+
 def replay(transactions: Iterable[TxRow], valuer: Valuer, until: date | None = None) -> LedgerState:
-    txs = sorted(transactions, key=lambda t: t.trade_date)
+    txs = sorted(transactions, key=replay_order)
     state = LedgerState(cash_from=cash_tracked_from(txs))
     for tx in txs:
         if until and tx.trade_date > until:
@@ -297,7 +304,7 @@ def _days(start: date, end: date) -> Iterable[date]:
 
 def ledger_series(transactions: Sequence[TxRow], valuer: Valuer, end: date) -> list[DayValue]:
     """Value at the end of every calendar day from the first transaction to `end`."""
-    txs = sorted(transactions, key=lambda t: t.trade_date)
+    txs = sorted(transactions, key=replay_order)
     if not txs or txs[0].trade_date > end:
         return []
     state = LedgerState(cash_from=cash_tracked_from(txs))
