@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from fireplan.api.imports import MAX_UPLOAD_BODY
 from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .conftest import LoginAs
 from .portfolio_helpers import make_account, post_ok
@@ -384,6 +386,30 @@ async def test_oversized_uploads_are_refused_before_reading(
         f"/api/imports/{b}/files", files=[("file", ("big.csv", b"x" * size, "text/csv"))]
     )
     assert response.status_code == 413
+
+
+async def test_the_preview_does_not_wait_for_a_busy_batch(
+    client: AsyncClient, login_as: LoginAs, db: async_sessionmaker[AsyncSession]
+) -> None:
+    await login_as(client)
+    a = (await make_account(client))["id"]
+    preview = await upload_files(client, a, ("a.csv", EARLY), ("b.csv", LATE))
+    batch_id = preview["batch"]["id"]
+    async with db() as other:  # another request is changing the batch
+        await other.execute(
+            text("SELECT id FROM import_batches WHERE id = :id FOR NO KEY UPDATE"),
+            {"id": batch_id},
+        )
+        response = await client.get(f"/api/imports/{batch_id}")
+        assert response.status_code == 200
+        assert statuses(response.json()) == statuses(preview)  # the stored rows
+        await other.rollback()
+    # Once it's free, the preview re-resolves as usual; a deleted batch is a 404.
+    assert (await client.get(f"/api/imports/{batch_id}")).status_code == 200
+    await client.delete(f"/api/imports/{batch_id}")
+    assert (await client.get(f"/api/imports/{batch_id}")).status_code == 404
+    response = await client.post(f"/api/imports/{batch_id}/commit", json={})
+    assert response.status_code == 404
 
 
 def test_batches_staged_before_several_files_keep_their_statement() -> None:

@@ -52,6 +52,7 @@ from fireplan.portfolio.importing import ParsedRow
 from fireplan.portfolio.service import HouseholdLedger, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
+    BatchBusy,
     ImportBatchesRepository,
     InstrumentsRepository,
     PricesRepository,
@@ -92,7 +93,7 @@ _SOURCE_LABELS = {
     imp.ImportSource.IBKR: "IBKR Flex XML",
 }
 _EDITABLE = (ImportStatus.STAGED, ImportStatus.UNDONE)
-_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing")
+_HIDDEN_KEYS = ("parse_error", "ignored", "link", "reverses", "listing", "cash_fee")
 _CATALOGUE_CANDIDATES = [
     matching.Candidate(e.name, e.currency, e.isin, catalogue_ticker=e.ticker)
     for e in catalogue.CATALOGUE
@@ -100,12 +101,16 @@ _CATALOGUE_CANDIDATES = [
 
 
 async def _get_batch(
-    repo: ImportBatchesRepository, batch_id: uuid.UUID, *, lock: bool = False
+    repo: ImportBatchesRepository,
+    batch_id: uuid.UUID,
+    *,
+    lock: bool = False,
+    nowait: bool = False,
 ) -> ImportBatch:
     """The batch; with `lock`, its row is locked until the transaction ends, so concurrent
     changes to one batch (adding files, committing, re-resolving) run one at a time. Lock the
-    batch before its account."""
-    batch = await (repo.get_locked(batch_id) if lock else repo.get(batch_id))
+    batch before its account. With `nowait`, raises `BatchBusy` if it's locked."""
+    batch = await (repo.get_locked(batch_id, nowait=nowait) if lock else repo.get(batch_id))
     if batch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Import not found")
     return batch
@@ -1407,11 +1412,17 @@ async def get_import(
     repo = ImportBatchesRepository(db, user.household_id)
     batch = await _get_batch(repo, batch_id)
     if batch.status in _EDITABLE:
-        # Re-resolving rewrites the rows: not while another request re-stages them.
-        batch = await _get_batch(repo, batch_id, lock=True)
-        if batch.status in _EDITABLE:
-            await _resolve(db, batch)
-            await db.commit()
+        # Re-resolving rewrites the rows: not while another request changes the batch. Then
+        # (it may be doing online lookups) the stored rows are shown instead of waiting.
+        try:
+            batch = await _get_batch(repo, batch_id, lock=True, nowait=True)
+        except BatchBusy:
+            await db.rollback()
+            batch = await _get_batch(repo, batch_id)
+        else:
+            if batch.status in _EDITABLE:
+                await _resolve(db, batch)
+                await db.commit()
     return await _preview(db, batch, lookup)
 
 

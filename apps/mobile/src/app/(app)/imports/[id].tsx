@@ -36,6 +36,7 @@ import {
   type PickedFile,
 } from "@/components";
 import { rowCount } from "@/features/imports/counts";
+import { uploadProblem } from "@/features/imports/limits";
 import { formatDate } from "@/lib/dates";
 import {
   IMPORT_FIELD_LABELS,
@@ -120,6 +121,7 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
   const canAdd = editable && !SNAPSHOT_SOURCES.has(batch.source);
   const several = batch.files.length > 1;
   const labels = fileLabels(batch.files);
+  const problem = uploadProblem(picked, batch.files.length);
   return (
     <Card
       title={several ? `Files (${batch.files.length})` : "File"}
@@ -170,12 +172,13 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
               multiple
               hint={`More files in the same format (${IMPORT_SOURCE_LABELS[batch.source]}), e.g. other years.`}
             />
+            {problem ? <Notice tone="error" message={problem} /> : null}
             {add.error ? <Notice tone="error" message={add.error.message} /> : null}
             <Button
               title="Add to this import"
               variant="secondary"
               className="self-start"
-              disabled={picked.length === 0}
+              disabled={picked.length === 0 || problem !== null}
               loading={add.isPending}
               onPress={() => add.mutate(picked, { onSuccess: () => setPicked([]) })}
             />

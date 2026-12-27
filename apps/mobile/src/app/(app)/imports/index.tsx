@@ -18,6 +18,7 @@ import {
   type PickedFile,
 } from "@/components";
 import { rowCount } from "@/features/imports/counts";
+import { uploadProblem } from "@/features/imports/limits";
 import { formatDate } from "@/lib/dates";
 import { IMPORT_SOURCE_LABELS } from "@/lib/labels";
 
@@ -29,6 +30,7 @@ export default function ImportsScreen() {
   const upload = useUploadImport();
   const [accountId, setAccountId] = useState("");
   const [files, setFiles] = useState<PickedFile[]>([]);
+  const problem = uploadProblem(files);
   const ledgerAccounts = (accounts.data ?? []).filter((a) => a.kind === "ledger");
   const accountName = (id: string) => accounts.data?.find((a) => a.id === id)?.name ?? "Deleted account";
 
@@ -54,11 +56,12 @@ export default function ImportsScreen() {
             multiple
             hint="CSV exports (UTF-8 or Windows-1252) or IBKR Flex Query XML files, all of one kind, up to 5 MB each. Holdings exports go one at a time."
           />
+          {problem ? <Notice tone="error" message={problem} /> : null}
           {upload.error ? <Notice tone="error" message={upload.error.message} /> : null}
           <Button
             title="Upload and preview"
             className="self-start"
-            disabled={!accountId || files.length === 0}
+            disabled={!accountId || files.length === 0 || problem !== null}
             loading={upload.isPending}
             onPress={() =>
               upload.mutate(

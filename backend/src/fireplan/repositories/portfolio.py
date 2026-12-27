@@ -7,6 +7,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import Select, delete, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -28,6 +29,12 @@ from fireplan.models import (
     Transaction,
 )
 from fireplan.repositories.base import HouseholdScopedRepository
+
+_LOCK_NOT_AVAILABLE = "55P03"  # PostgreSQL: FOR UPDATE NOWAIT found the row locked
+
+
+class BatchBusy(Exception):
+    """Another transaction has the import batch locked."""
 
 
 class TagsRepository(HouseholdScopedRepository[Tag]):
@@ -284,16 +291,23 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
     model = ImportBatch
     default_order: ClassVar = (ImportBatch.created_at.desc(),)
 
-    async def get_locked(self, batch_id: uuid.UUID) -> ImportBatch | None:
+    async def get_locked(self, batch_id: uuid.UUID, *, nowait: bool = False) -> ImportBatch | None:
         """The batch, its row locked until the transaction ends (FOR NO KEY UPDATE, which
-        doesn't block inserting its files and rows) and re-read, or None if it's gone."""
+        doesn't block inserting its files and rows) and re-read, or None if it's gone. With
+        `nowait`, raises `BatchBusy` instead of waiting for another transaction's lock (the
+        session must then be rolled back)."""
         stmt = (
             self.select()
             .where(ImportBatch.id == batch_id)
-            .with_for_update(key_share=True)
+            .with_for_update(key_share=True, nowait=nowait)
             .execution_options(populate_existing=True)
         )
-        batch: ImportBatch | None = await self.db.scalar(stmt)
+        try:
+            batch: ImportBatch | None = await self.db.scalar(stmt)
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlstate", None) == _LOCK_NOT_AVAILABLE:
+                raise BatchBusy from exc
+            raise
         return batch
 
     async def lock_for_account(self, account_id: uuid.UUID) -> None:
