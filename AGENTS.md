@@ -82,8 +82,10 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 
    Address every finding: fix it on the branch, or explain in a PR comment why not. Push the fixes,
    then resume the same subagent (pass its session ID) for another round on the new commits
-   (`git diff <last reviewed commit>..HEAD`), listing any findings you declined and why; it doesn't
-   raise those again unless the reasons are wrong. Repeat until a round has no new findings, then
+   (`git diff <last reviewed commit>..HEAD`; the whole `origin/main...HEAD` again if the branch was
+   rebased or `main` merged in), listing any findings you declined and why; it doesn't raise those
+   again unless the reasons are wrong. If you declined every finding and pushed nothing, the round
+   counts as clean once the PR comment explains why. Repeat until a round has no new findings, then
    summarise the rounds and their outcome in a PR comment.
 6. **Merge**: when CI is green and the latest review round has no new findings,
    squash-merge it yourself (`gh pr merge --squash --delete-branch`); no need to ask each time. If CI
