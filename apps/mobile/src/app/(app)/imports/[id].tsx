@@ -96,6 +96,15 @@ export default function ImportPreviewScreen() {
   );
 }
 
+/** Each file's name, with its position when another file has the same name (as the API does). */
+function fileLabels(files: ImportPreview["batch"]["files"]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const f of files) counts.set(f.filename, (counts.get(f.filename) ?? 0) + 1);
+  return new Map(
+    files.map((f, i) => [f.id, (counts.get(f.filename) ?? 0) > 1 ? `${f.filename} (#${i + 1})` : f.filename]),
+  );
+}
+
 function importTitle(preview: ImportPreview): string {
   const { files, filename } = preview.batch;
   return files.length > 1 ? `${filename} + ${files.length - 1} more` : filename;
@@ -110,6 +119,7 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
   const editable = batch.status !== "committed";
   const canAdd = editable && !SNAPSHOT_SOURCES.has(batch.source);
   const several = batch.files.length > 1;
+  const labels = fileLabels(batch.files);
   return (
     <Card
       title={several ? `Files (${batch.files.length})` : "File"}
@@ -125,7 +135,7 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
             <ListRow
               key={f.id}
               last={index === batch.files.length - 1}
-              title={f.filename}
+              title={labels.get(f.id) ?? f.filename}
               subtitle={`${f.rows} row${f.rows === 1 ? "" : "s"}`}
               actions={
                 <>
@@ -734,7 +744,7 @@ function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
   const rows = preview.rows.filter((r) => filter === "all" || r.status === filter);
   // With several files, rows are in date order across them; each says which file it's from.
   const several = preview.batch.files.length > 1;
-  const fileNames = new Map(preview.batch.files.map((f) => [f.id, f.filename]));
+  const fileNames = fileLabels(preview.batch.files);
   const name = (r: ImportRow) =>
     (r.instrument_id && instruments.data?.find((i) => i.id === r.instrument_id)?.name) ||
     (r.data.name as string | null) ||

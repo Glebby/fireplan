@@ -16,13 +16,16 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from fireplan import __version__
 from fireplan.api import api_router
+from fireplan.api import imports as imports_api
 from fireplan.auth.csrf import CsrfHeaderMiddleware
 from fireplan.auth.oidc import build_oauth
+from fireplan.body_limit import BodySizeLimitMiddleware
 from fireplan.config import Settings, get_settings
 from fireplan.db import create_engine, create_sessionmaker
 from fireplan.jobs.queue import JobQueue, ProcrastinateQueue
 from fireplan.logging_config import RequestLogMiddleware, configure_logging
 from fireplan.planner.runner import PlannerRunner
+from fireplan.portfolio.importing import MAX_BYTES
 from fireplan.schema_version import schema_status
 from fireplan.security.crypto import derive_key
 
@@ -93,6 +96,12 @@ def create_app(
     app.state.planner = PlannerRunner()
 
     # Middleware: the last added runs first.
+    # Import uploads: up to MAX_FILES files of MAX_BYTES each, plus form overhead.
+    app.add_middleware(
+        BodySizeLimitMiddleware,
+        path_prefix="/api/imports",
+        max_bytes=imports_api.MAX_FILES * MAX_BYTES + 1024 * 1024,
+    )
     app.add_middleware(CsrfHeaderMiddleware)
     # Short-lived signed cookie holding OIDC state/PKCE verifier during the login round-trip only.
     app.add_middleware(

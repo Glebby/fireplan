@@ -207,6 +207,150 @@ async def test_ibkr_statements_are_each_reconciled_at_their_own_end(
     )
 
 
+def cash_rows(*rows: tuple[str, str, str]) -> bytes:
+    """A statement with cash transactions (type, amount, transaction ID) on 3 Apr 2025."""
+    cells = "".join(
+        f'<CashTransaction type="{kind}" currency="GBP" dateTime="20250403;202000" '
+        f'amount="{amount}" transactionID="{tid}" description="EXAMPLE DATA FEE" />'
+        for kind, amount, tid in rows
+    )
+    return flex(statement(body=f"<CashTransactions>{cells}</CashTransactions>"))
+
+
+async def post_files(client: AsyncClient, account_id: str, *files: tuple[str, bytes]) -> Any:
+    response = await client.post(
+        "/api/imports",
+        data={"account_id": account_id},
+        files=[("file", (name, content, "application/xml")) for name, content in files],
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+async def test_a_fee_reversed_in_one_file_is_skipped_in_the_other(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    """One statement ran before IBKR reversed a fee; the later one has both."""
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    early = cash_rows(("Other Fees", "-0.02", "51"))
+    late = cash_rows(("Other Fees", "-0.02", "51"), ("Other Fees", "0.02", "52"))
+    for files in (
+        (("early.xml", early), ("late.xml", late)),
+        (("late.xml", late), ("early.xml", early)),
+    ):
+        preview = await post_files(client, a, *files)
+        assert {r["status"] for r in preview["rows"]} == {"ignored"}, preview["rows"]
+        await client.delete(f"/api/imports/{preview['batch']['id']}")
+
+
+async def test_ledger_copies_count_against_every_file(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    a = (await make_account(client))["id"]
+    row = b"2025-01-02,deposit,50\n"
+    first = await upload_files(client, a, ("one.csv", HEADER + row))
+    await post_ok(client, f"/api/imports/{first['batch']['id']}/commit", {}, 200)
+    # The ledger has 1; the files have 2 and 3: the batch adds 2 more, to 3 in all.
+    preview = await upload_files(
+        client, a, ("two.csv", HEADER + row * 2), ("three.csv", HEADER + row * 3)
+    )
+    assert statuses(preview).count("new") == 2
+
+
+async def test_a_conversion_in_two_files_imports_once(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    a = (await make_account(client, wrapper="gia"))["id"]
+    fx = flex(
+        statement(
+            body='<Trades><Trade assetCategory="CASH" symbol="GBP.USD" currency="USD" '
+            'tradeDate="20250701" buySell="BUY" quantity="100" proceeds="-125" '
+            'transactionID="77" /></Trades>'
+        )
+    )
+    preview = await post_files(client, a, ("a.xml", fx), ("b.xml", fx))
+    assert sorted(statuses(preview)) == ["duplicate", "duplicate", "new", "new"]
+    # Same-named files are told apart by position.
+    preview = await post_files(client, a, ("statement.xml", fx), ("statement.xml", fx))
+    notes = [w for w in preview["effect"]["warnings"] if w.startswith("statement.xml (#")]
+    assert {n.split(":")[0] for n in notes} == {"statement.xml (#1)", "statement.xml (#2)"}
+
+
+async def test_file_limits_and_edits_are_checked(
+    client: AsyncClient, login_as: LoginAs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await login_as(client)
+    a = (await make_account(client))["id"]
+    monkeypatch.setattr("fireplan.api.imports.MAX_FILES", 2)
+    b = (await upload_files(client, a, ("a.csv", EARLY), ("b.csv", LATE)))["batch"]["id"]
+    # The limit counts the files already in the batch.
+    response = await client.post(
+        f"/api/imports/{b}/files", files=[("file", ("c.csv", EARLY, "text/csv"))]
+    )
+    assert (response.status_code, response.json()["detail"]) == (
+        422,
+        "An import has at most 2 files",
+    )
+    monkeypatch.undo()
+    # The row limit counts every file.
+    monkeypatch.setattr("fireplan.portfolio.importing.MAX_ROWS", 5)
+    error = await upload_files(client, a, ("a.csv", EARLY), ("b.csv", LATE), code=422)
+    assert error["detail"] == "The files have more than 5 rows"
+    monkeypatch.undo()
+
+    # A file of another batch isn't this batch's.
+    other = (await upload_files(client, a, ("x.csv", EARLY)))["batch"]
+    response = await client.delete(f"/api/imports/{b}/files/{other['files'][0]['id']}")
+    assert response.status_code == 404
+    assert (
+        await client.get(f"/api/imports/{b}/files/{other['files'][0]['id']}/raw")
+    ).status_code == 404
+
+    # Holdings snapshots take no more files.
+    snap = (await upload_files(client, a, ("p.csv", PORTFOLIO)))["batch"]["id"]
+    response = await client.post(
+        f"/api/imports/{snap}/files", files=[("file", ("p2.csv", PORTFOLIO, "text/csv"))]
+    )
+    assert response.status_code == 422
+    assert "snapshot" in response.json()["detail"]
+
+    # One CSV re-read as IBKR XML gets the parser's message, not a mixed-format one.
+    response = await client.put(f"/api/imports/{other['id']}/options", json={"source": "ibkr"})
+    assert response.status_code == 422
+    assert "same format" not in response.json()["detail"]
+    # Mixed formats are named readably.
+    error = await upload_files(client, a, ("a.csv", EARLY), ("b.xml", EXPORT), code=422)
+    assert error["detail"] == (
+        "The files must all be in the same format: a.csv (not Flex XML), b.xml (IBKR Flex XML)"
+    )
+
+
+async def test_oversized_uploads_are_refused_before_reading(
+    client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    a = (await make_account(client))["id"]
+    response = await client.post(
+        "/api/imports",
+        data={"account_id": a},
+        files=[("file", ("big.csv", b"x" * (101 * 1024 * 1024 + 1), "text/csv"))],
+    )
+    assert response.status_code == 413
+
+
+def test_batches_staged_before_several_files_keep_their_statement() -> None:
+    from types import SimpleNamespace
+
+    from fireplan.api.imports import _statements
+
+    legacy = SimpleNamespace(options={"statement": {"account_id": "U9990001"}})
+    assert _statements(legacy) == [{"account_id": "U9990001"}]  # type: ignore[arg-type]
+    assert _statements(SimpleNamespace(options={})) == []  # type: ignore[arg-type]
+
+
 async def test_ibkr_rows_in_two_files_import_once(client: AsyncClient, login_as: LoginAs) -> None:
     """Overlapping IBKR statements: rows with the same transaction ID are one."""
     await login_as(client)

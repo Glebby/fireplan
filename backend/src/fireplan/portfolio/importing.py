@@ -531,10 +531,22 @@ def resolve(
     seen_hashes: Counter[tuple[object, str]] = Counter()
     claimed: Counter[str] = Counter()  # copies of each row the new rows already supply
     seen_ids: set[str] = set()
+    # A charge and its reversal paired in one file (both ignored) are skipped in every file:
+    # another file may have the charge alone (its statement ran before the reversal).
+    reversed_ids: set[str] = set()
+    for data, _ in parsed:
+        reverses = data.get("reverses")
+        if reverses and data.get("ignored") and reverses not in existing_external_ids:
+            reversed_ids.add(str(reverses))
+            if data.get("external_id"):
+                reversed_ids.add(str(data["external_id"]))
     for n, (data, parse_error) in enumerate(parsed):
         reverses = data.get("reverses")
         if reverses and reverses in existing_external_ids:
             out.append(Resolution(ImportRowStatus.ERROR, REVERSED_IN_LEDGER.format(reverses)))
+            continue
+        if not data.get("ignored") and data.get("external_id") in reversed_ids:
+            out.append(Resolution(ImportRowStatus.IGNORED, REVERSED_ELSEWHERE))
             continue
         if data.get("ignored"):
             out.append(Resolution(ImportRowStatus.IGNORED, str(data["ignored"])))
@@ -608,6 +620,7 @@ def resolve(
 
 
 SAME_ID = "Also earlier in this import (same ID)"
+REVERSED_ELSEWHERE = "Charged and reversed the same day (seen in another file); skipped"
 IN_OTHER_FILE = "Also in another file of this import"
 ORPHAN_LEG = "The other side of this currency conversion can't be imported"
 NOT_A_PAIR = "This currency conversion's ID is shared by other rows, so its two sides are unclear"

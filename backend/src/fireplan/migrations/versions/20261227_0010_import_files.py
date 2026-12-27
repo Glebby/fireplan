@@ -77,7 +77,17 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Keeps each batch's first file only; rows of later files go with them.
+    # Keeps each batch's first file only; rows of later files go with them. Broker statement
+    # summaries go back to the single `statement` (the first file's) the old code reads.
+    op.execute(
+        """
+        UPDATE import_batches SET options = (options - 'statements' - 'other_accounts')
+            || jsonb_build_object('statement', (options -> 'statements' -> 0)
+                || jsonb_build_object('other_accounts',
+                    coalesce(options -> 'other_accounts', '[]'::jsonb)))
+        WHERE options ? 'statements' AND jsonb_array_length(options -> 'statements') > 0
+        """
+    )
     op.add_column("import_batches", sa.Column("raw", sa.LargeBinary(), nullable=True))
     op.execute(
         """
