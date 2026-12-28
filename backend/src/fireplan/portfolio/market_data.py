@@ -40,6 +40,16 @@ BACKFILL_SLACK_DAYS = 7  # stored closes starting later than this after the firs
 RECENT_PRICE_DAYS = 14  # what `prime_prices` fetches for a new instrument
 PRIME_CONCURRENCY = 6
 
+# Currencies the ECB publishes reference rates for (current and historical).
+# Requests to the ECB provider with any other code get a 422.
+_ECB_CURRENCIES = frozenset({
+    "ARS", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CYP", "CZK", "DKK",
+    "DZD", "EEK", "GBP", "GRD", "HKD", "HRK", "HUF", "IDR", "ILS", "INR",
+    "ISK", "JPY", "KRW", "LTL", "LVL", "MAD", "MTL", "MXN", "MYR", "NOK",
+    "NZD", "PHP", "PLN", "RON", "RUB", "SEK", "SGD", "SIT", "SKK", "THB",
+    "TRY", "TWD", "USD", "ZAR",
+})
+
 # Yahoo reports pence lines as "GBp" (and a few other minor units similarly).
 _YAHOO_CURRENCIES = {"GBp": "GBX", "GBX": "GBX"}
 
@@ -120,7 +130,7 @@ async def _currencies_in_use(db: AsyncSession) -> set[str]:
 
 async def update_fx(db: AsyncSession, http: httpx.AsyncClient, today: date) -> dict[str, int]:
     """Fetches missing ECB rates for every currency in use, back to the earliest transaction."""
-    currencies = await _currencies_in_use(db)
+    currencies = await _currencies_in_use(db) & _ECB_CURRENCIES
     earliest_needed = await db.scalar(select(func.min(Transaction.trade_date)))
     earliest_val = await db.scalar(select(func.min(AccountValuation.valuation_date)))
     candidates = [d for d in (earliest_needed, earliest_val) if d is not None]

@@ -1,19 +1,63 @@
 import type {
   GlidePathIn,
   MarketPreset,
+  MarketPresetInfo,
   Person,
   ScenarioParams,
   SpendingIn,
   TaxFreeCash,
 } from "@fireplan/api-client";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { Card, Checkbox, SegmentedControl, Select, TextField } from "@/components";
-import { fractionToPercent, parseDecimalInput, percentToFraction } from "@/lib/money";
-import { PRESET_LABELS, TAX_FREE_CASH_LABELS } from "@/lib/planner";
+import { ASSET_CLASS_LABELS } from "@/lib/labels";
+import { fractionToPercent, parseDecimalInput, percentToFraction, roundDecimal } from "@/lib/money";
+import { PRESET_DESCRIPTIONS, PRESET_LABELS, TAX_FREE_CASH_LABELS } from "@/lib/planner";
+
+import { usePresets } from "@/api/planner";
 
 import { MixEditor } from "./MixEditor";
+
+function PresetDetails({ preset, presets }: { preset: MarketPreset; presets: MarketPresetInfo[] }) {
+  const [open, setOpen] = useState(false);
+  const data = presets.find((p) => p.name === preset);
+  if (!data) return null;
+  return (
+    <View>
+      <Pressable onPress={() => setOpen(!open)}>
+        <Text className="text-sm font-medium text-brand-700">
+          {open ? "Hide return assumptions ▲" : "Show return assumptions ▼"}
+        </Text>
+      </Pressable>
+      {open ? (
+        <View className="mt-2 gap-1">
+          <View className="flex-row">
+            <Text className="flex-1 text-xs font-semibold text-slate-500">Asset class</Text>
+            <Text className="w-20 text-right text-xs font-semibold text-slate-500">Return</Text>
+            <Text className="w-20 text-right text-xs font-semibold text-slate-500">Volatility</Text>
+          </View>
+          {data.asset_classes.map((a) => (
+            <View key={a.asset_class} className="flex-row">
+              <Text className="flex-1 text-xs text-slate-700">
+                {ASSET_CLASS_LABELS[a.asset_class as keyof typeof ASSET_CLASS_LABELS] ?? a.asset_class}
+              </Text>
+              <Text className="w-20 text-right text-xs text-slate-700">
+                {roundDecimal((Number(a.geometric) * 100).toFixed(2), 1)}%
+              </Text>
+              <Text className="w-20 text-right text-xs text-slate-700">
+                {roundDecimal((Number(a.volatility) * 100).toFixed(1), 0)}%
+              </Text>
+            </View>
+          ))}
+          <Text className="mt-1 text-xs text-slate-500">
+            Real (above inflation) geometric returns per year. All presets share the same volatility and correlations.
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 /**
  * A text field that keeps what the user typed and reports only valid values (`parse` returns
@@ -124,6 +168,7 @@ export interface PlanSettingsProps {
 }
 
 export function PlanSettings({ params, people, onChange }: PlanSettingsProps) {
+  const { data: presets } = usePresets();
   const set = (patch: Partial<ScenarioParams>) => onChange({ ...params, ...patch });
   const spending: SpendingIn = params.spending ?? {
     mode: "phases",
@@ -158,6 +203,8 @@ export function PlanSettings({ params, people, onChange }: PlanSettingsProps) {
               label: PRESET_LABELS[value],
             }))}
           />
+          <Text className="text-sm text-slate-600">{PRESET_DESCRIPTIONS[params.market_preset]}</Text>
+          {presets ? <PresetDetails preset={params.market_preset} presets={presets} /> : null}
           <View className="flex-row flex-wrap gap-3">
             <ValueField
               label="Success target (%)"

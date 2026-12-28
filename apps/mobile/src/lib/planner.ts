@@ -65,6 +65,15 @@ export const PRESET_LABELS: Record<MarketPreset, string> = {
   optimistic: "Optimistic",
 };
 
+export const PRESET_DESCRIPTIONS: Record<MarketPreset, string> = {
+  cautious:
+    "Lower returns (−1 pp), no triple lock, 2.5% inflation. If this plan works, you're very likely fine.",
+  average:
+    "Long-run historical averages and current forward estimates. A realistic central projection.",
+  optimistic:
+    "Higher returns (+1 pp). A stretch target — don't rely on this alone.",
+};
+
 export const TAX_FREE_CASH_LABELS: Record<TaxFreeCash, string> = {
   ufpls: "With each withdrawal (UFPLS)",
   upfront: "Up front at retirement",

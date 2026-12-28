@@ -65,6 +65,28 @@ async def test_fx_job_stores_ecb_rates(
     assert (runs[0]["task"], runs[0]["status"], runs[0]["stats"]["rates"]) == ("fx", "succeeded", 2)
 
 
+async def test_fx_job_skips_non_ecb_currencies(
+    client: AsyncClient,
+    login_as: LoginAs,
+    jobs: JobRunner,
+    db: async_sessionmaker[AsyncSession],
+) -> None:
+    """An instrument in a currency the ECB doesn't track (e.g. KWD) must not
+    cause the entire FX job to fail — the ECB currencies still get fetched."""
+    await login_as(client)
+    account = await make_account(client)
+    await make_instrument(client, name="Gulf fund", currency="KWD")
+    await add_tx(client, account["id"], type="deposit", amount="1", trade_date="2025-01-02")
+    jobs.handler = frankfurter
+    jobs.today = date(2025, 1, 3)
+    await jobs.run("fx")
+    async with db() as session:
+        rates = {(r.currency, str(r.per_eur)) for r in await session.scalars(select(FxRate))}
+    assert rates == {("GBP", "0.8300000000"), ("USD", "1.0300000000")}
+    runs = (await client.get("/api/jobs/runs")).json()
+    assert runs[0]["status"] == "succeeded"
+
+
 async def test_yahoo_prices_pence_splits_and_manual_overrides(
     client: AsyncClient, login_as: LoginAs, jobs: JobRunner
 ) -> None:

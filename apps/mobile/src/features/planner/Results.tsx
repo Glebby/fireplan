@@ -61,7 +61,7 @@ export function Headline({ mode, result }: { mode: SolveMode; result: SolveResul
         )}
         <Stat
           className="min-w-[220px] flex-1"
-          label="With average returns every year"
+          label={`With ${PRESET_LABELS[result.assumptions.market_preset].toLowerCase()} returns every year`}
           value={
             mode === "spend"
               ? perMonth(result.deterministic_monthly_spend)
