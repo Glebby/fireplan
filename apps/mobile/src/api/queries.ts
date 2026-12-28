@@ -63,7 +63,8 @@ export function useLogout() {
       // screen and drops the other cached queries: the next user must not see them. Clearing
       // them here, while the page is still mounted, would refetch them with the ended session.
       await queryClient.cancelQueries();
-      queryClient.setQueryData<Me | null>(queryKeys.me, null);
+      // Stale at once, so the login screen re-checks the session (e.g. signed in in another tab).
+      queryClient.setQueryData<Me | null>(queryKeys.me, null, { updatedAt: 0 });
     },
   });
 }

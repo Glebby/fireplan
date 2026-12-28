@@ -24,7 +24,9 @@ export default function AuthenticatedLayout() {
   if (!sessionEnded && !signedOut && pathname !== returnTo) setReturnTo(pathname);
 
   // After a logout: drop the old session's cached data, now that the page that used it has
-  // unmounted (dropping it while mounted would refetch it with the ended session).
+  // unmounted (dropping it while mounted would refetch it with the ended session). A mutation
+  // still in flight could write to the cache after this, so signing in also clears it
+  // (`useLocalLogin`; OIDC reloads the page): keep that as the backstop.
   useEffect(() => {
     if (signedOut) {
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });

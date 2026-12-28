@@ -66,11 +66,13 @@ test.describe("signed out", () => {
     await page.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(signInButton(page)).toBeVisible();
-    expect(afterLogout.filter((path) => path !== "/api/me" && path !== "/api/auth/providers")).toEqual([]);
 
     // The server-side session is gone, not just the client's state.
     await page.goto("/accounts");
     await expect(page).toHaveURL(/\/login\?next=%2Faccounts$/);
+    await expect(signInButton(page)).toBeVisible();
+    // Checked last, so a delayed refetch is caught too. The reload asks for these two as well.
+    expect(afterLogout.filter((path) => path !== "/api/me" && path !== "/api/auth/providers")).toEqual([]);
   });
 
   test.describe(() => {
@@ -151,6 +153,5 @@ test.describe("signed out", () => {
       await expect(page).toHaveURL(/\/imports$/);
       await expect(page.getByRole("heading", { name: "Imports", exact: true })).toBeVisible();
     });
-
   });
 });
