@@ -67,11 +67,12 @@ database (`FIREPLAN_DATABASE_URL=...fireplan_test`) if you'd rather keep it out 
 
 ```sh
 uv run ruff format . && uv run ruff check .
-uv run mypy backend/src engine/src backend/tests
+uv run mypy backend/src engine/src backend/tests e2e/server
 uv run pytest                        # needs the dev Postgres (uses the fireplan_test database)
 
 pnpm typecheck && pnpm lint
 pnpm --filter @fireplan/mobile build:web
+pnpm e2e                             # end-to-end tests (see below)
 ```
 
 The first engine test run compiles the planner's Numba kernel (~15–20 s); later runs load it from
@@ -90,6 +91,42 @@ FIREPLAN_UPDATE_SNAPSHOTS=1 uv run pytest engine/tests/test_snapshots.py
 (PowerShell: `$env:FIREPLAN_UPDATE_SNAPSHOTS = "1"`, then remove it with
 `Remove-Item Env:FIREPLAN_UPDATE_SNAPSHOTS`.) A snapshot failure without an intended change is a
 regression.
+
+## End-to-end tests
+
+`e2e/` drives the web app in Chromium with [Playwright](https://playwright.dev/), against a real
+API and database:
+
+```sh
+pnpm --filter @fireplan/e2e exec playwright install chromium   # once
+pnpm e2e              # build the web app for the e2e API, then run the tests
+pnpm e2e:test         # run again without rebuilding (after test-only changes)
+pnpm e2e:test --ui    # Playwright's UI mode; --headed, -g "name" etc. work too
+```
+
+How it runs:
+
+- **Database:** `fireplan_e2e`, never `fireplan` (your data) or `fireplan_test` (pytest truncates
+  it). Each run drops its schema, migrates it and seeds the demo household. The launcher creates
+  the database if it is missing and refuses any name that doesn't end in `_e2e`. Override with
+  `FIREPLAN_E2E_DATABASE_URL`.
+- **Servers:** Playwright starts both. The API (`e2e/server/run_api.py`) runs on
+  `127.0.0.1:8010` with settings built in code, not `.env`, and signs in the demo admin with a
+  fixed test password. The app is the static `expo export` build in `e2e/.app/`, served on
+  `127.0.0.1:8090` like nginx serves it in production. Ports: `FIREPLAN_E2E_API_PORT`,
+  `FIREPLAN_E2E_APP_PORT`. Change the API port only together with a rebuild (`pnpm e2e`),
+  because the build has the API URL baked in.
+- **Offline:** no worker runs, the API's outbound HTTP fails as if offline, and the browser
+  blocks requests to any other origin.
+- **Strict pages:** a test fails on any uncaught page error, console error or HTTP error
+  response it doesn't declare with `expectErrors(...)` (see `e2e/support/fixtures.ts`).
+- Tests run one at a time on the shared database. Each spec changes only its own accounts. Most
+  specs reuse the session that `auth.setup.ts` signs in; `auth.spec.ts` signs in for itself.
+- A known bug can be pinned with `test.fail(true, "#N: ...")`. When the bug is fixed, the test
+  starts passing, so the run reports it as an unexpected pass.
+
+After a failure, `e2e/playwright-report/` has the HTML report and `e2e/test-results/` the traces
+(`pnpm --filter @fireplan/e2e exec playwright show-trace <trace.zip>`). CI uploads both.
 
 ## Database migrations
 

@@ -1,0 +1,5 @@
+# Build and run outputs of the e2e tests
+.app/
+.auth/
+playwright-report/
+test-results/

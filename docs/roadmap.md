@@ -76,7 +76,7 @@ Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md` an
 | Stochastic mortality | ONS life tables; success weighted by survival. |
 | Pensions in IHT (from April 2027) | Legacy objective. |
 | Spending guardrails | Builds on essential/discretionary split. |
-| Native builds | Expo; bearer-token sessions in SecureStore. |
+| Native builds | Expo; bearer-token sessions in SecureStore. End-to-end tests on Android/iOS with Maestro, reusing the flows of the web Playwright suite (`e2e/`, #28). |
 | ETF look-through | Region/sector; needs data source. |
 | Other jurisdictions | Implement `Jurisdiction` interface. |
 | Multi-tenant | Postgres RLS, Redis if horizontally scaled. |
