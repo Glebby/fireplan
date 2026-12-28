@@ -1,5 +1,6 @@
 import type {
   HouseholdUpdate,
+  Me,
   PersonCreate,
   PersonUpdate,
   UserRole,
@@ -28,10 +29,11 @@ export function useProviders() {
   });
 }
 
+/** The signed-in user. `null` once they log out here (`useLogout`), until the next sign-in. */
 export function useMe() {
   return useQuery({
     queryKey: queryKeys.me,
-    queryFn: () => unwrap(api.GET("/api/me")),
+    queryFn: (): Promise<Me | null> => unwrap(api.GET("/api/me")),
     staleTime: 60_000,
   });
 }
@@ -56,9 +58,12 @@ export function useLogout() {
     mutationFn: () => unwrap(api.POST("/api/auth/logout")),
     // Only once the server has ended the session: if the request failed, the user is still
     // signed in (the session cookie is still valid), and the app says so.
-    onSuccess: () => {
-      // Drop every cached household query; the next user must not see them.
-      queryClient.clear();
+    onSuccess: async () => {
+      // Mark the session as ended. The auth gate then unmounts the page, goes to the login
+      // screen and drops the other cached queries: the next user must not see them. Clearing
+      // them here, while the page is still mounted, would refetch them with the ended session.
+      await queryClient.cancelQueries();
+      queryClient.setQueryData<Me | null>(queryKeys.me, null);
     },
   });
 }

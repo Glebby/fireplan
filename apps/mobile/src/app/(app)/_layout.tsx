@@ -1,21 +1,43 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Redirect, Slot, usePathname } from "expo-router";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 
 import { isApiError } from "@/api/errors";
-import { useMe } from "@/api/queries";
+import { queryKeys, useMe } from "@/api/queries";
 import { ErrorState, FullScreenLoading } from "@/components";
 import { MeProvider } from "@/features/auth/me-context";
 import { AppShell } from "@/features/shell/AppShell";
 
 /** Auth gate: everything in this group requires a session (`GET /api/me`). */
 export default function AuthenticatedLayout() {
+  const queryClient = useQueryClient();
   const me = useMe();
   const pathname = usePathname();
+  const signedOut = me.data === null; // logged out here (`useLogout`)
+  const sessionEnded = !signedOut && isApiError(me.error, 401);
+
+  // The page to come back to after signing in again. Once the session has ended the gate stops
+  // rendering the group's navigator, and the pathname falls back to the group's index ("/"), so
+  // keep the last one seen before that.
+  const [returnTo, setReturnTo] = useState(pathname);
+  if (!sessionEnded && !signedOut && pathname !== returnTo) setReturnTo(pathname);
+
+  // After a logout: drop the old session's cached data, now that the page that used it has
+  // unmounted (dropping it while mounted would refetch it with the ended session).
+  useEffect(() => {
+    if (signedOut) {
+      queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== queryKeys.me[0] });
+      queryClient.getMutationCache().clear();
+    }
+  }, [signedOut, queryClient]);
+
+  if (signedOut) return <Redirect href="/login" />;
 
   if (me.isPending) return <FullScreenLoading />;
 
-  if (isApiError(me.error, 401)) {
-    const params = pathname && pathname !== "/" ? { next: pathname } : undefined;
+  if (sessionEnded) {
+    const params = returnTo && returnTo !== "/" ? { next: returnTo } : undefined;
     return <Redirect href={{ pathname: "/login", params }} />;
   }
 

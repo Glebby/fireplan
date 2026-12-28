@@ -29,12 +29,10 @@ function useSignOut() {
   // A failed logout leaves the session valid: say so, rather than seeming to sign out. The
   // dialog stays open while retrying.
   const [failed, setFailed] = useState(false);
+  // On success the auth gate goes to the login screen (see `useLogout`).
   const signOut = () =>
     logout.mutate(undefined, {
-      onSuccess: () => {
-        setFailed(false);
-        router.replace("/login");
-      },
+      onSuccess: () => setFailed(false),
       onError: () => setFailed(true),
     });
   const dialog = (
