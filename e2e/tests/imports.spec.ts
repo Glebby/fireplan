@@ -10,16 +10,16 @@ function daysAgo(days: number): string {
 }
 
 /**
- * A fictional generic broker export. Unique pennies per run, so a rerun against the same
- * database (UI mode, `--repeat-each`) imports new rows rather than duplicates.
+ * A fictional generic broker export. Duplicates are detected by Reference, so each run's
+ * references carry its own token: a rerun against the same database (UI mode, `--repeat-each`,
+ * even after a run that failed before undoing) imports new rows rather than duplicates.
  */
-function exportCsv(run: number): string {
-  const p = String(run).padStart(2, "0");
+function exportCsv(token: string): string {
   return [
-    "Date,Type,ISIN,Name,Quantity,Price,Amount,Currency,Reference",
-    `${daysAgo(40)},Deposit,,,,,1000.${p},GBP,E2E-1`,
-    `${daysAgo(39)},Buy,IE00BK5BQT80,Vanguard FTSE All-World,5,105.20,526.${p},GBP,E2E-2`,
-    `${daysAgo(10)},Interest,,,,,4.${p},GBP,E2E-3`,
+    "Date,Type,ISIN,Name,Quantity,Price,Amount,Currency,Reference,Description",
+    `${daysAgo(40)},Deposit,,,,,1000.00,GBP,${token}-1,e2e deposit ${token}`,
+    `${daysAgo(39)},Buy,IE00BK5BQT80,Vanguard FTSE All-World,5,105.20,526.00,GBP,${token}-2,`,
+    `${daysAgo(10)},Interest,,,,,4.12,GBP,${token}-3,`,
     "",
   ].join("\n");
 }
@@ -34,9 +34,9 @@ function historyRow(page: Page, filename: string) {
 }
 
 test("a CSV import previews, commits and undoes", async ({ page }) => {
-  const run = Date.now() % 100;
-  const deposit = `£1,000.${String(run).padStart(2, "0")}`;
-  const filename = `e2e-export-${Date.now()}.csv`;
+  const token = `E2E${Date.now()}`;
+  const filename = `e2e-export-${token}.csv`;
+  const deposit = `e2e deposit ${token}`; // its note in the account
 
   await page.goto("/imports");
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
@@ -45,7 +45,7 @@ test("a CSV import previews, commits and undoes", async ({ page }) => {
   await page.locator('input[type="file"]').setInputFiles({
     name: filename,
     mimeType: "text/csv",
-    buffer: Buffer.from(exportCsv(run)),
+    buffer: Buffer.from(exportCsv(token)),
   });
   await expect(page.getByText(filename)).toBeVisible();
   await page.getByRole("button", { name: "Upload and preview" }).click();

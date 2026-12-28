@@ -63,7 +63,7 @@ async def reset_database() -> None:
     # This drops every table: refuse anything that isn't clearly an e2e database. Query
     # parameters could name another database for the driver, so none are accepted.
     if not name.endswith("_e2e") or url.query:
-        _refuse(DATABASE_URL.rsplit("/", 1)[-1])
+        _refuse(name)  # never the query string: it may hold credentials
 
     admin = create_async_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
     try:
