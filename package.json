@@ -10,6 +10,8 @@
     "api:generate": "uv run fireplan export-openapi packages/api-client/openapi.json && pnpm --filter @fireplan/api-client generate",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
-    "web": "pnpm --filter @fireplan/mobile web"
+    "web": "pnpm --filter @fireplan/mobile web",
+    "e2e": "pnpm --filter @fireplan/e2e build-app && pnpm --filter @fireplan/e2e test",
+    "e2e:test": "pnpm --filter @fireplan/e2e test"
   }
 }

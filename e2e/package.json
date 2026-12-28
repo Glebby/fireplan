@@ -1,0 +1,22 @@
+{
+  "name": "@fireplan/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "End-to-end tests of the web app (Playwright) against a real API and database.",
+  "type": "module",
+  "scripts": {
+    "build-app": "node scripts/build-app.mjs",
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^9.39.5",
+    "eslint-plugin-playwright": "^2.12.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  }
+}

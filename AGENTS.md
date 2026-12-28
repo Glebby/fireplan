@@ -23,7 +23,7 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 
 `backend/` (FastAPI, package `fireplan`) · `engine/` (pure `fireplan_engine`, no I/O) ·
 `packages/api-client/` (generated) · `apps/mobile/` (Expo SDK 58, Expo Router, NativeWind 4, TanStack Query) ·
-`docker/` · `docs/`. uv workspace (Python) + pnpm workspace (JS).
+`e2e/` (Playwright end-to-end tests of the web app) · `docker/` · `docs/`. uv workspace (Python) + pnpm workspace (JS).
 
 ## Conventions (enforced by review/CI)
 
@@ -44,12 +44,18 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
   reference (`simulate.py` / `plan.py`, also used for the income table). Change both;
   `engine/tests/test_kernel.py` compares them. Planner assumptions changes need the user's sign-off
   (`docs/assumptions.md`).
+- End-to-end tests (`e2e/`, `docs/development.md`) use only the `fireplan_e2e` database, which each
+  run resets and seeds with the demo. Pages must be free of console errors and unexpected HTTP
+  errors (declare expected ones with `expectErrors`). Find elements by role, label or text, as
+  users do. A UI change that alters a flow updates its spec in the same PR. A known bug gets a
+  `test.fail(true, "#N: ...")` test that points at its issue.
 
 ## Checks before committing
 
 ```
-uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src backend/tests ; uv run pytest
+uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src backend/tests e2e/server ; uv run pytest
 pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
+pnpm e2e        # for app, API or auth changes; CI runs it on every PR
 ```
 
 ## GitHub workflow (user decision, Dec 2026)
@@ -113,7 +119,12 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 - A long-running `pnpm web` (Expo dev server) writes broken typed routes on Windows for route files
   created after it started, so `pnpm typecheck` fails on valid hrefs. Restart it, or run `build:web`,
   which regenerates `.expo/types/router.d.ts` correctly. Don't "fix" the hrefs.
-- The dev DB `fireplan` holds the user's real data. For UI testing, seed the demo
+- While the user's `pnpm web` runs in the main checkout, `pnpm add` there can fail with
+  "failed to rename staging directory … concurrent package import did not settle" (Metro watches
+  `node_modules`). Work in a `git worktree` (its own `node_modules` and `.venv`) instead of
+  stopping their server.
+- The dev DB `fireplan` holds the user's real data. For UI testing, prefer the e2e stack
+  (`pnpm e2e`, its own `fireplan_e2e` DB). For manual checks, seed the demo
   (`fireplan seed-demo`) into `fireplan_test` and run a separate API on another port.
 - The Numba kernel compiles on first use (~15–20 s; then cached in `__pycache__`, ~1 s). The
   first engine test or solve in a fresh checkout is slow; that's expected.
@@ -123,6 +134,9 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 
 - [ ] **NativeWind 4.2.7 officially supports Expo SDK ≤ 57.** It works on web with SDK 58, but before
       native builds (v2) either move to NativeWind 5 (RC as of Dec 2026) or pin Expo SDK 57.
+- [ ] **Native end-to-end tests (v2):** once native builds exist, add Maestro flows for Android/iOS
+      that mirror the web Playwright specs in `e2e/` (user decision, Dec 2026: Playwright for web
+      now, Maestro for native later).
 - [ ] **No git remote yet.** When the repo goes to GitHub: replace the placeholder image registry
       `ghcr.io/fireplan` in `docker-compose.yml` (`FIREPLAN_IMAGE_REGISTRY` default) and README; confirm
       the GitHub Actions versions in `.github/workflows/*.yml` (checkout@v4, setup-uv@v6, etc.) on the
@@ -141,7 +155,8 @@ Free-plan private repos can't enforce branch protection, so this is a convention
 - [ ] **Running `pytest` truncates `fireplan_test`**, including a seeded demo household. Re-run
       `seed-demo` there before UI testing.
 - [ ] Optional: add uv's Scripts dir to the user PATH (user hasn't decided).
-- [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app.
+- [ ] Untested so far: the real Google OIDC round-trip, and non-admin read-only views in the app
+      (the e2e suite signs in as the local admin only).
       M2 UI was exercised on web only: native `Select` (modal list) is untested and native
       `FilePicker` is a stub (CSV upload is web-only until v2).
 - [ ] **M3 asset classes**: there is no `us_equity` class, so S&P 500 ETFs (VUSA, CSP1) are
