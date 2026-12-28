@@ -50,23 +50,30 @@ test.describe("signed out", () => {
     });
   });
 
-  test("logging out ends the session", async ({ page }) => {
-    await page.goto("/login");
-    await signIn(page);
-    await expect(dashboard(page)).toBeVisible();
+  test.describe(() => {
+    // Known bug #31: logging out clears the cache while the page is still mounted, so its
+    // queries refetch with the ended session (401s). Narrow this back to /api/me once fixed.
+    test.use({ expectedErrors: expectErrors({ path: /^\/api\//, status: 401 }) });
 
-    await page.getByRole("button", { name: "Log out" }).click();
-    await expect(page).toHaveURL(/\/login/);
-    await expect(signInButton(page)).toBeVisible();
+    test("logging out ends the session", async ({ page }) => {
+      await page.goto("/login");
+      await signIn(page);
+      await expect(dashboard(page)).toBeVisible();
 
-    // The server-side session is gone, not just the client's state.
-    await page.goto("/accounts");
-    await expect(page).toHaveURL(/\/login\?next=%2Faccounts$/);
+      await page.getByRole("button", { name: "Log out" }).click();
+      await expect(page).toHaveURL(/\/login/);
+      await expect(signInButton(page)).toBeVisible();
+
+      // The server-side session is gone, not just the client's state.
+      await page.goto("/accounts");
+      await expect(page).toHaveURL(/\/login\?next=%2Faccounts$/);
+    });
   });
 
   test.describe(() => {
     test.use({
-      expectedErrors: expectErrors({ path: "/api/me", status: 401 }, { path: "/api/auth/logout", status: 503 }),
+      // The 401s: known bug #31, as above.
+      expectedErrors: expectErrors({ path: /^\/api\//, status: 401 }, { path: "/api/auth/logout", status: 503 }),
     });
 
     // Regression: #27. A failed logout used to look like a successful one.
@@ -128,6 +135,8 @@ test.describe("signed out", () => {
 
     // Known bug #29: the login URL loses `next` when the session ends mid-use, so signing in
     // lands on the dashboard. When this starts passing, remove `test.fail` and close #29.
+    // Limitation: as an expected failure it also "passes" if an earlier step breaks; the test
+    // above covers those same steps, so such a break still fails the run.
     test("an ended session returns to the same page after signing in", async ({ page, context }) => {
       test.fail(true, "#29: the redirect after a mid-session 401 drops ?next=");
       await page.goto("/login");

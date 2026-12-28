@@ -37,10 +37,12 @@ function matches(expected: ExpectedError, url: string, status: number): boolean 
 export const test = base.extend<Fixtures>({
   expectedErrors: [[], { option: true }],
 
-  page: async ({ page, expectedErrors }, use) => {
+  page: async ({ page, context, expectedErrors }, use) => {
     const problems: string[] = [];
 
-    await page.route("**/*", async (route) => {
+    // Context-wide, so popups and new tabs are blocked too; the app never opens one.
+    context.on("page", (other) => problems.push(`unexpected new page: ${other.url()}`));
+    await context.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.protocol === "data:" || url.protocol === "blob:" || ALLOWED_ORIGINS.has(url.origin)) {
         await route.fallback();

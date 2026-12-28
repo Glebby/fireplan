@@ -5,13 +5,15 @@ import { fileURLToPath } from "node:url";
 
 const apiPort = Number(process.env.FIREPLAN_E2E_API_PORT ?? 8010);
 const outDir = fileURLToPath(new URL("../.app", import.meta.url));
+const windows = process.platform === "win32";
 
 const result = spawnSync(
   "pnpm",
-  ["--filter", "@fireplan/mobile", "exec", "expo", "export", "--platform", "web", "--clear", "--output-dir", outDir],
+  // Windows needs a shell to run pnpm's .cmd shim, so quote the path (it may contain spaces).
+  ["--filter", "@fireplan/mobile", "exec", "expo", "export", "--platform", "web", "--clear", "--output-dir", windows ? `"${outDir}"` : outDir],
   {
     stdio: "inherit",
-    shell: process.platform === "win32",
+    shell: windows,
     env: { ...process.env, EXPO_PUBLIC_API_URL: `http://127.0.0.1:${apiPort}` },
   },
 );

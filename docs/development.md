@@ -111,16 +111,19 @@ How it runs:
   the database if it is missing and refuses any name that doesn't end in `_e2e`. Override with
   `FIREPLAN_E2E_DATABASE_URL`.
 - **Servers:** Playwright starts both. The API (`e2e/server/run_api.py`) runs on
-  `127.0.0.1:8010` with settings built in code, not `.env`, and signs in the demo admin with a
+  `127.0.0.1:8010` with settings built in code, never from `.env` or `FIREPLAN_*` variables
+  (it drops them; `FIREPLAN_E2E_*` stay), and signs in the demo admin with a
   fixed test password. The app is the static `expo export` build in `e2e/.app/`, served on
   `127.0.0.1:8090` like nginx serves it in production. Ports: `FIREPLAN_E2E_API_PORT`,
   `FIREPLAN_E2E_APP_PORT`. Change the API port only together with a rebuild (`pnpm e2e`),
   because the build has the API URL baked in.
-- **Offline:** no worker runs, the API's outbound HTTP fails as if offline, and the browser
-  blocks requests to any other origin.
+- **Offline:** no worker runs, the API's outbound HTTP (`app.state.http`) fails as if offline,
+  no OIDC provider is configured, and the browser blocks requests to any other origin.
 - **Strict pages:** a test fails on any uncaught page error, console error or HTTP error
   response it doesn't declare with `expectErrors(...)` (see `e2e/support/fixtures.ts`).
-- Tests run one at a time on the shared database. Each spec changes only its own accounts. Most
+- Tests run one at a time on the shared database. Each spec changes only its own accounts, and
+  must also pass on a database earlier runs have changed (UI mode and `--repeat-each` reuse
+  the servers), e.g. by using unique names and amounts instead of asserting empty lists. Most
   specs reuse the session that `auth.setup.ts` signs in; `auth.spec.ts` signs in for itself.
 - A known bug can be pinned with `test.fail(true, "#N: ...")`. When the bug is fixed, the test
   starts passing, so the run reports it as an unexpected pass.
