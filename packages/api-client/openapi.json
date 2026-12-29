@@ -543,6 +543,58 @@
         "title": "AnchorKind",
         "type": "string"
       },
+      "ApplySplitIn": {
+        "description": "Apply a stock split/consolidation to every account holding the instrument.",
+        "properties": {
+          "effective_date": {
+            "format": "date",
+            "title": "Effective Date",
+            "type": "string"
+          },
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "ratio_from": {
+            "description": "Old shares being replaced.",
+            "minimum": 1.0,
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "description": "New shares per `ratio_from` old shares.",
+            "minimum": 1.0,
+            "title": "Ratio To",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "effective_date",
+          "ratio_to",
+          "ratio_from"
+        ],
+        "title": "ApplySplitIn",
+        "type": "object"
+      },
+      "ApplySplitOut": {
+        "properties": {
+          "transactions": {
+            "description": "SPLIT transactions created.",
+            "items": {
+              "$ref": "#/components/schemas/TransactionOut"
+            },
+            "title": "Transactions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "transactions"
+        ],
+        "title": "ApplySplitOut",
+        "type": "object"
+      },
       "AssetClass": {
         "description": "Planner asset classes. Market presets (M3) give returns/volatility per class.",
         "enum": [
@@ -978,6 +1030,64 @@
           "allocation"
         ],
         "title": "CatalogueEntryOut",
+        "type": "object"
+      },
+      "ConversionIn": {
+        "description": "Convert all holdings of one instrument into another at a ratio on a date.",
+        "properties": {
+          "effective_date": {
+            "format": "date",
+            "title": "Effective Date",
+            "type": "string"
+          },
+          "ratio_from": {
+            "description": "Old units being converted.",
+            "minimum": 1.0,
+            "title": "Ratio From",
+            "type": "integer"
+          },
+          "ratio_to": {
+            "description": "New units per `ratio_from` old units.",
+            "minimum": 1.0,
+            "title": "Ratio To",
+            "type": "integer"
+          },
+          "source_instrument_id": {
+            "format": "uuid",
+            "title": "Source Instrument Id",
+            "type": "string"
+          },
+          "target_instrument_id": {
+            "format": "uuid",
+            "title": "Target Instrument Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_instrument_id",
+          "target_instrument_id",
+          "effective_date",
+          "ratio_to",
+          "ratio_from"
+        ],
+        "title": "ConversionIn",
+        "type": "object"
+      },
+      "ConversionOut": {
+        "properties": {
+          "transactions": {
+            "description": "Linked conversion_out / conversion_in pairs.",
+            "items": {
+              "$ref": "#/components/schemas/TransactionOut"
+            },
+            "title": "Transactions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "transactions"
+        ],
+        "title": "ConversionOut",
         "type": "object"
       },
       "CreateInstrumentsIn": {
@@ -3092,6 +3202,71 @@
         "title": "MemberUpdate",
         "type": "object"
       },
+      "MergeInstrumentIn": {
+        "properties": {
+          "target_instrument_id": {
+            "format": "uuid",
+            "title": "Target Instrument Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_instrument_id"
+        ],
+        "title": "MergeInstrumentIn",
+        "type": "object"
+      },
+      "MergePreviewOut": {
+        "description": "What merging `source` into `target` would change.",
+        "properties": {
+          "prices": {
+            "description": "Price rows moved (duplicates dropped).",
+            "title": "Prices",
+            "type": "integer"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "symbols": {
+            "description": "Symbol mappings moved.",
+            "title": "Symbols",
+            "type": "integer"
+          },
+          "target_id": {
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          },
+          "transactions": {
+            "description": "Transactions repointed.",
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_id",
+          "target_id",
+          "transactions",
+          "prices",
+          "symbols"
+        ],
+        "title": "MergePreviewOut",
+        "type": "object"
+      },
+      "MergeResultOut": {
+        "properties": {
+          "merged": {
+            "$ref": "#/components/schemas/MergePreviewOut"
+          }
+        },
+        "required": [
+          "merged"
+        ],
+        "title": "MergeResultOut",
+        "type": "object"
+      },
       "OidcProvider": {
         "properties": {
           "id": {
@@ -4870,6 +5045,8 @@
           "transfer_out",
           "opening_position",
           "split",
+          "conversion_out",
+          "conversion_in",
           "cash_adjustment"
         ],
         "title": "TransactionType",
@@ -6963,6 +7140,82 @@
         ]
       }
     },
+    "/api/instruments/apply-split": {
+      "post": {
+        "description": "Apply a stock split (or consolidation) to every ledger account holding the instrument.",
+        "operationId": "apply_split_api_instruments_apply_split_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplySplitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplySplitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Apply Split",
+        "tags": [
+          "corporate-actions"
+        ]
+      }
+    },
+    "/api/instruments/convert": {
+      "post": {
+        "description": "Convert all holdings of `source` into `target` at a ratio on a date.  Creates linked\nconversion_out / conversion_in pairs on every account that holds the source instrument.",
+        "operationId": "convert_instrument_api_instruments_convert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Convert Instrument",
+        "tags": [
+          "corporate-actions"
+        ]
+      }
+    },
     "/api/instruments/lookup": {
       "get": {
         "description": "Searches online (EODHD first when configured, else Yahoo) for a name, ticker or ISIN.\nResults are cached per household for 30 days. Only the query is sent.",
@@ -7151,6 +7404,106 @@
         "summary": "Update Instrument",
         "tags": [
           "instruments"
+        ]
+      }
+    },
+    "/api/instruments/{instrument_id}/merge": {
+      "post": {
+        "description": "Merge this instrument into `target_instrument_id`: repoint transactions, prices and\nsymbols, then delete the source instrument.",
+        "operationId": "merge_instrument_api_instruments__instrument_id__merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instrument_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Instrument Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeInstrumentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergeResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Merge Instrument",
+        "tags": [
+          "corporate-actions"
+        ]
+      }
+    },
+    "/api/instruments/{instrument_id}/merge-preview": {
+      "get": {
+        "description": "Preview what merging this instrument into `target_instrument_id` would change.",
+        "operationId": "merge_preview_api_instruments__instrument_id__merge_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "instrument_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Instrument Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "target_instrument_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Target Instrument Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergePreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Merge Preview",
+        "tags": [
+          "corporate-actions"
         ]
       }
     },

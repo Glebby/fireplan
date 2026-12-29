@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from fireplan.api import (
     accounts,
     auth,
+    corporate_actions,
     health,
     household,
     imports,
@@ -24,6 +25,7 @@ api_router.include_router(people.router)
 api_router.include_router(providers.router)
 api_router.include_router(accounts.router)
 api_router.include_router(instruments.router)
+api_router.include_router(corporate_actions.router)
 api_router.include_router(ledger.router)
 api_router.include_router(imports.router)
 api_router.include_router(jobs.router)

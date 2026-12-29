@@ -1,12 +1,15 @@
 import type {
   AccountCreate,
   AccountUpdate,
+  ApplySplitIn,
   CashBalanceIn,
+  ConversionIn,
   FxConversionIn,
   ImportOptions,
   InstrumentCreate,
   InstrumentMappingIn,
   InstrumentUpdate,
+  MergeInstrumentIn,
   ProviderCreate,
   ProviderUpdate,
   TransactionIn,
@@ -263,6 +266,57 @@ export function useDeletePrice(instrumentId: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: portfolioKeys.prices(instrumentId) });
+      invalidateLedger(queryClient);
+    },
+  });
+}
+
+// --- corporate actions --------------------------------------------------------------------
+
+export function useApplySplit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ApplySplitIn) => unwrap(api.POST("/api/instruments/apply-split", { body })),
+    onSuccess: () => invalidateLedger(queryClient),
+  });
+}
+
+export function useMergePreview(sourceId: string, targetId: string) {
+  return useQuery({
+    queryKey: ["merge-preview", sourceId, targetId] as const,
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/instruments/{instrument_id}/merge-preview", {
+          params: { path: { instrument_id: sourceId }, query: { target_instrument_id: targetId } },
+        }),
+      ),
+    enabled: !!sourceId && !!targetId && sourceId !== targetId,
+  });
+}
+
+export function useMergeInstrument(sourceId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: MergeInstrumentIn) =>
+      unwrap(
+        api.POST("/api/instruments/{instrument_id}/merge", {
+          params: { path: { instrument_id: sourceId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.instruments });
+      invalidateLedger(queryClient);
+    },
+  });
+}
+
+export function useConvertInstrument() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ConversionIn) => unwrap(api.POST("/api/instruments/convert", { body })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: portfolioKeys.instruments });
       invalidateLedger(queryClient);
     },
   });

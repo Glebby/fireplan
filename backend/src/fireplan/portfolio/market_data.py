@@ -42,13 +42,54 @@ PRIME_CONCURRENCY = 6
 
 # Currencies the ECB publishes reference rates for (current and historical).
 # Requests to the ECB provider with any other code get a 422.
-_ECB_CURRENCIES = frozenset({
-    "ARS", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CYP", "CZK", "DKK",
-    "DZD", "EEK", "GBP", "GRD", "HKD", "HRK", "HUF", "IDR", "ILS", "INR",
-    "ISK", "JPY", "KRW", "LTL", "LVL", "MAD", "MTL", "MXN", "MYR", "NOK",
-    "NZD", "PHP", "PLN", "RON", "RUB", "SEK", "SGD", "SIT", "SKK", "THB",
-    "TRY", "TWD", "USD", "ZAR",
-})
+_ECB_CURRENCIES = frozenset(
+    {
+        "ARS",
+        "AUD",
+        "BGN",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CNY",
+        "CYP",
+        "CZK",
+        "DKK",
+        "DZD",
+        "EEK",
+        "GBP",
+        "GRD",
+        "HKD",
+        "HRK",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KRW",
+        "LTL",
+        "LVL",
+        "MAD",
+        "MTL",
+        "MXN",
+        "MYR",
+        "NOK",
+        "NZD",
+        "PHP",
+        "PLN",
+        "RON",
+        "RUB",
+        "SEK",
+        "SGD",
+        "SIT",
+        "SKK",
+        "THB",
+        "TRY",
+        "TWD",
+        "USD",
+        "ZAR",
+    }
+)
 
 # Yahoo reports pence lines as "GBp" (and a few other minor units similarly).
 _YAHOO_CURRENCIES = {"GBp": "GBX", "GBX": "GBX"}

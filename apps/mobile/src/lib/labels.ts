@@ -53,6 +53,8 @@ export const TX_TYPE_LABELS: Record<TransactionType, string> = {
   transfer_out: "Transfer out",
   opening_position: "Opening position",
   split: "Split / consolidation",
+  conversion_out: "Conversion out",
+  conversion_in: "Conversion in",
   cash_adjustment: "Cash adjustment",
 };
 

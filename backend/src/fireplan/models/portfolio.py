@@ -121,6 +121,8 @@ class TransactionType(enum.StrEnum):
     TRANSFER_OUT = "transfer_out"
     OPENING_POSITION = "opening_position"
     SPLIT = "split"
+    CONVERSION_OUT = "conversion_out"
+    CONVERSION_IN = "conversion_in"
     # Reconciles the account's cash to a known balance; starts cash tracking (ADR 0008).
     CASH_ADJUSTMENT = "cash_adjustment"
 

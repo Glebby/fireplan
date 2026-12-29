@@ -399,6 +399,70 @@ class TransferIn(ApiModel):
         return self
 
 
+# --- corporate actions --------------------------------------------------------------------
+
+
+class ApplySplitIn(ApiModel):
+    """Apply a stock split/consolidation to every account holding the instrument."""
+
+    instrument_id: uuid.UUID
+    effective_date: date
+    ratio_to: int = Field(ge=1, description="New shares per `ratio_from` old shares.")
+    ratio_from: int = Field(ge=1, description="Old shares being replaced.")
+
+    @model_validator(mode="after")
+    def _check(self) -> ApplySplitIn:
+        if self.ratio_to == self.ratio_from:
+            raise ValueError("the ratio must change the number of shares")
+        return self
+
+
+class ApplySplitOut(ApiModel):
+    transactions: list[TransactionOut] = Field(description="SPLIT transactions created.")
+
+
+class MergePreviewOut(ApiModel):
+    """What merging `source` into `target` would change."""
+
+    source_id: uuid.UUID
+    target_id: uuid.UUID
+    transactions: int = Field(description="Transactions repointed.")
+    prices: int = Field(description="Price rows moved (duplicates dropped).")
+    symbols: int = Field(description="Symbol mappings moved.")
+
+
+class MergeInstrumentIn(ApiModel):
+    target_instrument_id: uuid.UUID
+
+
+class MergeResultOut(ApiModel):
+    merged: MergePreviewOut
+
+
+class ConversionIn(ApiModel):
+    """Convert all holdings of one instrument into another at a ratio on a date."""
+
+    source_instrument_id: uuid.UUID
+    target_instrument_id: uuid.UUID
+    effective_date: date
+    ratio_to: int = Field(ge=1, description="New units per `ratio_from` old units.")
+    ratio_from: int = Field(ge=1, description="Old units being converted.")
+
+    @model_validator(mode="after")
+    def _check(self) -> ConversionIn:
+        if self.source_instrument_id == self.target_instrument_id:
+            raise ValueError("source and target must differ")
+        if self.ratio_to == 0 or self.ratio_from == 0:
+            raise ValueError("ratio values must be positive")
+        return self
+
+
+class ConversionOut(ApiModel):
+    transactions: list[TransactionOut] = Field(
+        description="Linked conversion_out / conversion_in pairs."
+    )
+
+
 # --- manual valuations --------------------------------------------------------------------
 
 

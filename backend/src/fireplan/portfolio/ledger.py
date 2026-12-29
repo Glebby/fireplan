@@ -16,6 +16,8 @@ Every transaction is signed: `quantity` is the change in units held, `amount` th
 | transfer_out     | cash: -, amount < 0;  units: required, quantity < 0, amount = 0 |
 | opening_position | cash: -, amount != 0; units: required, quantity > 0, amount = 0 |
 | split            | required   | != 0     | = 0             |
+| conversion_out   | required   | < 0      | = 0             |
+| conversion_in    | required   | > 0      | = 0 (book_cost) |
 | cash_adjustment  | -          | -        | any (may be 0)  |
 
 Cash tracking (ADR 0008): an account tracks cash from the date of its first cash event
@@ -56,7 +58,7 @@ def is_cash_event(tx_type: T, instrument_id: uuid.UUID | None) -> bool:
     return tx_type in CASH_EVENT_TYPES and instrument_id is None
 
 
-_UNIT_TYPES = frozenset({T.BUY, T.SELL, T.SPLIT})
+_UNIT_TYPES = frozenset({T.BUY, T.SELL, T.SPLIT, T.CONVERSION_OUT, T.CONVERSION_IN})
 _EITHER_TYPES = frozenset({T.TRANSFER_IN, T.TRANSFER_OUT, T.OPENING_POSITION})
 _INSTRUMENT_OPTIONAL = frozenset({T.DIVIDEND, T.FEE})
 
@@ -71,6 +73,8 @@ _FIXED_SIGNS: dict[T, tuple[int, int]] = {
     T.TRANSFER_IN: (1, 1),
     T.TRANSFER_OUT: (-1, -1),
     T.OPENING_POSITION: (1, 0),
+    T.CONVERSION_OUT: (-1, 0),
+    T.CONVERSION_IN: (1, 0),
 }
 
 
@@ -105,8 +109,8 @@ def validate(entry: LedgerEntry) -> str | None:
     qty = entry.quantity if entry.quantity not in (None, ZERO) else None
 
     if entry.book_cost is not None:
-        if t not in (T.OPENING_POSITION, T.TRANSFER_IN) or inst is None:
-            return "book cost applies only to opening positions and transfers of units"
+        if t not in (T.OPENING_POSITION, T.TRANSFER_IN, T.CONVERSION_IN) or inst is None:
+            return "book cost applies only to opening positions, transfers and conversions of units"
         if entry.book_cost < 0:
             return "book cost can't be negative"
 
@@ -119,6 +123,10 @@ def validate(entry: LedgerEntry) -> str | None:
             return "a sell has a negative quantity and a positive (or zero) amount"
         if t is T.SPLIT and amount != 0:
             return "a split has no cash amount"
+        if t is T.CONVERSION_OUT and (qty >= 0 or amount != 0):
+            return "a conversion out has a negative quantity and no cash amount"
+        if t is T.CONVERSION_IN and (qty <= 0 or amount != 0):
+            return "a conversion in has a positive quantity and no cash amount"
         return None
 
     if t in _EITHER_TYPES:

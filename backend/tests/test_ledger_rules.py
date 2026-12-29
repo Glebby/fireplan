@@ -54,6 +54,11 @@ def entry(t: T, inst: uuid.UUID | None, qty: str | None, amount: str) -> ledger.
         (entry(T.TRANSFER_IN, None, None, "-30"), False),
         (entry(T.SPLIT, VWRL, "90", "0"), True),
         (entry(T.SPLIT, VWRL, "90", "1"), False),
+        (entry(T.CONVERSION_OUT, VWRL, "-100", "0"), True),
+        (entry(T.CONVERSION_OUT, VWRL, "100", "0"), False),
+        (entry(T.CONVERSION_OUT, VWRL, "-100", "5"), False),
+        (entry(T.CONVERSION_IN, VWRL, "100", "0"), True),
+        (entry(T.CONVERSION_IN, VWRL, "-100", "0"), False),
         (entry(T.FX, None, None, "-100"), True),
     ],
 )
@@ -64,7 +69,11 @@ def test_sign_rules(e: ledger.LedgerEntry, ok: bool) -> None:
 def test_book_cost_only_for_incoming_units() -> None:
     e = ledger.LedgerEntry(T.OPENING_POSITION, VWRL, D(10), D(0), book_cost=D(900))
     assert ledger.validate(e) is None
+    e = ledger.LedgerEntry(T.CONVERSION_IN, VWRL, D(10), D(0), book_cost=D(500))
+    assert ledger.validate(e) is None
     e = ledger.LedgerEntry(T.BUY, VWRL, D(10), D(-900), book_cost=D(900))
+    assert ledger.validate(e) is not None
+    e = ledger.LedgerEntry(T.CONVERSION_OUT, VWRL, D(-10), D(0), book_cost=D(500))
     assert ledger.validate(e) is not None
 
 
@@ -178,6 +187,23 @@ def test_split_keeps_cost_and_gbx_values_in_pounds() -> None:
     assert value_state(state, v, date(2025, 1, 3)).total == D(80)
     # The opening position contributed its market value on the day: 10 x 800p.
     assert state.net_contributions == D(80)
+
+
+def test_conversion_transfers_cost_and_is_not_a_contribution() -> None:
+    NEW = uuid.uuid4()
+    v = valuer({VWRL: [(date(2025, 1, 2), D(10))], NEW: [(date(2025, 1, 5), D(15))]})
+    v = Valuer(v.base, v.fx, v.prices, {**v.instrument_currency, NEW: "GBP"})
+    rows = [
+        tx(T.DEPOSIT, 2, None, None, "1000"),
+        tx(T.BUY, 2, VWRL, "100", "-1000"),
+        TxRow(T.CONVERSION_OUT, date(2025, 1, 5), VWRL, D(-100), D(0), "GBP"),
+        TxRow(T.CONVERSION_IN, date(2025, 1, 5), NEW, D(200), D(0), "GBP", book_cost=D(1000)),
+    ]
+    state = replay(rows, v)
+    assert VWRL not in state.positions or state.positions[VWRL].quantity == 0
+    assert state.positions[NEW].quantity == D(200)
+    assert state.positions[NEW].cost_base == D(1000)
+    assert state.net_contributions == D(1000)
 
 
 def test_missing_price_falls_back_to_trade_price_then_book_cost() -> None:

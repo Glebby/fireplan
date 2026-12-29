@@ -568,6 +568,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/instruments/apply-split": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Split
+         * @description Apply a stock split (or consolidation) to every ledger account holding the instrument.
+         */
+        post: operations["apply_split_api_instruments_apply_split_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/convert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert Instrument
+         * @description Convert all holdings of `source` into `target` at a ratio on a date.  Creates linked
+         *     conversion_out / conversion_in pairs on every account that holds the source instrument.
+         */
+        post: operations["convert_instrument_api_instruments_convert_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/instruments/lookup": {
         parameters: {
             query?: never;
@@ -606,6 +647,47 @@ export interface paths {
         head?: never;
         /** Update Instrument */
         patch: operations["update_instrument_api_instruments__instrument_id__patch"];
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge Instrument
+         * @description Merge this instrument into `target_instrument_id`: repoint transactions, prices and
+         *     symbols, then delete the source instrument.
+         */
+        post: operations["merge_instrument_api_instruments__instrument_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/instruments/{instrument_id}/merge-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Merge Preview
+         * @description Preview what merging this instrument into `target_instrument_id` would change.
+         */
+        get: operations["merge_preview_api_instruments__instrument_id__merge_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/instruments/{instrument_id}/prices": {
@@ -1321,6 +1403,40 @@ export interface components {
          */
         AnchorKind: "date" | "age" | "retirement" | "state_pension_age" | "pension_access";
         /**
+         * ApplySplitIn
+         * @description Apply a stock split/consolidation to every account holding the instrument.
+         */
+        ApplySplitIn: {
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /**
+             * Ratio From
+             * @description Old shares being replaced.
+             */
+            ratio_from: number;
+            /**
+             * Ratio To
+             * @description New shares per `ratio_from` old shares.
+             */
+            ratio_to: number;
+        };
+        /** ApplySplitOut */
+        ApplySplitOut: {
+            /**
+             * Transactions
+             * @description SPLIT transactions created.
+             */
+            transactions: components["schemas"]["TransactionOut"][];
+        };
+        /**
          * AssetClass
          * @description Planner asset classes. Market presets (M3) give returns/volatility per class.
          * @enum {string}
@@ -1496,6 +1612,45 @@ export interface components {
             ticker: string;
             /** Yahoo Symbol */
             yahoo_symbol: string | null;
+        };
+        /**
+         * ConversionIn
+         * @description Convert all holdings of one instrument into another at a ratio on a date.
+         */
+        ConversionIn: {
+            /**
+             * Effective Date
+             * Format: date
+             */
+            effective_date: string;
+            /**
+             * Ratio From
+             * @description Old units being converted.
+             */
+            ratio_from: number;
+            /**
+             * Ratio To
+             * @description New units per `ratio_from` old units.
+             */
+            ratio_to: number;
+            /**
+             * Source Instrument Id
+             * Format: uuid
+             */
+            source_instrument_id: string;
+            /**
+             * Target Instrument Id
+             * Format: uuid
+             */
+            target_instrument_id: string;
+        };
+        /** ConversionOut */
+        ConversionOut: {
+            /**
+             * Transactions
+             * @description Linked conversion_out / conversion_in pairs.
+             */
+            transactions: components["schemas"]["TransactionOut"][];
         };
         /** CreateInstrumentsIn */
         CreateInstrumentsIn: {
@@ -2328,6 +2483,49 @@ export interface components {
             is_active?: boolean | null;
             role?: components["schemas"]["UserRole"] | null;
         };
+        /** MergeInstrumentIn */
+        MergeInstrumentIn: {
+            /**
+             * Target Instrument Id
+             * Format: uuid
+             */
+            target_instrument_id: string;
+        };
+        /**
+         * MergePreviewOut
+         * @description What merging `source` into `target` would change.
+         */
+        MergePreviewOut: {
+            /**
+             * Prices
+             * @description Price rows moved (duplicates dropped).
+             */
+            prices: number;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /**
+             * Symbols
+             * @description Symbol mappings moved.
+             */
+            symbols: number;
+            /**
+             * Target Id
+             * Format: uuid
+             */
+            target_id: string;
+            /**
+             * Transactions
+             * @description Transactions repointed.
+             */
+            transactions: number;
+        };
+        /** MergeResultOut */
+        MergeResultOut: {
+            merged: components["schemas"]["MergePreviewOut"];
+        };
         /** OidcProvider */
         OidcProvider: {
             /** Id */
@@ -3031,7 +3229,7 @@ export interface components {
          * TransactionType
          * @enum {string}
          */
-        TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split" | "cash_adjustment";
+        TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split" | "conversion_out" | "conversion_in" | "cash_adjustment";
         /**
          * TransferIn
          * @description Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.
@@ -4570,6 +4768,82 @@ export interface operations {
             };
         };
     };
+    apply_split_api_instruments_apply_split_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplySplitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplySplitOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    convert_instrument_api_instruments_convert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversionOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     lookup_instruments_api_instruments_lookup_get: {
         parameters: {
             query: {
@@ -4735,6 +5009,84 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    merge_instrument_api_instruments__instrument_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeInstrumentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeResultOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    merge_preview_api_instruments__instrument_id__merge_preview_get: {
+        parameters: {
+            query: {
+                target_instrument_id: string;
+            };
+            header?: never;
+            path: {
+                instrument_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergePreviewOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
