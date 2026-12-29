@@ -250,3 +250,47 @@ def test_manual_series_is_stepwise_in_base_currency() -> None:
     )
     assert [p.value for p in series] == [D(80), D(80), D(160), D(160)]
     assert all(p.net_contributions == D(80) for p in series)
+
+
+def test_execution_order_sorts_same_day_trades() -> None:
+    """A same-day sale imported after a later repurchase: execution_order fixes the replay."""
+    rows = [
+        tx(T.DEPOSIT, 2, None, None, "10000"),
+        tx(T.BUY, 2, VWRL, "100", "-1000"),
+        # Sale at 10:00, repurchase at 14:00 — but listed in the wrong order.
+        # Without execution_order the sale comes first (original order), clearing 50% of cost.
+        TxRow(
+            T.BUY, date(2025, 1, 6), VWRL, D(50), D(-800), "GBP", price=D(16), execution_order=50400
+        ),  # 14:00:00
+        TxRow(
+            T.SELL,
+            date(2025, 1, 6),
+            VWRL,
+            D(-50),
+            D(750),
+            "GBP",
+            price=D(15),
+            execution_order=36000,
+        ),  # 10:00:00
+    ]
+    state = replay(rows, valuer())
+    # The sell at 10:00 should be replayed first: it disposes 50 of the 100 units bought at £10,
+    # clearing half of the £1000 cost base → £500 remains for 50 units.
+    # Then the buy at 14:00 adds 50 units at £800, raising the cost base to £1300 for 100 units.
+    assert state.positions[VWRL].quantity == D(100)
+    assert state.positions[VWRL].cost_base == D(1300)
+
+
+def test_execution_order_none_preserves_given_order() -> None:
+    """Transactions without execution_order keep their given (input) order via stable sort."""
+    rows = [
+        tx(T.DEPOSIT, 2, None, None, "10000"),
+        tx(T.BUY, 2, VWRL, "100", "-1000"),
+        tx(T.SELL, 6, VWRL, "-50", "750"),
+        tx(T.BUY, 6, VWRL, "50", "-800"),
+    ]
+    state = replay(rows, valuer())
+    # Sale first (given order): disposes 50 of 100 at £10 each → £500 cost for 50 remaining.
+    # Buy adds 50 at £800 → cost = £500 + £800 = £1300.
+    assert state.positions[VWRL].quantity == D(100)
+    assert state.positions[VWRL].cost_base == D(1300)

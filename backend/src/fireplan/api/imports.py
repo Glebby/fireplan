@@ -712,6 +712,7 @@ def _planned(
                     description=d.get("description") or d.get("name"),
                     external_id=d.get("external_id"),
                     link=d.get("link"),
+                    execution_order=d.get("execution_order"),
                 ),
             )
         )
@@ -742,6 +743,7 @@ def _tx_row(p: imp.PlannedTx) -> TxRow:
         p.currency,
         p.price,
         p.book_cost,
+        p.execution_order,
     )
 
 
@@ -1686,6 +1688,7 @@ async def commit_import(
                     description=(p.description or "")[:300] or None,
                     external_id=p.external_id,
                     dedupe_hash=p.dedupe_hash(batch.account_id),
+                    execution_order=p.execution_order,
                     import_batch_id=batch.id,
                     link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
                     **order,

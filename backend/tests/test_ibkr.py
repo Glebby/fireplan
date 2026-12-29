@@ -156,8 +156,10 @@ def test_parses_trades_conversions_cash_and_corporate_actions() -> None:
         VUSA_ISIN,
         "2025-01-10",
     )
+    assert buy["execution_order"] == 34200  # 09:30:00
     sale = rows["1002"].data
     assert (sale["type"], sale["quantity"], sale["amount"]) == ("sell", "-4", "337")
+    assert "execution_order" not in sale  # no dateTime with time part
 
     # A currency trade is two linked fx legs; the 7th decimal place is rounded.
     gbp, usd = rows["1003:GBP"].data, rows["1003:USD"].data
@@ -208,6 +210,25 @@ def test_parses_trades_conversions_cash_and_corporate_actions() -> None:
     assert dates == sorted(dates)
     # The account ID isn't copied into the rows.
     assert all("accountId" not in r.data["raw"] for r in st.rows)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("20250601;143000", 52200),
+        ("20250601;000000", 0),
+        ("20250601;235959", 86399),
+        ("2025-06-01 14:30:00", 52200),
+        ("20250601", None),
+        (None, None),
+        ("", None),
+        ("20250601;", None),
+        ("20250601;25", None),
+        ("20250601;256199", None),
+    ],
+)
+def test_time_seconds(text: str | None, expected: int | None) -> None:
+    assert ibkr._time_seconds(text) == expected
 
 
 def test_rejects_files_that_are_not_flex_statements() -> None:

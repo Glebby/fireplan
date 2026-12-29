@@ -201,6 +201,22 @@ def _optional_date(text: str | None) -> date | None:
         return None
 
 
+def _time_seconds(text: str | None) -> int | None:
+    """Seconds since midnight from an IBKR dateTime (e.g. '20250601;143000' -> 52200)."""
+    if not text:
+        return None
+    parts = re.split(r"[;, T]", text.strip(), maxsplit=2)
+    if len(parts) < 2:
+        return None
+    t = parts[1].replace(":", "")
+    if len(t) < 6 or not t[:6].isdigit():
+        return None
+    h, m, s = int(t[:2]), int(t[2:4]), int(t[4:6])
+    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= s <= 59):
+        return None
+    return h * 3600 + m * 60 + s
+
+
 def _decimal(el: ET.Element, name: str) -> Decimal | None:
     return parse_decimal(_attr(el, name))
 
@@ -479,16 +495,20 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
     except ValueError as exc:
         return [(None, ParsedRow(0, {"raw": raw}, error=str(exc)))]
     # The date and instrument are shown for error and ignored rows too.
+    dt = _attr(el, "dateTime")
+    exec_order = _time_seconds(dt)
     data: dict[str, Any] = {
         "raw": raw,
         **_instrument(el),
         "external_id": tid,
         "trade_date": day.isoformat(),
     }
+    if exec_order is not None:
+        data["execution_order"] = exec_order
     if "(CA." in side:
         return [(day, ParsedRow(0, data, ignored="Cancelled trade; skipped"))]
     if category == "CASH":
-        return [(day, row) for row in _fx_trade(el, raw, day, tid)]
+        return [(day, row) for row in _fx_trade(el, raw, day, tid, exec_order)]
     try:
         if not tid:
             raise ValueError(NO_TRANSACTION_ID)
@@ -540,13 +560,17 @@ def _trade(el: ET.Element) -> list[tuple[date | None, ParsedRow]]:
         return [(day, ParsedRow(0, data, error=str(exc)[:300]))]
 
 
-def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -> list[ParsedRow]:
+def _fx_trade(
+    el: ET.Element, raw: dict[str, str], day: date, tid: str | None, exec_order: int | None = None
+) -> list[ParsedRow]:
     """A currency trade: symbol BASE.QUOTE, quantity in BASE (signed), proceeds in QUOTE."""
     symbol = _attr(el, "symbol") or ""
     pair = re.fullmatch(r"([A-Z]{3})\.([A-Z]{3})", symbol)
     automatic = "AFx" in (_attr(el, "notes") or "").split(";")
     label = f"{'Automatic currency' if automatic else 'Currency'} conversion {symbol}"
     base_row: dict[str, Any] = {"raw": raw, "description": label, "trade_date": day.isoformat()}
+    if exec_order is not None:
+        base_row["execution_order"] = exec_order
     try:
         if not tid:  # the legs are also linked by it
             raise ValueError(NO_TRANSACTION_ID)
@@ -588,18 +612,21 @@ def _fx_trade(el: ET.Element, raw: dict[str, str], day: date, tid: str | None) -
         # Signed as IBKR reports it: a positive commission (a credit) is refused by the ledger
         # rather than turned into a charge.
         commission_currency = _attr(el, "ibCommissionCurrency")
+        fee_data: dict[str, Any] = {
+            "raw": raw,
+            "type": T.FEE.value,
+            "trade_date": day.isoformat(),
+            "amount": _money(commission),
+            "currency": commission_currency,
+            "external_id": f"{tid}:commission",
+            "description": f"Commission on {label.lower()}",
+        }
+        if exec_order is not None:
+            fee_data["execution_order"] = exec_order
         rows.append(
             ParsedRow(
                 0,
-                {
-                    "raw": raw,
-                    "type": T.FEE.value,
-                    "trade_date": day.isoformat(),
-                    "amount": _money(commission),
-                    "currency": commission_currency,
-                    "external_id": f"{tid}:commission",
-                    "description": f"Commission on {label.lower()}",
-                },
+                fee_data,
                 # Either side's currency is possible: don't guess which balance it hits.
                 error=None if commission_currency else NO_COMMISSION_CURRENCY,
             )
@@ -625,8 +652,12 @@ def _cash_transactions(
         }
         day: date | None = None
         try:
-            day = _date(_attr(el, "dateTime") or _attr(el, "settleDate"))
+            dt = _attr(el, "dateTime")
+            day = _date(dt or _attr(el, "settleDate"))
             data["trade_date"] = day.isoformat()
+            exec_order = _time_seconds(dt)
+            if exec_order is not None:
+                data["execution_order"] = exec_order
             amount = _decimal(el, "amount")
             currency = _attr(el, "currency")
             if amount is None or not currency:
@@ -734,8 +765,12 @@ def _corporate_actions(
         }
         day: date | None = None
         try:
-            day = _date(_attr(el, "dateTime") or _attr(el, "reportDate"))
+            dt = _attr(el, "dateTime")
+            day = _date(dt or _attr(el, "reportDate"))
             data["trade_date"] = day.isoformat()
+            exec_order = _time_seconds(dt)
+            if exec_order is not None:
+                data["execution_order"] = exec_order
             if kind not in _SPLITS:
                 raise ValueError(f"IBKR corporate action '{kind or '?'}' isn't supported yet")
             _require_security(data)

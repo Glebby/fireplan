@@ -7,6 +7,7 @@ live holdings (API) and the materialised daily valuations (background job).
 from __future__ import annotations
 
 import bisect
+import sys
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -32,6 +33,7 @@ class TxRow:
     currency: str
     price: Decimal | None = None
     book_cost: Decimal | None = None
+    execution_order: int | None = None
 
 
 @dataclass(frozen=True)
@@ -234,11 +236,16 @@ def cash_on(
     return state.cash.get(currency, ZERO), tracked
 
 
-def replay_order(t: TxRow) -> tuple[date, bool]:
+def replay_order(t: TxRow) -> tuple[date, bool, int]:
     """Transactions are applied by date. A split comes first on its day: it's effective from
     the start of the day, so a same-day sale is of the split units (otherwise selling more units
-    than were held would clear the book cost). Otherwise the given order is kept."""
-    return (t.trade_date, t.type is not TransactionType.SPLIT)
+    than were held would clear the book cost). Within a day, execution_order (from the broker's
+    timestamp) sorts next; transactions without one keep their given order (stable sort)."""
+    return (
+        t.trade_date,
+        t.type is not TransactionType.SPLIT,
+        t.execution_order if t.execution_order is not None else sys.maxsize,
+    )
 
 
 def replay(transactions: Iterable[TxRow], valuer: Valuer, until: date | None = None) -> LedgerState:
