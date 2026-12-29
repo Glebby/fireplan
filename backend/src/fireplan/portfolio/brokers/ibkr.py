@@ -211,7 +211,10 @@ def _time_seconds(text: str | None) -> int | None:
     t = parts[1].replace(":", "")
     if len(t) < 6 or not t[:6].isdigit():
         return None
-    return int(t[:2]) * 3600 + int(t[2:4]) * 60 + int(t[4:6])
+    h, m, s = int(t[:2]), int(t[2:4]), int(t[4:6])
+    if not (0 <= h <= 23 and 0 <= m <= 59 and 0 <= s <= 59):
+        return None
+    return h * 3600 + m * 60 + s
 
 
 def _decimal(el: ET.Element, name: str) -> Decimal | None:
