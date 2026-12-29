@@ -32,7 +32,7 @@ _TX_TYPES_OLD = (
     "split",
     "cash_adjustment",
 )
-_TX_TYPES_NEW = (*_TX_TYPES_OLD[:11], "conversion_out", "conversion_in", *_TX_TYPES_OLD[11:])
+_TX_TYPES_NEW = (*_TX_TYPES_OLD[:12], "conversion_out", "conversion_in", *_TX_TYPES_OLD[12:])
 
 
 def _check(column: str, values: Sequence[str]) -> str:

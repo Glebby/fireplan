@@ -139,6 +139,17 @@ async def test_portfolio_is_isolated_between_households(
             },
         )
         assert convert.status_code == 404
+        convert_rev = await intruder.post(
+            "/api/instruments/convert",
+            json={
+                "source_instrument_id": their_inst["id"],
+                "target_instrument_id": i,
+                "effective_date": DAY,
+                "ratio_to": 1,
+                "ratio_from": 1,
+            },
+        )
+        assert convert_rev.status_code == 404
 
         # My ids can't be smuggled into their own objects either.
         theirs = await make_account(intruder, name="Theirs")

@@ -452,8 +452,6 @@ class ConversionIn(ApiModel):
     def _check(self) -> ConversionIn:
         if self.source_instrument_id == self.target_instrument_id:
             raise ValueError("source and target must differ")
-        if self.ratio_to == 0 or self.ratio_from == 0:
-            raise ValueError("ratio values must be positive")
         return self
 
 

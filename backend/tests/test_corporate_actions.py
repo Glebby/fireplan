@@ -83,6 +83,20 @@ async def test_split_no_holders_is_422(client: AsyncClient, login_as: LoginAs) -
     assert result.status_code == 422
 
 
+async def test_double_split_is_rejected(client: AsyncClient, login_as: LoginAs) -> None:
+    await login_as(client)
+    instrument = await make_instrument(client)
+    iid = instrument["id"]
+    a = (await make_account(client))["id"]
+    await add_tx(client, a, type="buy", instrument_id=iid, quantity="100", amount="-1000")
+    body = {"instrument_id": iid, "effective_date": "2025-02-01", "ratio_to": 2, "ratio_from": 1}
+    r1 = await client.post("/api/instruments/apply-split", json=body)
+    assert r1.status_code == 200
+    r2 = await client.post("/api/instruments/apply-split", json=body)
+    assert r2.status_code == 422
+    assert "already exists" in r2.json()["detail"]
+
+
 async def test_split_ratio_1_1_is_rejected(client: AsyncClient, login_as: LoginAs) -> None:
     await login_as(client)
     instrument = await make_instrument(client)

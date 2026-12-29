@@ -21,14 +21,18 @@ function SplitForm({ instruments, onDone }: { instruments: Instrument[]; onDone:
   const [ratioTo, setRatioTo] = useState("2");
   const [ratioFrom, setRatioFrom] = useState("1");
 
+  const parsedTo = parseInt(ratioTo, 10);
+  const parsedFrom = parseInt(ratioFrom, 10);
+  const ratioValid = parsedTo >= 1 && parsedFrom >= 1 && parsedTo !== parsedFrom;
+
   const submit = () => {
-    if (!instrumentId) return;
+    if (!instrumentId || !ratioValid) return;
     apply.mutate(
       {
         instrument_id: instrumentId,
         effective_date: date,
-        ratio_to: parseInt(ratioTo, 10) || 1,
-        ratio_from: parseInt(ratioFrom, 10) || 1,
+        ratio_to: parsedTo,
+        ratio_from: parsedFrom,
       },
       { onSuccess: onDone },
     );
@@ -47,10 +51,9 @@ function SplitForm({ instruments, onDone }: { instruments: Instrument[]; onDone:
         A 10:1 split gives 10 new shares per 1 old. A 1:5 consolidation gives 1 new per 5 old.
       </Text>
       {apply.error ? <Notice tone="error" message={apply.error.message} /> : null}
-      {apply.isSuccess ? <Notice tone="success" message="Split applied to all accounts." /> : null}
       <View className="flex-row justify-end gap-2">
         <Button title="Cancel" variant="secondary" onPress={onDone} />
-        <Button title="Apply split" loading={apply.isPending} disabled={!instrumentId} onPress={submit} />
+        <Button title="Apply split" loading={apply.isPending} disabled={!instrumentId || !ratioValid} onPress={submit} />
       </View>
     </View>
   );
@@ -84,7 +87,6 @@ function MergeForm({ instruments, onDone }: { instruments: Instrument[]; onDone:
         </View>
       ) : null}
       {merge.error ? <Notice tone="error" message={merge.error.message} /> : null}
-      {merge.isSuccess ? <Notice tone="success" message="Instruments merged." /> : null}
       <View className="flex-row justify-end gap-2">
         <Button title="Cancel" variant="secondary" onPress={onDone} />
         <Button
@@ -106,15 +108,19 @@ function ConvertForm({ instruments, onDone }: { instruments: Instrument[]; onDon
   const [ratioTo, setRatioTo] = useState("1");
   const [ratioFrom, setRatioFrom] = useState("1");
 
+  const parsedTo = parseInt(ratioTo, 10);
+  const parsedFrom = parseInt(ratioFrom, 10);
+  const ratioValid = parsedTo >= 1 && parsedFrom >= 1;
+
   const submit = () => {
-    if (!sourceId || !targetId) return;
+    if (!sourceId || !targetId || !ratioValid) return;
     convert.mutate(
       {
         source_instrument_id: sourceId,
         target_instrument_id: targetId,
         effective_date: date,
-        ratio_to: parseInt(ratioTo, 10) || 1,
-        ratio_from: parseInt(ratioFrom, 10) || 1,
+        ratio_to: parsedTo,
+        ratio_from: parsedFrom,
       },
       { onSuccess: onDone },
     );
@@ -134,13 +140,12 @@ function ConvertForm({ instruments, onDone }: { instruments: Instrument[]; onDon
       </View>
       <Text className="text-xs text-slate-500">Use 1:1 if the number of units stays the same.</Text>
       {convert.error ? <Notice tone="error" message={convert.error.message} /> : null}
-      {convert.isSuccess ? <Notice tone="success" message="Conversion applied to all accounts." /> : null}
       <View className="flex-row justify-end gap-2">
         <Button title="Cancel" variant="secondary" onPress={onDone} />
         <Button
           title="Convert"
           loading={convert.isPending}
-          disabled={!sourceId || !targetId || sourceId === targetId}
+          disabled={!sourceId || !targetId || sourceId === targetId || !ratioValid}
           onPress={submit}
         />
       </View>

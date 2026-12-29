@@ -63,6 +63,18 @@ async def apply_split(
 ) -> ApplySplitOut:
     """Apply a stock split (or consolidation) to every ledger account holding the instrument."""
     instrument = await _get_instrument(db, user.household_id, body.instrument_id)
+    existing = await db.scalar(
+        select(func.count())
+        .select_from(Transaction)
+        .where(
+            Transaction.household_id == user.household_id,
+            Transaction.instrument_id == instrument.id,
+            Transaction.type == TransactionType.SPLIT,
+            Transaction.trade_date == body.effective_date,
+        )
+    )
+    if existing:
+        raise HTTPException(_422, "A split for this instrument on that date already exists")
     ledger = await load_ledger(
         db,
         user.household_id,
@@ -293,15 +305,32 @@ async def convert_instrument(
         held = units_on(rows, source.id, body.effective_date)
         if not held:
             continue
-        # Compute book cost of the source position on the effective date.
+        # Compute book cost of the source position on the effective date (base currency).
         state = replay(rows, ledger.valuer, until=body.effective_date)
         pos = state.positions.get(source.id)
         cost_base = pos.cost_base if pos else ZERO
+        # book_cost on the transaction must be in the account's currency, not base.
+        cost_local: Decimal
+        if account.currency == ledger.valuer.base:
+            cost_local = cost_base
+        else:
+            converted = ledger.valuer.fx.convert(
+                cost_base,
+                ledger.valuer.base,
+                account.currency,
+                body.effective_date,
+            )
+            if converted is None:
+                raise HTTPException(
+                    _422,
+                    f"Account {account.name}: missing FX rate for {account.currency}",
+                )
+            cost_local = converted
         new_qty = (held * ratio).quantize(Decimal("0.000001"))
         link = uuid.uuid4()
         for tx_type, inst, qty, book_cost in (
             (TransactionType.CONVERSION_OUT, source, -held, None),
-            (TransactionType.CONVERSION_IN, target, new_qty, cost_base),
+            (TransactionType.CONVERSION_IN, target, new_qty, cost_local),
         ):
             entry = rules.LedgerEntry(tx_type, inst.id, qty, ZERO, book_cost)
             error = rules.validate(entry)
