@@ -7,4 +7,11 @@ module.exports = defineConfig([
   {
     ignores: ["dist/*", ".expo/*", "expo-env.d.ts"],
   },
+  {
+    files: ["**/__tests__/**"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+      "import/first": "off",
+    },
+  },
 ]);

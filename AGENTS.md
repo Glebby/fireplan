@@ -54,7 +54,7 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 
 ```
 uv run ruff format . ; uv run ruff check . ; uv run mypy backend/src engine/src backend/tests e2e/server ; uv run pytest
-pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
+pnpm test ; pnpm typecheck ; pnpm lint ; pnpm --filter @fireplan/mobile build:web
 pnpm e2e        # for app, API or auth changes; CI runs it on every PR
 ```
 
