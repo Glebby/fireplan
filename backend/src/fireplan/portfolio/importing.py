@@ -401,6 +401,7 @@ class PlannedTx:
     external_id: str | None = None
     # Rows with the same link become linked transactions (the two legs of a currency trade).
     link: str | None = None
+    execution_order: int | None = None
 
     def dedupe_hash(self, account_id: uuid.UUID) -> str:
         return ledger.dedupe_hash(

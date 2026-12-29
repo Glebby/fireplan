@@ -406,6 +406,7 @@ class Transaction(UUIDPrimaryKey, CreatedAt, Base):
     dedupe_hash: Mapped[str] = mapped_column(String(64))
     # Pairs the legs of an FX conversion or an inter-account transfer.
     link_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    execution_order: Mapped[int | None] = mapped_column()
     import_batch_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("import_batches.id", ondelete="CASCADE"), index=True
     )

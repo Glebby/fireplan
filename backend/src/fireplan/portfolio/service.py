@@ -45,6 +45,7 @@ def tx_row(tx: Transaction) -> TxRow:
         currency=tx.currency,
         price=tx.price,
         book_cost=tx.book_cost,
+        execution_order=tx.execution_order,
     )
 
 
