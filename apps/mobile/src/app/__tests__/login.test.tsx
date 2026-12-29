@@ -1,15 +1,7 @@
-/**
- * LoginScreen component tests.
- *
- * React 19's concurrent mode + RNTL v14 produces "overlapping act() calls" when many renders
- * run in the same file. We split render-heavy scenarios from simpler mock-only checks, and
- * use jest.useFakeTimers to give full control over async flushing.
- */
+// React 19 overlapping-act workaround: fake timers + split renders.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, act } from "@testing-library/react-native";
 import React from "react";
-
-jest.useFakeTimers();
 
 const mockReplace = jest.fn();
 const mockUseLocalSearchParams = jest.fn().mockReturnValue({});
@@ -102,15 +94,13 @@ function setDefaults() {
 }
 
 beforeEach(() => {
+  jest.useFakeTimers();
   setDefaults();
 });
 
 afterEach(async () => {
   await act(() => { jest.runAllTimers(); });
   cleanup();
-});
-
-afterAll(() => {
   jest.useRealTimers();
 });
 
@@ -141,11 +131,25 @@ describe("LoginScreen", () => {
     expect(getByTestId("redirect").props.children).toContain("/accounts/123");
   });
 
-  it("sanitises dangerous next values", async () => {
+  it("sanitises double-slash redirect", async () => {
     mockUseLocalSearchParams.mockReturnValue({ next: "//evil.com" });
     mockUseMe.mockReturnValue({ isSuccess: true, data: { user: { id: "u1" } } });
     const { getByTestId } = await renderLogin();
     expect(getByTestId("redirect").props.children).not.toContain("evil");
+  });
+
+  it("sanitises backslash-based redirect", async () => {
+    mockUseLocalSearchParams.mockReturnValue({ next: "/\\evil.com" });
+    mockUseMe.mockReturnValue({ isSuccess: true, data: { user: { id: "u1" } } });
+    const { getByTestId } = await renderLogin();
+    expect(getByTestId("redirect").props.children).not.toContain("evil");
+  });
+
+  it("does not redirect back to /login", async () => {
+    mockUseLocalSearchParams.mockReturnValue({ next: "/login?loop=1" });
+    mockUseMe.mockReturnValue({ isSuccess: true, data: { user: { id: "u1" } } });
+    const { getByTestId } = await renderLogin();
+    expect(getByTestId("redirect").props.children).not.toContain("login");
   });
 
   it("shows the local login form when local_enabled", async () => {
