@@ -21,9 +21,9 @@ interface TypeSpec {
   price?: boolean;
 }
 
-// Currency conversions and cash adjustments have their own forms ("Convert currency",
-// "Set cash balance").
-type FormType = Exclude<TransactionType, "fx" | "cash_adjustment">;
+// Currency conversions, cash adjustments and instrument conversions have their own
+// forms / are auto-created.
+type FormType = Exclude<TransactionType, "fx" | "cash_adjustment" | "conversion_out" | "conversion_in">;
 
 const SPECS: Record<FormType, TypeSpec> = {
   buy: { instrument: "required", quantitySign: 1, amountSign: -1, amountLabel: "Total cost, including fees", price: true },
@@ -70,7 +70,7 @@ export function TransactionForm({ account, transaction, onDone }: TransactionFor
   const mutation = transaction ? update : create;
 
   const [type, setType] = useState<FormType>(
-    transaction && transaction.type !== "fx" && transaction.type !== "cash_adjustment" ? transaction.type : "buy",
+    transaction && transaction.type in SPECS ? (transaction.type as FormType) : "buy",
   );
   const [date, setDate] = useState(transaction?.trade_date ?? todayIso());
   const [instrumentId, setInstrumentId] = useState(transaction?.instrument_id ?? "");

@@ -110,10 +110,46 @@ async def test_portfolio_is_isolated_between_households(
             ("GET", f"/api/instruments/{i}/prices", None),
             ("PUT", f"/api/instruments/{i}/prices", {"price_date": DAY, "close": "1"}),
             ("DELETE", f"/api/instruments/{i}/prices/{DAY}", None),
+            ("GET", f"/api/instruments/{i}/merge-preview?target_instrument_id={i}", None),
+            ("POST", f"/api/instruments/{i}/merge", {"target_instrument_id": i}),
         ]
         for method, url, body in not_found:
             response = await intruder.request(method, url, json=body)
             assert response.status_code == 404, (method, url, response.status_code)
+
+        # Corporate-action endpoints with my instrument id return 404 or 422.
+        split = await intruder.post(
+            "/api/instruments/apply-split",
+            json={"instrument_id": i, "effective_date": DAY, "ratio_to": 2, "ratio_from": 1},
+        )
+        assert split.status_code == 404
+        their_inst = await make_instrument(
+            intruder,
+            name="Theirs Only",
+            currency="GBP",
+        )
+        convert = await intruder.post(
+            "/api/instruments/convert",
+            json={
+                "source_instrument_id": i,
+                "target_instrument_id": their_inst["id"],
+                "effective_date": DAY,
+                "ratio_to": 1,
+                "ratio_from": 1,
+            },
+        )
+        assert convert.status_code == 404
+        convert_rev = await intruder.post(
+            "/api/instruments/convert",
+            json={
+                "source_instrument_id": their_inst["id"],
+                "target_instrument_id": i,
+                "effective_date": DAY,
+                "ratio_to": 1,
+                "ratio_from": 1,
+            },
+        )
+        assert convert_rev.status_code == 404
 
         # My ids can't be smuggled into their own objects either.
         theirs = await make_account(intruder, name="Theirs")

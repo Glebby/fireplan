@@ -56,6 +56,15 @@ export type PortfolioSummary = Schemas["PortfolioSummaryOut"];
 export type PortfolioSeries = Schemas["PortfolioSeriesOut"];
 export type JobRun = Schemas["JobRunOut"];
 
+// Corporate actions
+export type ApplySplitIn = Schemas["ApplySplitIn"];
+export type ApplySplitOut = Schemas["ApplySplitOut"];
+export type MergePreviewOut = Schemas["MergePreviewOut"];
+export type MergeInstrumentIn = Schemas["MergeInstrumentIn"];
+export type MergeResultOut = Schemas["MergeResultOut"];
+export type ConversionIn = Schemas["ConversionIn"];
+export type ConversionOut = Schemas["ConversionOut"];
+
 // Imports
 export type ImportBatch = Schemas["ImportBatchOut"];
 export type ImportPreview = Schemas["ImportPreviewOut"];

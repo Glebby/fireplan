@@ -32,20 +32,20 @@ function PresetDetails({ preset, presets }: { preset: MarketPreset; presets: Mar
       </Pressable>
       {open ? (
         <View className="mt-2 gap-1">
-          <View className="flex-row">
+          <View className="flex-row gap-3">
             <Text className="flex-1 text-xs font-semibold text-slate-500">Asset class</Text>
-            <Text className="w-20 text-right text-xs font-semibold text-slate-500">Return</Text>
-            <Text className="w-20 text-right text-xs font-semibold text-slate-500">Volatility</Text>
+            <Text className="w-16 text-right text-xs font-semibold text-slate-500">Return</Text>
+            <Text className="w-16 text-right text-xs font-semibold text-slate-500">Volatility</Text>
           </View>
           {data.asset_classes.map((a) => (
-            <View key={a.asset_class} className="flex-row">
+            <View key={a.asset_class} className="flex-row gap-3">
               <Text className="flex-1 text-xs text-slate-700">
                 {ASSET_CLASS_LABELS[a.asset_class as keyof typeof ASSET_CLASS_LABELS] ?? a.asset_class}
               </Text>
-              <Text className="w-20 text-right text-xs text-slate-700">
+              <Text className="w-16 text-right text-xs text-slate-700">
                 {roundDecimal((Number(a.geometric) * 100).toFixed(2), 1)}%
               </Text>
-              <Text className="w-20 text-right text-xs text-slate-700">
+              <Text className="w-16 text-right text-xs text-slate-700">
                 {roundDecimal((Number(a.volatility) * 100).toFixed(1), 0)}%
               </Text>
             </View>

@@ -24,6 +24,7 @@ import {
   SegmentedControl,
   TextField,
 } from "@/components";
+import { CorporateActionsCard } from "@/features/instruments/CorporateActions";
 import { InstrumentForm } from "@/features/instruments/InstrumentForm";
 import { PricesPanel } from "@/features/instruments/PricesPanel";
 import { ASSET_CLASS_LABELS, INSTRUMENT_KIND_LABELS, PRICE_SOURCE_LABELS } from "@/lib/labels";
@@ -132,6 +133,8 @@ export default function InstrumentsScreen() {
           </View>
         )}
       </Card>
+
+      <CorporateActionsCard instruments={all} />
 
       <ConfirmDialog
         visible={deleting !== null}
