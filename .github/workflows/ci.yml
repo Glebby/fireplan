@@ -64,6 +64,7 @@ jobs:
           pnpm api:generate
           git diff --exit-code -- packages/api-client || {
             echo "::error::API client is stale. Run 'pnpm api:generate' and commit the result."; exit 1; }
+      - run: pnpm test
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm --filter @fireplan/mobile build:web

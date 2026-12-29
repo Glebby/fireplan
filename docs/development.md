@@ -70,6 +70,7 @@ uv run ruff format . && uv run ruff check .
 uv run mypy backend/src engine/src backend/tests e2e/server
 uv run pytest                        # needs the dev Postgres (uses the fireplan_test database)
 
+pnpm test                            # frontend unit tests (jest-expo)
 pnpm typecheck && pnpm lint
 pnpm --filter @fireplan/mobile build:web
 pnpm e2e                             # end-to-end tests (see below)
