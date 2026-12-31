@@ -17,14 +17,14 @@ test.describe("IBKR Flex sync", () => {
     await expect(page.getByText(/^Flex Web Service: not set up\./)).toBeVisible();
 
     await page.getByRole("button", { name: `Set up sync for ${PROVIDER}` }).click();
-    await page.getByLabel("Flex token").fill("not a token");
+    await page.getByLabel("Flex token", { exact: true }).fill("not a token");
     await page.getByLabel("Query ID").fill("123456");
     await page.getByRole("button", { name: "Save token" }).click();
     await expect(page.getByText("Paste the token IBKR generated.")).toBeVisible();
-    await page.getByLabel("Flex token").fill("123456789012345678901234");
+    await page.getByLabel("Flex token", { exact: true }).fill("123456789012345678901234");
     await page.getByRole("button", { name: "Save token" }).click();
     await expect(page.getByText("Sync on")).toBeVisible();
-    await expect(page.getByLabel("Flex token")).toBeHidden();
+    await expect(page.getByLabel("Flex token", { exact: true })).toBeHidden();
 
     await page.getByRole("button", { name: `Test the Flex token for ${PROVIDER}` }).click();
     await expect(page.getByText("Couldn't reach IBKR's Flex Web Service; try again later.")).toBeVisible();
