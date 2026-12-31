@@ -33,6 +33,9 @@ test.describe("IBKR Flex sync", () => {
     await expect(page.getByText(/^Sync started\./)).toBeVisible();
 
     await page.getByRole("button", { name: `Turn off sync for ${PROVIDER}` }).click();
+    const dialog = page.getByRole("alertdialog", { name: `Turn off the sync for ${PROVIDER}?` });
+    await dialog.getByRole("button", { name: "Turn off" }).click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByText(/^Flex Web Service: not set up\./)).toBeVisible();
     await expect(page.getByText("Sync on")).toBeHidden();
   });
