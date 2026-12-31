@@ -4,8 +4,9 @@ Revision ID: 0012
 Revises: 0011
 Create Date: 2026-12-31
 
-Issue #13: a staged batch fetched by the sync is flagged for review in the app, and rows of
-discarded sync imports hold later syncs for review.
+Issue #13: a staged batch fetched by the sync is flagged for review in the app; rows of undone
+imports are `held` in later sync imports, also after the undone import is discarded
+(`sync_holds`).
 """
 
 from collections.abc import Sequence
@@ -18,8 +19,20 @@ down_revision: str | None = "0011"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+# The enums are VARCHAR + CHECK (`str_enum`), which autogenerate doesn't compare.
+_ROW_STATUSES = ("new", "duplicate", "unmapped", "error", "ignored")
+
+
+def _row_status_check(values: Sequence[str]) -> None:
+    name = op.f("ck_import_rows_import_row_status")
+    op.drop_constraint(name, "import_rows", type_="check")
+    op.create_check_constraint(
+        name, "import_rows", f"status IN ({', '.join(repr(v) for v in values)})"
+    )
+
 
 def upgrade() -> None:
+    _row_status_check((*_ROW_STATUSES, "held"))
     op.add_column(
         "import_batches",
         sa.Column(
@@ -64,3 +77,5 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_sync_holds_household_id"), table_name="sync_holds")
     op.drop_table("sync_holds")
     op.drop_column("import_batches", "origin")
+    op.execute("UPDATE import_rows SET status = 'new' WHERE status = 'held'")
+    _row_status_check(_ROW_STATUSES)

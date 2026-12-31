@@ -115,6 +115,7 @@ export const IMPORT_STATUS_LABELS: Record<ImportRowStatus, string> = {
   unmapped: "Unmapped",
   error: "Error",
   ignored: "Ignored",
+  held: "Held",
 };
 
 export const IMPORT_SOURCE_LABELS: Record<ImportSource, string> = {

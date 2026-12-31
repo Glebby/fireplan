@@ -82,12 +82,15 @@ Every sync, and **Sync now** on the provider, then:
   20). Error rows you've skipped once don't hold up later syncs: the query covers a year, so the
   same unsupported row (an option trade, say) is in every statement. Unmapped instruments do:
   map them once;
-- doesn't bring back what you removed: if you undo or discard a synced import, a later statement
-  with those rows waits in Imports for you to decide, rather than committing them again;
+- doesn't bring back what you removed: if you undo an import, its rows are "held" in later
+  statements, which wait in Imports for you. Commit to add them back, or tick "Skip" to leave
+  them out for good (later syncs then commit without asking again);
 - records an `IBKR sync` job run (dashboard, Market data) with what it did, or why it failed.
 
-A token may make only about ten requests a minute. If several syncs run at once and IBKR
-answers "too many requests", fireplan waits and tries again, then gives up until the next sync.
+A token may make only about ten requests a minute. If IBKR answers "too many requests",
+fireplan waits and tries again, then gives up until the next sync. One sync per provider runs at
+a time: if you press **Sync now** just as the evening sync starts, the later of the two fails
+with "already running", and that's fine, since the other one fetches the same statement.
 
 ## Not supported yet
 

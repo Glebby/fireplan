@@ -426,11 +426,11 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
         source: str,
         *,
         batch_status: ImportStatus,
-        row_status: ImportRowStatus,
+        row_statuses: Iterable[ImportRowStatus],
         exclude: uuid.UUID | None = None,
     ) -> list[Any]:
-        """Data of the account's `row_status` rows in its `batch_status` batches of `source`
-        (e.g. error rows of committed batches: rows the user chose to skip)."""
+        """Data of the account's rows with `row_statuses` in its `batch_status` batches of
+        `source` (e.g. error rows of committed batches: rows the user chose to skip)."""
         stmt = (
             select(ImportRow.data)
             .join(ImportBatch, ImportBatch.id == ImportRow.batch_id)
@@ -440,7 +440,7 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
                 ImportBatch.account_id == account_id,
                 ImportBatch.source == source,
                 ImportBatch.status == batch_status,
-                ImportRow.status == row_status,
+                ImportRow.status.in_(list(row_statuses)),
             )
         )
         if exclude is not None:
@@ -486,11 +486,13 @@ class SyncHoldsRepository:
         self.household_id = household_id
 
     async def add(self, account_id: uuid.UUID, key_hashes: Iterable[str]) -> None:
-        values = [
-            {"household_id": self.household_id, "account_id": account_id, "key_hash": h}
-            for h in set(key_hashes)
-        ]
-        if values:
+        hashes = sorted(set(key_hashes))
+        # Postgres takes at most 32,767 parameters a statement: 3 a row.
+        for start in range(0, len(hashes), 5000):
+            values = [
+                {"household_id": self.household_id, "account_id": account_id, "key_hash": h}
+                for h in hashes[start : start + 5000]
+            ]
             await self.db.execute(pg_insert(SyncHold).values(values).on_conflict_do_nothing())
 
     async def hashes(self, account_id: uuid.UUID) -> set[str]:

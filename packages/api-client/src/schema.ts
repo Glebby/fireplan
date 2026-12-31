@@ -347,8 +347,8 @@ export interface paths {
         post?: never;
         /**
          * Discard Import
-         * @description Deletes a staged or undone import and its stored file. For a synced IBKR import (or an
-         *     undone IBKR one), later syncs with its new rows wait for review instead of committing.
+         * @description Deletes a staged or undone import and its stored file. An undone IBKR import's rows stay
+         *     held in later sync imports (`sync_holds`), as while it was undone.
          */
         delete: operations["discard_import_api_imports__batch_id__delete"];
         options?: never;
@@ -2169,7 +2169,7 @@ export interface components {
          * ImportRowStatus
          * @enum {string}
          */
-        ImportRowStatus: "new" | "duplicate" | "unmapped" | "error" | "ignored";
+        ImportRowStatus: "new" | "duplicate" | "unmapped" | "error" | "ignored" | "held";
         /**
          * ImportSource
          * @description File format of an import. Stored on the batch; broker formats are auto-detected.

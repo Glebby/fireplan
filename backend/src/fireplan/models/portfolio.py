@@ -146,6 +146,8 @@ class ImportRowStatus(enum.StrEnum):
     UNMAPPED = "unmapped"
     ERROR = "error"
     IGNORED = "ignored"  # recognised but never imported (e.g. AJ Bell ERI rows)
+    # A synced row the user removed before (an undone import): waits for their decision
+    HELD = "held"
 
 
 class JobStatus(enum.StrEnum):
@@ -500,9 +502,9 @@ class ImportRow(UUIDPrimaryKey, Base):
 
 
 class SyncHold(Base):
-    """A broker row (hashed IBKR transaction/action ID, see `jobs.ibkr_sync.skip_key`) from a
-    sync import the user discarded: a later sync with that row waits for review instead of
-    committing (issue #13)."""
+    """A new row (`ibkr.row_key`) of an undone IBKR import the user then discarded: in later
+    sync imports that row is held for the user's decision, as while the import was undone
+    (issue #13)."""
 
     __tablename__ = "sync_holds"
 

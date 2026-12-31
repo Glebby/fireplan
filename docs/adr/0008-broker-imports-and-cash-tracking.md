@@ -254,10 +254,13 @@ Some providers export a year at a time, so an import batch holds one or more fil
   unsupported row would otherwise hold up every sync for a year). Skipped *unmapped* rows still
   block: instruments must be mapped (user decision, 2026-12-31). A batch with no new rows is
   deleted rather than kept.
-- **Undo and discard stick** (user decision, 2026-12-31): new rows that were in an undone IBKR
-  import of the account, or in a discarded sync (or undone) import (`sync_holds`, hashed row
-  keys), hold the batch for review instead of committing. Committing it is the user's decision
-  and ends the hold, since the rows are then duplicates.
+- **Undo sticks** (user decisions, 2026-12-31): in a staged sync import, new rows that were in
+  an undone IBKR import of the account are `held` (row status). That includes undone imports
+  that were then discarded: discarding one keeps its rows' keys in `sync_holds`. Held rows keep
+  the import waiting. Committing it as it is adds them back. "Skip invalid" leaves them out, and
+  skipped held rows (held rows of a committed import) stop blocking later syncs, like skipped
+  error rows, while still staying out. Discarding a staged sync import that was never committed
+  holds nothing.
 - **Storage** (user decision, 2026-12-31): a year's statement every day is mostly duplicates, so
   committing a sync batch deletes its duplicate and ignored rows and keeps their counts in
   `options` (the file is kept, decision 51). The Imports list counts rows in the database.

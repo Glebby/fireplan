@@ -55,6 +55,7 @@ const STATUS_TONE: Record<ImportRowStatus, "success" | "neutral" | "warning" | "
   unmapped: "warning",
   error: "danger",
   ignored: "neutral",
+  held: "warning",
 };
 const DATE_FORMATS = [
   { value: "auto", label: "Detect (UK day/month first)" },
@@ -189,6 +190,15 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
   );
 }
 
+function skipLabel(blocking: number, held: number): string {
+  const rows = (n: number) => (n === 1 ? "the row" : `the ${n} rows`);
+  const parts = [
+    blocking ? `${rows(blocking)} with ${blocking === 1 ? "an error or unmapped instrument" : "errors or unmapped instruments"}` : null,
+    held ? `${rows(held)} from an import you undid` : null,
+  ].filter(Boolean);
+  return `Skip ${parts.join(", and ")}`;
+}
+
 function SummaryCard({ preview }: { preview: ImportPreview }) {
   const { batch } = preview;
   const commit = useCommitImport(batch.id);
@@ -199,9 +209,12 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
   const blocking = rowCount(batch, "error") + rowCount(batch, "unmapped");
   const editable = batch.status !== "committed";
   const snapshot = SNAPSHOT_SOURCES.has(batch.source);
-  const changes = rowCount(batch, "new");
-  // A holdings file with nothing to change still saves mappings and broker prices.
-  const canCommit = snapshot ? changes + rowCount(batch, "duplicate") > 0 : changes > 0;
+  const held = rowCount(batch, "held");
+  // Held rows (from an import you undid) go back in unless skipped.
+  const changes = rowCount(batch, "new") + (skip ? 0 : held);
+  // A holdings file with nothing to change still saves mappings and broker prices. Skipping
+  // held rows is worth a commit too: later syncs remember it.
+  const canCommit = snapshot ? changes + rowCount(batch, "duplicate") > 0 : changes > 0 || (skip && held > 0);
 
   return (
     <Card
@@ -213,7 +226,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
           <Notice
             tone="warning"
             title="Fetched by the IBKR sync, not committed"
-            message={`${batch.sync_note ?? "The sync couldn't commit this import."} Until it's committed or discarded, later syncs add their statements here. Error rows you skip won't hold up later syncs, but unmapped instruments must be mapped.`}
+            message={`${batch.sync_note ?? "The sync couldn't commit this import."} Until it's committed, later syncs add their statements here. Rows you skip (errors, or rows from an import you undid) won't hold up later syncs, but unmapped instruments must be mapped.`}
           />
         ) : null}
         {snapshot ? (
@@ -232,6 +245,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
           />
           <Stat label="Unmapped" value={String(rowCount(batch, "unmapped"))} />
           <Stat label="Errors" value={String(rowCount(batch, "error"))} />
+          {held ? <Stat label="Held" value={String(held)} hint="From an import you undid" /> : null}
           {rowCount(batch, "ignored") ? (
             <Stat label="Ignored" value={String(rowCount(batch, "ignored"))} hint="Never imported" />
           ) : null}
@@ -250,13 +264,9 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
         ) : null}
         {editable ? (
           <View className="gap-3">
-            {blocking > 0 ? (
+            {blocking + held > 0 ? (
               <Checkbox
-                label={
-                  blocking === 1
-                    ? "Skip the row with an error or unmapped instrument"
-                    : `Skip the ${blocking} rows with errors or unmapped instruments`
-                }
+                label={skipLabel(blocking, held)}
                 checked={skip}
                 onChange={setSkip}
               />
@@ -769,8 +779,8 @@ function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
         <SegmentedControl
           options={[
             { value: "all", label: `All (${preview.rows.length})` },
-            ...(["new", "duplicate", "unmapped", "error", "ignored"] as const)
-              .filter((s) => s !== "ignored" || rowCount(preview.batch, s) > 0)
+            ...(["new", "duplicate", "unmapped", "error", "held", "ignored"] as const)
+              .filter((s) => (s !== "ignored" && s !== "held") || rowCount(preview.batch, s) > 0)
               .map((s) => ({
               value: s,
               label: `${IMPORT_STATUS_LABELS[s]} (${rowCount(preview.batch, s)})`,

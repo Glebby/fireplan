@@ -191,19 +191,24 @@ export function useTestProviderCredentials() {
   });
 }
 
+/** Pending re-fetches after "Sync now", per provider: a second click restarts them. */
+const syncRefetches = new Map<string, ReturnType<typeof setTimeout>[]>();
+
 export function useSyncProvider() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) =>
       unwrap(api.POST("/api/providers/{provider_id}/sync", { params: { path: { provider_id: id } } })),
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
+      syncRefetches.get(id)?.forEach(clearTimeout);
       // IBKR takes seconds to minutes to generate a statement: look again for a few minutes.
-      for (const delay of [3000, 15000, 45000, 90000, 180000, 240000]) {
+      const timers = [3000, 15000, 45000, 90000, 180000, 240000].map((delay) =>
         setTimeout(() => {
           invalidateLedger(queryClient);
           void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports });
-        }, delay);
-      }
+        }, delay),
+      );
+      syncRefetches.set(id, timers);
     },
   });
 }

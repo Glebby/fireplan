@@ -2128,7 +2128,8 @@
           "duplicate",
           "unmapped",
           "error",
-          "ignored"
+          "ignored",
+          "held"
         ],
         "title": "ImportRowStatus",
         "type": "string"
@@ -6554,7 +6555,7 @@
     },
     "/api/imports/{batch_id}": {
       "delete": {
-        "description": "Deletes a staged or undone import and its stored file. For a synced IBKR import (or an\nundone IBKR one), later syncs with its new rows wait for review instead of committing.",
+        "description": "Deletes a staged or undone import and its stored file. An undone IBKR import's rows stay\nheld in later sync imports (`sync_holds`), as while it was undone.",
         "operationId": "discard_import_api_imports__batch_id__delete",
         "parameters": [
           {

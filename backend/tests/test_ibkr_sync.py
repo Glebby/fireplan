@@ -12,8 +12,9 @@ import pytest
 from fastapi import FastAPI
 from fireplan.api import imports as imports_api
 from fireplan.jobs import ibkr_sync
-from fireplan.models import ImportBatch, ImportFile, ImportRow, ImportRowStatus, Provider
+from fireplan.models import Account, ImportBatch, ImportFile, ImportRow, ImportRowStatus, Provider
 from fireplan.portfolio import flex
+from fireplan.repositories.portfolio import SyncHoldsRepository
 from httpx import AsyncClient
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -518,9 +519,13 @@ async def test_the_daily_job_syncs_each_household_into_its_own_accounts(
         assert await session.scalar(select(func.count()).select_from(ImportFile)) == 2
 
 
-async def test_an_undone_or_discarded_sync_import_is_held_for_review(
+THIRD_DEPOSIT = SECOND_DEPOSIT.replace("2002", "2003").replace("20250301", "20250401")
+
+
+async def synced_then_undone(
     client: AsyncClient, login_as: LoginAs, jobs: JobRunner
-) -> None:
+) -> tuple[str, str, str]:
+    """Provider, account and undone batch: a sync committed two rows, then the user undid it."""
     await login_as(client)
     await make_instrument(client, catalogue_ticker="VUSA")
     pid = await ibkr_provider(client)
@@ -529,29 +534,52 @@ async def test_an_undone_or_discarded_sync_import_is_held_for_review(
     await sync(jobs, client, pid)
     [batch] = await imports_of(client, a)
     await post_ok(client, f"/api/imports/{batch['id']}/undo", {}, 200)
+    return pid, a, str(batch["id"])
 
-    # The undone rows are in the next statement again: the sync doesn't commit them.
+
+async def test_rows_of_an_undone_import_are_held_until_skipped(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner
+) -> None:
+    pid, a, undone = await synced_then_undone(client, login_as, jobs)
+
+    # They're in the next statement again: the sync doesn't commit them.
     run = await sync(jobs, client, pid)
     assert run["stats"]["staged"] == 1 and run["stats"]["committed"] == 0
     staged = next(b for b in await imports_of(client, a) if b["status"] == "staged")
-    assert "2 new rows were in an import" in staged["sync_note"]
+    assert staged["counts"]["held"] == 2 and staged["counts"]["new"] == 0
+    assert "2 rows were in an import you undid" in staged["sync_note"]
     assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 0
 
-    # Discarding both still holds them; a later new row alone doesn't commit them either.
-    for b in await imports_of(client, a):
-        assert (await client.delete(f"/api/imports/{b['id']}")).status_code == 204
+    # Discarding the staged import doesn't make it worse; discarding the undone one keeps the
+    # hold. New activity waits with the held rows.
+    assert (await client.delete(f"/api/imports/{staged['id']}")).status_code == 204
+    assert (await client.delete(f"/api/imports/{undone}")).status_code == 204
     jobs.handler = ibkr(export(more=SECOND_DEPOSIT))
     run = await sync(jobs, client, pid)
     assert run["stats"]["staged"] == 1
     [staged] = await imports_of(client, a)
-    assert "2 new rows were" in staged["sync_note"] and staged["counts"]["new"] == 3
+    assert (staged["counts"]["held"], staged["counts"]["new"]) == (2, 1)
 
-    # Committing it (the user's decision) ends the hold: the rows are in the ledger now.
-    await post_ok(client, f"/api/imports/{staged['id']}/commit", {}, 200)
-    third = SECOND_DEPOSIT.replace("2002", "2003").replace("20250301", "20250401")
-    jobs.handler = ibkr(export(more=SECOND_DEPOSIT + third))
+    # The user skips them: only the new deposit goes in, and later syncs commit again.
+    done = await post_ok(client, f"/api/imports/{staged['id']}/commit", {"skip_invalid": True}, 200)
+    assert done["created"] == 1
+    jobs.handler = ibkr(export(more=SECOND_DEPOSIT + THIRD_DEPOSIT))
     run = await sync(jobs, client, pid)
     assert run["stats"]["committed"] == 1 and run["stats"]["transactions"] == 1
+    assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 2
+
+
+async def test_committing_a_held_import_without_skipping_adds_the_rows_back(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner
+) -> None:
+    pid, a, _ = await synced_then_undone(client, login_as, jobs)
+    await sync(jobs, client, pid)
+    staged = next(b for b in await imports_of(client, a) if b["status"] == "staged")
+    preview = (await client.get(f"/api/imports/{staged['id']}")).json()
+    assert {r["status"] for r in preview["rows"]} == {"held"}
+    done = await post_ok(client, f"/api/imports/{staged['id']}/commit", {}, 200)
+    assert done["created"] == 2
+    assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 2
 
 
 async def test_a_full_waiting_import_stops_the_sync_for_that_account(
@@ -565,9 +593,10 @@ async def test_a_full_waiting_import_stops_the_sync_for_that_account(
     for _ in range(2):
         await sync(jobs, client, pid)
     run = await sync(jobs, client, pid)
-    assert run["status"] == "failed" and "Commit or discard it" in run["error"]
+    assert run["status"] == "failed" and "Map its instruments and commit it" in run["error"]
     [batch] = await imports_of(client, a)
-    assert len(batch["files"]) == 2 and batch["sync_note"] == ibkr_sync.UNRESOLVED
+    assert len(batch["files"]) == 2
+    assert batch["sync_note"] == "2 rows have unmapped instruments: map them."
 
 
 async def test_one_sync_per_provider_at_a_time(
@@ -605,6 +634,19 @@ async def test_oversized_statements_are_refused(monkeypatch: pytest.MonkeyPatch)
     async with httpx.AsyncClient(transport=httpx.MockTransport(ibkr(export()))) as http:
         with pytest.raises(flex.FlexError, match="larger than"):
             await flex.fetch_statement(http, token=TOKEN, query_id=QUERY)
+
+
+async def test_many_holds_are_saved_in_chunks(
+    client: AsyncClient, login_as: LoginAs, db: async_sessionmaker[AsyncSession]
+) -> None:
+    await login_as(client)
+    a = uuid.UUID(await ibkr_account(client, await ibkr_provider(client, credentials=False)))
+    async with db() as session:
+        account = await session.get_one(Account, a)
+        repo = SyncHoldsRepository(session, account.household_id)
+        await repo.add(a, (f"{i:064x}" for i in range(12_000)))  # > 32,767 parameters at once
+        await session.commit()
+        assert len(await repo.hashes(a)) == 12_000
 
 
 def test_credentials_never_show_the_token() -> None:

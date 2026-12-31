@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -537,8 +537,42 @@ async def resolve_batch(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
         row.message = res.message
         row.instrument_id = res.instrument_id
         row.dedupe_hash = res.dedupe_hash
+    if batch.origin is ImportOrigin.SYNC and batch.status is ImportStatus.STAGED:
+        await _hold_removed(db, batch, rows)
     await db.flush()
     return rows
+
+
+HELD_MESSAGE = (
+    "This row was in an import you undid. Committing adds it back; skipping leaves it out for good."
+)
+
+
+async def _hold_removed(db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]) -> None:
+    """Holds a staged sync import's new rows that were in an import of the account the user
+    undid (or undid and discarded) (issue #13). Only the user's commit can add them back."""
+    new = [r for r in rows if r.status is ImportRowStatus.NEW]
+    if not new:
+        return
+    repo = ImportBatchesRepository(db, batch.household_id)
+    removed = _row_keys(
+        await repo.row_data(
+            batch.account_id,
+            batch.source,
+            batch_status=ImportStatus.UNDONE,
+            row_statuses=(ImportRowStatus.NEW, ImportRowStatus.HELD),
+            exclude=batch.id,
+        )
+    )
+    removed |= await SyncHoldsRepository(db, batch.household_id).hashes(batch.account_id)
+    for r in new:
+        if ibkr.row_key(r.data) in removed:
+            r.status = ImportRowStatus.HELD
+            r.message = HELD_MESSAGE
+
+
+def _row_keys(data: Iterable[dict[str, Any]]) -> set[str]:
+    return {k for d in data if (k := ibkr.row_key(d))}
 
 
 async def _batch_out(
@@ -587,8 +621,33 @@ async def _batch_out(
         undone_at=batch.undone_at,
         counts={s: counts.get(s, 0) for s in ImportRowStatus},
         transactions=int(count or 0),
-        sync_note=options.get("sync_note") if batch.status is ImportStatus.STAGED else None,
+        sync_note=_sync_note(batch, counts),
     )
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _sync_note(batch: ImportBatch, counts: Counter[ImportRowStatus]) -> str | None:
+    """Why a staged sync import is waiting, from its rows as they resolve now (and any other
+    reason the sync gave)."""
+    if batch.origin is not ImportOrigin.SYNC or batch.status is not ImportStatus.STAGED:
+        return None
+    parts = []
+    if n := counts[ImportRowStatus.UNMAPPED]:
+        parts.append(f"{_plural(n, 'row has', 'rows have')} unmapped instruments: map them.")
+    if n := counts[ImportRowStatus.HELD]:
+        parts.append(
+            f"{_plural(n, 'row was', 'rows were')} in an import you undid: commit to add them "
+            "back, or skip them to leave them out for good."
+        )
+    if n := counts[ImportRowStatus.ERROR]:
+        parts.append(f"{_plural(n, 'row has', 'rows have')} errors: skip them.")
+    note = (batch.options or {}).get("sync_note")
+    if note:
+        parts.insert(0, note)
+    return " ".join(parts) or None
 
 
 def _suggestions(
@@ -806,6 +865,13 @@ def _effect(
         warnings.append(
             f"{left_out} row{'s' if left_out != 1 else ''} with errors or unmapped instruments "
             "aren't included."
+        )
+    held = sum(r.status is ImportRowStatus.HELD for r in rows)
+    if held:
+        warnings.append(
+            f"{held} row{'s' if held != 1 else ''} from an import you undid "
+            f"{'aren' if held != 1 else 'isn'}'t included here. Committing without skipping "
+            "adds them back."
         )
     for iid in ids:
         pos_after = after.positions.get(iid)
@@ -1681,6 +1747,11 @@ async def commit_import(
             status.HTTP_409_CONFLICT,
             f"{len(blocking)} rows have errors or unmapped instruments; fix them or skip them",
         )
+    if not body.skip_invalid:
+        # Held rows go back in unless skipped; skipped ones stay held, which later syncs remember.
+        for r in rows:
+            if r.status is ImportRowStatus.HELD:
+                r.status, r.message = ImportRowStatus.NEW, None
     try:
         created, prices = await add_to_ledger(db, batch, rows)
         await db.commit()
@@ -1835,16 +1906,15 @@ async def undo_import(
 
 @router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, responses={404: {}, 409: {}})
 async def discard_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
-    """Deletes a staged or undone import and its stored file. For a synced IBKR import (or an
-    undone IBKR one), later syncs with its new rows wait for review instead of committing."""
+    """Deletes a staged or undone import and its stored file. An undone IBKR import's rows stay
+    held in later sync imports (`sync_holds`), as while it was undone."""
     repo = ImportBatchesRepository(db, user.household_id)
     batch = await _get_batch(repo, batch_id, lock=True)
     _require_editable(batch)
-    if _source(batch) is imp.ImportSource.IBKR and (
-        batch.origin is ImportOrigin.SYNC or batch.status is ImportStatus.UNDONE
-    ):
+    if _source(batch) is imp.ImportSource.IBKR and batch.status is ImportStatus.UNDONE:
         rows = await repo.rows(batch.id)
-        keys = (ibkr.row_key(r.data) for r in rows if r.status is ImportRowStatus.NEW)
+        kept = (ImportRowStatus.NEW, ImportRowStatus.HELD)
+        keys = (ibkr.row_key(r.data) for r in rows if r.status in kept)
         await SyncHoldsRepository(db, user.household_id).add(batch.account_id, filter(None, keys))
     await repo.delete(batch)
     await db.commit()

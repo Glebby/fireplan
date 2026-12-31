@@ -4,7 +4,8 @@ and stage it into each account with a matching IBKR account ID, exactly as an up
 A batch is committed automatically when every row resolves, except that:
 - error rows the user already skipped (error rows of a committed IBKR batch in the account)
   don't count;
-- new rows that were in an import the user undid or discarded hold the batch for review.
+- new rows that were in an import the user undid are held (`imports.resolve_batch`), and
+  wait for the user's decision.
 Otherwise it stays staged as a sync batch, with a note saying why, and later syncs add their
 statements to it. A statement with nothing new leaves no batch behind.
 """
@@ -41,17 +42,12 @@ from fireplan.repositories.portfolio import (
     ImportBatchesRepository,
     InstrumentLookupsRepository,
     ProvidersRepository,
-    SyncHoldsRepository,
 )
 from fireplan.schemas import ImportOptions
 from fireplan.security.crypto import SecretBox
 
 _SOURCE = ImportSource.IBKR.value
 
-UNRESOLVED = (
-    "Some rows have errors or unmapped instruments. Map the instruments (an error row can be "
-    "skipped) and commit."
-)
 ALREADY_RUNNING = "A sync of this provider is already running."
 
 
@@ -210,8 +206,8 @@ async def _full(repo: ImportBatchesRepository, batch: ImportBatch, adding: int) 
         return None
     return (
         "a synced import is waiting for review and can't take another statement (the limit is "
-        f"{imports.MAX_FILES} statements or {MAX_ROWS:,} rows). Commit or discard it so syncing "
-        "can continue."
+        f"{imports.MAX_FILES} statements or {MAX_ROWS:,} rows). Map its instruments and commit "
+        "it so syncing can continue."
     )
 
 
@@ -233,26 +229,23 @@ async def _commit_if_resolved(
         await _keep_staged(db, repo, batch_id, str(exc.detail), result)
         result.errors.append(f"{name}: {exc.detail}")
         return
-    rows = await imports.resolve_batch(db, batch)
+    rows = await imports.resolve_batch(db, batch)  # holds rows of undone imports
+    # Error and held rows the user skipped in a committed import don't block (they stay out).
+    skippable = (ImportRowStatus.ERROR, ImportRowStatus.HELD)
     skipped = _keys(
         await repo.row_data(
-            batch.account_id,
-            _SOURCE,
-            batch_status=ImportStatus.COMMITTED,
-            row_status=ImportRowStatus.ERROR,
+            batch.account_id, _SOURCE, batch_status=ImportStatus.COMMITTED, row_statuses=skippable
         )
     )
     blocking = [
         r
-        for r in imports.blocking_rows(rows)
-        if not (r.status is ImportRowStatus.ERROR and ibkr.row_key(r.data) in skipped)
+        for r in rows
+        if r.status in (ImportRowStatus.UNMAPPED, *skippable)
+        and not (r.status in skippable and ibkr.row_key(r.data) in skipped)
     ]
     new = [r for r in rows if r.status is ImportRowStatus.NEW]
-    held = await _held(db, repo, batch, new)
-    if blocking or held:
-        note = UNRESOLVED if blocking else _held_note(held)
-        batch.options = {**(batch.options or {}), "sync_note": note}
-        await db.commit()
+    if blocking:
+        await db.commit()  # the batch's note says why (`imports._sync_note`)
         result.stats["staged"] += 1
         return
     if not new:
@@ -271,33 +264,6 @@ async def _commit_if_resolved(
         return
     result.stats["committed"] += 1
     result.stats["transactions"] += created
-
-
-async def _held(
-    db: AsyncSession, repo: ImportBatchesRepository, batch: ImportBatch, new: list[Any]
-) -> int:
-    """New rows that were in an import of this account the user undid or discarded."""
-    if not new:
-        return 0
-    undone = await repo.row_data(
-        batch.account_id,
-        _SOURCE,
-        batch_status=ImportStatus.UNDONE,
-        row_status=ImportRowStatus.NEW,
-        exclude=batch.id,
-    )
-    keys = _keys(undone) | await SyncHoldsRepository(db, batch.household_id).hashes(
-        batch.account_id
-    )
-    return sum(1 for r in new if ibkr.row_key(r.data) in keys)
-
-
-def _held_note(held: int) -> str:
-    rows = "row was" if held == 1 else "rows were"
-    return (
-        f"{held} new {rows} in an import of this account you undid or discarded, so the sync "
-        "didn't commit them again. Check and commit (or discard) this import."
-    )
 
 
 async def _keep_staged(
