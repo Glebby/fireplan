@@ -1,6 +1,6 @@
 # ADR 0008 — Broker imports and cash tracking
 
-**Status:** accepted · 2026-12 (M4, in progress)
+**Status:** accepted · 2026-12 (M4)
 
 Implementation choices for M4 (spec §4 "Import", decisions 15, 34, 41, 51), agreed with the user
 on 2026-12-21/22. Amends ADR 0006 (cash balances).
@@ -157,7 +157,7 @@ on 2026-12-21/22. Amends ADR 0006 (cash balances).
   migration `0009`). An upload stages the file's statement for that ID. An account without one
   takes the ID of a single-statement file, unless another account has it. A multi-statement file
   needs the ID set first. Statements for other IDs in the file are listed in the preview, and
-  each is uploaded into its own account. The scheduled sync (#13) will make one batch per account.
+  each is uploaded into its own account. The scheduled sync (#13) makes one batch per account.
 - **Rows**: trades in STK/FUND → buy/sell with IBKR's `netCash` as the amount (so commission is in
   the book cost), the price in the trade currency. Currency trades (`assetCategory CASH`, e.g.
   `GBP.USD`, including automatic conversions) → two **linked `fx` legs**
@@ -228,12 +228,39 @@ Some providers export a year at a time, so an import batch holds one or more fil
   the preview is recalculated. The last file can't be removed: the batch is discarded instead.
   Limits: 5 MB per file, 20 files and 20,000 rows per batch.
 
-### Other M4 decisions (not built yet)
-- **IBKR Flex** scheduled syncs **auto-commit when every row resolves**, and otherwise stay staged
-  and are flagged. They use the uploaded files' parser.
+### IBKR Flex Web Service sync (#13; agreed with the user on 2026-12-23 and 2026-12-31)
+- **Credentials**: the Flex token and Activity Flex Query ID are saved on the IBKR provider
+  (`providers.credentials_encrypted`, `SecretBox` with a key derived from `FIREPLAN_SECRET_KEY`).
+  Only admins save or delete them (`PUT/DELETE /providers/{id}/credentials`); the API only says
+  whether they're saved (`has_credentials`), and nothing logs them. Leaving the IBKR integration
+  deletes them. `POST …/credentials/test` sends IBKR's first request (SendRequest) and answers 409
+  with the reason when IBKR refuses.
+- **Client** (`portfolio/flex.py`): SendRequest at `ndcdyn.interactivebrokers.com`, then
+  GetStatement polled until the statement is ready (for about three and a half minutes at most). Statement URLs are
+  accepted only on an `https` IBKR host, since the token goes with them. Transient errors (1018
+  "too many requests", 1019 "in progress", server busy) are retried. Every IBKR error code gets
+  its own safe message, stored on the job run.
+- **When**: with the evening refresh (`daily`: each household's providers with credentials,
+  before prices and revaluation), and **Sync now** (`POST /providers/{id}/sync`, the `ibkr_sync`
+  job, then FX, prices and revaluation if it added anything). Each run is an `ibkr_sync` job run.
+- **Routing**: the statement for each IBKR ID goes to the household's ledger account held with
+  that provider and having that `broker_account_id`. Statements for other IDs are counted
+  (`unmatched_statements`), not imported.
+- **Staging is the upload's**: the file becomes an import batch (`import_batches.origin = sync`,
+  migration `0012`) staged with the upload code, online lookups and auto-mapping included.
+- **Auto-commit** when every row resolves. Error rows the user already skipped don't count:
+  rows (by IBKR transaction or action ID, else raw attributes) that are error rows of a committed
+  IBKR batch in that account (user decision, 2026-12-31: the query covers a year, so an
+  unsupported row would otherwise hold up every sync for a year). A batch with no new rows is
+  deleted rather than kept.
+- **Otherwise** the batch stays staged and is flagged in Imports ("Sync needs review"). Later
+  syncs add their file to that batch (up to the 20-file limit, then the run fails asking for a
+  review), so there's one batch to review per account.
+
+### Other M4 decisions
 - **Instrument merge** has two tools: *merge duplicates* (repoint everything from A to B and
   delete A) and a dated *conversion* A→B with a ratio that carries book cost and isn't a
-  contribution (a new linked ledger type).
+  contribution (a new linked ledger type). Built in #35.
 
 ## Consequences
 - Accounts that had buys without deposits change value: they're now worth their holdings, with no

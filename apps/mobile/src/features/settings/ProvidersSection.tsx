@@ -107,7 +107,7 @@ function FlexCredentialsForm({ provider, onDone }: { provider: Provider; onDone:
           maxLength={100}
           secureTextEntry
           autoComplete="off"
-          hint="Settings > Account settings > Flex Web Service Configuration in IBKR's Client Portal."
+          hint="IBKR Client Portal: Performance & Reports > Flex Queries > Flex Web Service Configuration."
           error={submitted ? tokenError : null}
           className="min-w-[220px] flex-1"
         />
@@ -123,7 +123,7 @@ function FlexCredentialsForm({ provider, onDone }: { provider: Provider; onDone:
         />
       </View>
       {save.error ? <Notice tone="error" message={save.error.message} /> : null}
-      <FormActions submitLabel="Save" onSubmit={submit} onCancel={onDone} pending={save.isPending} />
+      <FormActions submitLabel="Save token" onSubmit={submit} onCancel={onDone} pending={save.isPending} />
     </View>
   );
 }

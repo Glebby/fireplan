@@ -10,8 +10,8 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 ## Read first
 
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
-- `docs/roadmap.md`: milestones and status. **M1 (skeleton) and M2 (ledger core) are done. M3 (planner v1)
-  is done** (web only; `docs/assumptions.md` signed off). Next: M4 (brokers).
+- `docs/roadmap.md`: milestones and status. **M1 (skeleton), M2 (ledger core), M3 (planner v1; web only,
+  `docs/assumptions.md` signed off) and M4 (brokers) are done.** Next: M5 (dashboard polish).
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
   `docs/adr/0007-planner-engine.md`; M4 in `docs/adr/0008-broker-imports-and-cash-tracking.md` and
   `docs/adr/0009-instrument-lookup.md` (online instrument lookup).
