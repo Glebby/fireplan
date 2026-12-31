@@ -216,6 +216,10 @@ class ImportCommitIn(ApiModel):
     skip_invalid: bool = Field(
         default=False, description="Commit the new rows even if some rows are errors/unmapped."
     )
+    skip_held: bool = Field(
+        default=False,
+        description="Leave out held rows (from an import the user undid); else they're added.",
+    )
 
 
 class ImportCommitOut(ApiModel):

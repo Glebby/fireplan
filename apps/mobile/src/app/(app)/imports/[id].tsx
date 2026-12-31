@@ -190,31 +190,26 @@ function FilesCard({ preview }: { preview: ImportPreview }) {
   );
 }
 
-function skipLabel(blocking: number, held: number): string {
-  const rows = (n: number) => (n === 1 ? "the row" : `the ${n} rows`);
-  const parts = [
-    blocking ? `${rows(blocking)} with ${blocking === 1 ? "an error or unmapped instrument" : "errors or unmapped instruments"}` : null,
-    held ? `${rows(held)} from an import you undid` : null,
-  ].filter(Boolean);
-  return `Skip ${parts.join(", and ")}`;
-}
-
 function SummaryCard({ preview }: { preview: ImportPreview }) {
   const { batch } = preview;
   const commit = useCommitImport(batch.id);
   const undo = useUndoImport(batch.id);
   const discard = useDiscardImport();
   const [skip, setSkip] = useState(false);
+  const [skipHeld, setSkipHeld] = useState(false);
   const [confirm, setConfirm] = useState<"undo" | "discard" | null>(null);
   const blocking = rowCount(batch, "error") + rowCount(batch, "unmapped");
   const editable = batch.status !== "committed";
   const snapshot = SNAPSHOT_SOURCES.has(batch.source);
   const held = rowCount(batch, "held");
   // Held rows (from an import you undid) go back in unless skipped.
-  const changes = rowCount(batch, "new") + (skip ? 0 : held);
-  // A holdings file with nothing to change still saves mappings and broker prices. Skipping
-  // held rows is worth a commit too: later syncs remember it.
-  const canCommit = snapshot ? changes + rowCount(batch, "duplicate") > 0 : changes > 0 || (skip && held > 0);
+  const changes = rowCount(batch, "new") + (skipHeld ? 0 : held);
+  const sync = batch.origin === "sync";
+  // A holdings file with nothing to change still saves mappings and broker prices. In a sync
+  // import, skipping rows is worth a commit too: later syncs remember it.
+  const canCommit = snapshot
+    ? changes + rowCount(batch, "duplicate") > 0
+    : changes > 0 || (sync && ((skipHeld && held > 0) || (skip && blocking > 0)));
 
   return (
     <Card
@@ -264,11 +259,26 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
         ) : null}
         {editable ? (
           <View className="gap-3">
-            {blocking + held > 0 ? (
+            {blocking > 0 ? (
               <Checkbox
-                label={skipLabel(blocking, held)}
+                label={
+                  blocking === 1
+                    ? "Skip the row with an error or unmapped instrument"
+                    : `Skip the ${blocking} rows with errors or unmapped instruments`
+                }
                 checked={skip}
                 onChange={setSkip}
+              />
+            ) : null}
+            {held > 0 ? (
+              <Checkbox
+                label={
+                  held === 1
+                    ? "Leave out the row from an import you undid (for good)"
+                    : `Leave out the ${held} rows from an import you undid (for good)`
+                }
+                checked={skipHeld}
+                onChange={setSkipHeld}
               />
             ) : null}
             <View className="flex-row flex-wrap gap-3">
@@ -276,7 +286,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
                 title={snapshot ? `Apply ${changes} change${changes === 1 ? "" : "s"}` : `Commit ${changes} transactions`}
                 disabled={!canCommit || (blocking > 0 && !skip)}
                 loading={commit.isPending}
-                onPress={() => commit.mutate(skip)}
+                onPress={() => commit.mutate({ skipInvalid: skip, skipHeld })}
               />
               <Button title="Discard import" variant="secondary" onPress={() => setConfirm("discard")} />
             </View>

@@ -537,7 +537,7 @@ async def resolve_batch(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
         row.message = res.message
         row.instrument_id = res.instrument_id
         row.dedupe_hash = res.dedupe_hash
-    if batch.origin is ImportOrigin.SYNC and batch.status is ImportStatus.STAGED:
+    if batch.origin is ImportOrigin.SYNC and batch.status in _EDITABLE:
         await _hold_removed(db, batch, rows)
     await db.flush()
     return rows
@@ -549,8 +549,9 @@ HELD_MESSAGE = (
 
 
 async def _hold_removed(db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]) -> None:
-    """Holds a staged sync import's new rows that were in an import of the account the user
-    undid (or undid and discarded) (issue #13). Only the user's commit can add them back."""
+    """Holds a staged (or undone) sync import's new rows that were in another import of the
+    account the user undid (or undid and discarded) (issue #13). Only the user's commit can add
+    them back."""
     new = [r for r in rows if r.status is ImportRowStatus.NEW]
     if not new:
         return
@@ -643,7 +644,10 @@ def _sync_note(batch: ImportBatch, counts: Counter[ImportRowStatus]) -> str | No
             "back, or skip them to leave them out for good."
         )
     if n := counts[ImportRowStatus.ERROR]:
-        parts.append(f"{_plural(n, 'row has', 'rows have')} errors: skip them.")
+        parts.append(
+            f"{_plural(n, 'row has', 'rows have')} errors, which can be skipped (ones skipped "
+            "before don't hold up syncs)."
+        )
     note = (batch.options or {}).get("sync_note")
     if note:
         parts.insert(0, note)
@@ -764,12 +768,18 @@ def _planned(
     rows: Sequence[ImportRow],
     instruments: dict[uuid.UUID, Instrument],
     ledger: HouseholdLedger,
+    *,
+    with_held: bool = False,
 ) -> list[tuple[ImportRow, imp.PlannedTx]]:
-    """What committing adds to the ledger, for each new row (used by the preview and commit)."""
+    """What committing adds to the ledger, for each new row (used by the preview and commit).
+    `with_held`: held rows too, as a commit that doesn't skip them adds them."""
     out: list[tuple[ImportRow, imp.PlannedTx]] = []
     transactions = ledger.transactions[batch.account_id]
+    planned_statuses = (
+        (ImportRowStatus.NEW, ImportRowStatus.HELD) if with_held else (ImportRowStatus.NEW,)
+    )
     for r in rows:
-        if r.status is not ImportRowStatus.NEW:
+        if r.status not in planned_statuses:
             continue
         d: dict[str, Any] = r.data
         if _is_snapshot(batch):
@@ -869,9 +879,8 @@ def _effect(
     held = sum(r.status is ImportRowStatus.HELD for r in rows)
     if held:
         warnings.append(
-            f"{held} row{'s' if held != 1 else ''} from an import you undid "
-            f"{'aren' if held != 1 else 'isn'}'t included here. Committing without skipping "
-            "adds them back."
+            f"{_plural(held, 'row is', 'rows are')} from an import you undid. They're included "
+            "above, as committing adds them back; skipping them leaves them out for good."
         )
     for iid in ids:
         pos_after = after.positions.get(iid)
@@ -1275,7 +1284,7 @@ async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> Impo
     )
     effect = None
     if ledger is not None:
-        planned = _planned(batch, rows, instruments, ledger)
+        planned = _planned(batch, rows, instruments, ledger, with_held=True)
         notes = [
             *await _snapshot_notes(db, batch),
             *price_warnings,
@@ -1747,7 +1756,7 @@ async def commit_import(
             status.HTTP_409_CONFLICT,
             f"{len(blocking)} rows have errors or unmapped instruments; fix them or skip them",
         )
-    if not body.skip_invalid:
+    if not body.skip_held:
         # Held rows go back in unless skipped; skipped ones stay held, which later syncs remember.
         for r in rows:
             if r.status is ImportRowStatus.HELD:

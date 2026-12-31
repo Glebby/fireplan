@@ -1971,6 +1971,12 @@ export interface components {
         /** ImportCommitIn */
         ImportCommitIn: {
             /**
+             * Skip Held
+             * @description Leave out held rows (from an import the user undid); else they're added.
+             * @default false
+             */
+            skip_held: boolean;
+            /**
              * Skip Invalid
              * @description Commit the new rows even if some rows are errors/unmapped.
              * @default false

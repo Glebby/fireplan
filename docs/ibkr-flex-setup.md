@@ -83,8 +83,8 @@ Every sync, and **Sync now** on the provider, then:
   same unsupported row (an option trade, say) is in every statement. Unmapped instruments do:
   map them once;
 - doesn't bring back what you removed: if you undo an import, its rows are "held" in later
-  statements, which wait in Imports for you. Commit to add them back, or tick "Skip" to leave
-  them out for good (later syncs then commit without asking again);
+  statements, which wait in Imports for you. Commit to add them back, or tick "Leave out" to
+  leave them out for good (later syncs then commit without asking again);
 - records an `IBKR sync` job run (dashboard, Market data) with what it did, or why it failed.
 
 A token may make only about ten requests a minute. If IBKR answers "too many requests",

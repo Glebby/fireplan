@@ -667,11 +667,11 @@ export function useCreateImportInstruments(id: string) {
 export function useCommitImport(id: string) {
   return useImportMutation(
     id,
-    (skipInvalid: boolean) =>
+    ({ skipInvalid, skipHeld = false }: { skipInvalid: boolean; skipHeld?: boolean }) =>
       unwrap(
         api.POST("/api/imports/{batch_id}/commit", {
           params: { path: { batch_id: id } },
-          body: { skip_invalid: skipInvalid },
+          body: { skip_invalid: skipInvalid, skip_held: skipHeld },
         }),
       ),
     { ledger: true },

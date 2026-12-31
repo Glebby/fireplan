@@ -561,12 +561,20 @@ async def test_rows_of_an_undone_import_are_held_until_skipped(
     assert (staged["counts"]["held"], staged["counts"]["new"]) == (2, 1)
 
     # The user skips them: only the new deposit goes in, and later syncs commit again.
-    done = await post_ok(client, f"/api/imports/{staged['id']}/commit", {"skip_invalid": True}, 200)
+    done = await post_ok(client, f"/api/imports/{staged['id']}/commit", {"skip_held": True}, 200)
     assert done["created"] == 1
+    skipped_in = str(staged["id"])
     jobs.handler = ibkr(export(more=SECOND_DEPOSIT + THIRD_DEPOSIT))
     run = await sync(jobs, client, pid)
     assert run["stats"]["committed"] == 1 and run["stats"]["transactions"] == 1
     assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 2
+
+    # Undoing the import they were skipped in, then committing it again, keeps them out.
+    await post_ok(client, f"/api/imports/{skipped_in}/undo", {}, 200)
+    preview = (await client.get(f"/api/imports/{skipped_in}")).json()
+    assert preview["batch"]["counts"]["held"] == 2
+    done = await post_ok(client, f"/api/imports/{skipped_in}/commit", {"skip_held": True}, 200)
+    assert done["created"] == 1
 
 
 async def test_committing_a_held_import_without_skipping_adds_the_rows_back(
@@ -577,9 +585,24 @@ async def test_committing_a_held_import_without_skipping_adds_the_rows_back(
     staged = next(b for b in await imports_of(client, a) if b["status"] == "staged")
     preview = (await client.get(f"/api/imports/{staged['id']}")).json()
     assert {r["status"] for r in preview["rows"]} == {"held"}
+    effect = preview["effect"]  # as committing adds them
+    assert effect["value_after"] != effect["value_before"]
     done = await post_ok(client, f"/api/imports/{staged['id']}/commit", {}, 200)
     assert done["created"] == 2
     assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 2
+
+
+async def test_held_rows_can_be_added_back_while_error_rows_are_skipped(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner
+) -> None:
+    pid, a, _ = await synced_then_undone(client, login_as, jobs)
+    jobs.handler = ibkr(export(option=True))
+    await sync(jobs, client, pid)
+    staged = next(b for b in await imports_of(client, a) if b["status"] == "staged")
+    assert (staged["counts"]["held"], staged["counts"]["error"]) == (2, 1)
+    body = {"skip_invalid": True}
+    done = await post_ok(client, f"/api/imports/{staged['id']}/commit", body, 200)
+    assert done["created"] == 2
 
 
 async def test_a_full_waiting_import_stops_the_sync_for_that_account(
