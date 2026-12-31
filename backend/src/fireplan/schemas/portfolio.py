@@ -67,6 +67,9 @@ class ProviderOut(ProviderRefOut):
     accounts: int = Field(
         description="Accounts held with it; only unused providers can be deleted."
     )
+    has_credentials: bool = Field(
+        description="IBKR: a Flex token and query ID are saved, so the daily sync runs."
+    )
 
 
 class BuiltinProviderOut(ApiModel):
@@ -82,6 +85,13 @@ class ProviderCreate(ApiModel):
 class ProviderUpdate(ApiModel):
     name: ProviderName | None = None
     integration: ProviderIntegration | None = None
+
+
+class ProviderCredentialsIn(ApiModel):
+    """IBKR Flex Web Service token and Activity Flex Query ID. Stored encrypted; never returned."""
+
+    token: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9]{1,100}$")]
+    query_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\d{1,20}$")]
 
 
 # --- accounts -----------------------------------------------------------------------------

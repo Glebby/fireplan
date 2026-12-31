@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -32,6 +32,7 @@ from fireplan.models import (
     AccountKind,
     ImportBatch,
     ImportFile,
+    ImportOrigin,
     ImportRow,
     ImportRowStatus,
     ImportStatus,
@@ -56,6 +57,7 @@ from fireplan.repositories.portfolio import (
     ImportBatchesRepository,
     InstrumentsRepository,
     PricesRepository,
+    SyncHoldsRepository,
     TransactionsRepository,
 )
 from fireplan.schemas import (
@@ -136,7 +138,7 @@ def _mapping_source(batch: ImportBatch) -> SymbolSource:
     return imp.MAPPING_SOURCE[_source(batch)]
 
 
-async def _stage(
+async def stage(
     db: DbSession, batch: ImportBatch, account: Account, options: ImportOptions, lookup: lk.Lookup
 ) -> None:
     """(Re-)parse the batch's files into staged rows using `options`, then resolve them, looking
@@ -193,7 +195,7 @@ async def _stage(
             )
         )
     await db.flush()
-    await _resolve(db, batch)
+    await resolve_batch(db, batch)
     await _look_up_unmapped(db, batch, lookup)
 
 
@@ -313,13 +315,13 @@ def _statements(batch: ImportBatch) -> list[dict[str, Any]]:
     return [single] if single else []
 
 
-async def _check_statement_account(db: DbSession, user: CurrentUser, batch: ImportBatch) -> None:
+async def check_statement_account(db: DbSession, batch: ImportBatch) -> None:
     """A staged broker statement still belongs to the account: its broker account ID may have
     been changed or cleared since staging. The account stays locked until the commit."""
     statements = _statements(batch)
     if not statements:
         return
-    account = await _account(db, user, batch.account_id)
+    account = await get_account_or_404(AccountsRepository(db, batch.household_id), batch.account_id)
     await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
     for statement in statements:
         if account.broker_account_id != statement.get("account_id"):
@@ -378,9 +380,7 @@ def _parse_tables(
     return out
 
 
-async def _price_new_instruments(
-    db: DbSession, batch: ImportBatch, http: httpx.AsyncClient
-) -> None:
+async def price_new_instruments(db: DbSession, batch: ImportBatch, http: httpx.AsyncClient) -> None:
     """Recent closes for the batch's Yahoo-priced instruments that have no prices yet (just
     created, typically), so the preview values them at a market price rather than the last
     trade price. Best effort; committed. Call after the batch's changes are committed."""
@@ -485,7 +485,7 @@ async def _look_up_unmapped(db: DbSession, batch: ImportBatch, lookup: lk.Lookup
         mapped = True
     if mapped:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
 
 
 def _is_snapshot(batch: ImportBatch) -> bool:
@@ -506,7 +506,7 @@ async def _mappings(db: DbSession, batch: ImportBatch) -> dict[str, uuid.UUID]:
     )
 
 
-async def _resolve(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
+async def resolve_batch(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
     household_id = batch.household_id
     repo = ImportBatchesRepository(db, household_id)
     rows = list(await repo.rows(batch.id))
@@ -537,11 +537,56 @@ async def _resolve(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
         row.message = res.message
         row.instrument_id = res.instrument_id
         row.dedupe_hash = res.dedupe_hash
+    if batch.origin is ImportOrigin.SYNC and batch.status in _EDITABLE:
+        await _hold_removed(db, batch, rows)
     await db.flush()
     return rows
 
 
-async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -> ImportBatchOut:
+HELD_MESSAGE = (
+    "This row was in an import you undid. Committing adds it back; skipping leaves it out for good."
+)
+
+
+async def _hold_removed(db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]) -> None:
+    """Holds a staged (or undone) sync import's new rows that were in another import of the
+    account the user undid (or undid and discarded) (issue #13). Only the user's commit can add
+    them back."""
+    new = [r for r in rows if r.status is ImportRowStatus.NEW]
+    if not new:
+        return
+    repo = ImportBatchesRepository(db, batch.household_id)
+    removed = _row_keys(
+        await repo.row_data(
+            batch.account_id,
+            batch.source,
+            batch_status=ImportStatus.UNDONE,
+            row_statuses=(ImportRowStatus.NEW, ImportRowStatus.HELD),
+            exclude=batch.id,
+        )
+    )
+    removed |= await SyncHoldsRepository(db, batch.household_id).hashes(batch.account_id)
+    for r in new:
+        if ibkr.row_key(r.data) in removed:
+            r.status = ImportRowStatus.HELD
+            r.message = HELD_MESSAGE
+
+
+def _row_keys(data: Iterable[dict[str, Any]]) -> set[str]:
+    return {k for d in data if (k := ibkr.row_key(d))}
+
+
+async def _batch_out(
+    db: DbSession,
+    batch: ImportBatch,
+    rows: Sequence[ImportRow] | None = None,
+    *,
+    counted: tuple[dict[ImportRowStatus, int], dict[uuid.UUID, int]] | None = None,
+) -> ImportBatchOut:
+    """The batch's summary, from its loaded `rows` or from `counted` (status and per-file row
+    counts), else counted in the database. Rows dropped when a sync import was committed are
+    still counted."""
+    repo = ImportBatchesRepository(db, batch.household_id)
     count = await db.scalar(
         select(func.count())
         .select_from(Transaction)
@@ -550,9 +595,20 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
             Transaction.import_batch_id == batch.id,
         )
     )
-    counts = Counter(r.status for r in rows)
-    per_file = Counter(r.file_id for r in rows)
-    files = await ImportBatchesRepository(db, batch.household_id).files(batch.id)
+    if rows is not None:
+        counts: Counter[ImportRowStatus] = Counter(r.status for r in rows)
+        per_file: Counter[uuid.UUID] = Counter(r.file_id for r in rows)
+    else:
+        if counted is None:
+            by_batch, by_file = await repo.counts([batch.id])
+            counted = (by_batch[batch.id], by_file)
+        counts, per_file = Counter(counted[0]), Counter(counted[1])
+    options = batch.options or {}
+    for status_name, n in (options.get("dropped") or {}).items():
+        counts[ImportRowStatus(status_name)] += int(n)
+    for file_id, n in (options.get("dropped_files") or {}).items():
+        per_file[uuid.UUID(file_id)] += int(n)
+    files = await repo.files(batch.id)
     return ImportBatchOut(
         id=batch.id,
         account_id=batch.account_id,
@@ -560,12 +616,42 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
         filename=batch.filename,
         files=[ImportFileOut(id=f.id, filename=f.filename, rows=per_file[f.id]) for f in files],
         status=batch.status,
+        origin=batch.origin,
         created_at=batch.created_at,
         committed_at=batch.committed_at,
         undone_at=batch.undone_at,
         counts={s: counts.get(s, 0) for s in ImportRowStatus},
         transactions=int(count or 0),
+        sync_note=_sync_note(batch, counts),
     )
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+def _sync_note(batch: ImportBatch, counts: Counter[ImportRowStatus]) -> str | None:
+    """Why a staged sync import is waiting, from its rows as they resolve now (and any other
+    reason the sync gave)."""
+    if batch.origin is not ImportOrigin.SYNC or batch.status is not ImportStatus.STAGED:
+        return None
+    parts = []
+    if n := counts[ImportRowStatus.UNMAPPED]:
+        parts.append(f"{_plural(n, 'row has', 'rows have')} unmapped instruments: map them.")
+    if n := counts[ImportRowStatus.HELD]:
+        parts.append(
+            f"{_plural(n, 'row was', 'rows were')} in an import you undid: commit to add them "
+            "back, or skip them to leave them out for good."
+        )
+    if n := counts[ImportRowStatus.ERROR]:
+        parts.append(
+            f"{_plural(n, 'row has', 'rows have')} errors, which can be skipped (ones skipped "
+            "before don't hold up syncs)."
+        )
+    note = (batch.options or {}).get("sync_note")
+    if note:
+        parts.insert(0, note)
+    return " ".join(parts) or None
 
 
 def _suggestions(
@@ -682,12 +768,18 @@ def _planned(
     rows: Sequence[ImportRow],
     instruments: dict[uuid.UUID, Instrument],
     ledger: HouseholdLedger,
+    *,
+    with_held: bool = False,
 ) -> list[tuple[ImportRow, imp.PlannedTx]]:
-    """What committing adds to the ledger, for each new row (used by the preview and commit)."""
+    """What committing adds to the ledger, for each new row (used by the preview and commit).
+    `with_held`: held rows too, as a commit that doesn't skip them adds them."""
     out: list[tuple[ImportRow, imp.PlannedTx]] = []
     transactions = ledger.transactions[batch.account_id]
+    planned_statuses = (
+        (ImportRowStatus.NEW, ImportRowStatus.HELD) if with_held else (ImportRowStatus.NEW,)
+    )
     for r in rows:
-        if r.status is not ImportRowStatus.NEW:
+        if r.status not in planned_statuses:
             continue
         d: dict[str, Any] = r.data
         if _is_snapshot(batch):
@@ -783,6 +875,12 @@ def _effect(
         warnings.append(
             f"{left_out} row{'s' if left_out != 1 else ''} with errors or unmapped instruments "
             "aren't included."
+        )
+    held = sum(r.status is ImportRowStatus.HELD for r in rows)
+    if held:
+        warnings.append(
+            f"{_plural(held, 'row is', 'rows are')} from an import you undid. They're included "
+            "above, as committing adds them back; skipping them leaves them out for good."
         )
     for iid in ids:
         pos_after = after.positions.get(iid)
@@ -1186,7 +1284,7 @@ async def _preview(db: DbSession, batch: ImportBatch, lookup: lk.Lookup) -> Impo
     )
     effect = None
     if ledger is not None:
-        planned = _planned(batch, rows, instruments, ledger)
+        planned = _planned(batch, rows, instruments, ledger, with_held=True)
         notes = [
             *await _snapshot_notes(db, batch),
             *price_warnings,
@@ -1242,10 +1340,9 @@ async def list_imports(
     user: CurrentUserDep, db: DbSession, account_id: uuid.UUID | None = None
 ) -> list[ImportBatchOut]:
     repo = ImportBatchesRepository(db, user.household_id)
-    out = []
-    for batch in await repo.list_for_account(account_id):
-        out.append(await _batch_out(db, batch, list(await repo.rows(batch.id))))
-    return out
+    batches = await repo.list_for_account(account_id)
+    by_batch, by_file = await repo.counts(b.id for b in batches)
+    return [await _batch_out(db, b, counted=(by_batch[b.id], by_file)) for b in batches]
 
 
 @router.post(
@@ -1320,13 +1417,13 @@ async def _restage(
     http: httpx.AsyncClient,
 ) -> ImportPreviewOut:
     """Stages the batch's files and commits, then prices new instruments; the preview."""
-    await _stage(db, batch, account, options, lookup)
+    await stage(db, batch, account, options, lookup)
     try:
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise _conflict(exc) from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1423,7 +1520,7 @@ async def get_import(
             batch = await _get_batch(repo, batch_id)
         else:
             if batch.status in _EDITABLE:
-                await _resolve(db, batch)
+                await resolve_batch(db, batch)
                 await db.commit()
     return await _preview(db, batch, lookup)
 
@@ -1444,9 +1541,9 @@ async def set_import_options(
     account = await _account(db, user, batch.account_id)
     if body.source is None:
         body = body.model_copy(update={"source": _source(batch)})
-    await _stage(db, batch, account, body, lookup)
+    await stage(db, batch, account, body, lookup)
     await db.commit()
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1489,12 +1586,12 @@ async def map_instrument(
     await _remember(db, batch, body.key, instrument_id)
     try:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't save the mapping") from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1629,12 +1726,12 @@ async def create_unmapped_instruments(
             await _remember(db, batch, item.key, created.id)  # an existing line, another ISIN
     try:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't create the instruments") from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1651,54 +1748,21 @@ async def commit_import(
     then revaluation)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
-    await _check_statement_account(db, user, batch)
-    rows = await _resolve(db, batch)
-    blocking = [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
+    await check_statement_account(db, batch)
+    rows = await resolve_batch(db, batch)
+    blocking = blocking_rows(rows)
     if blocking and not body.skip_invalid:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{len(blocking)} rows have errors or unmapped instruments; fix them or skip them",
         )
-    instruments = {i.id: i for i in await InstrumentsRepository(db, user.household_id).list()}
-    ledger = await load_ledger(db, user.household_id, account_ids=[batch.account_id])
-    planned = _planned(batch, rows, instruments, ledger)
-    repo = TransactionsRepository(db, user.household_id)
-    prices = 0
-    links: dict[str, uuid.UUID] = {}
-    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
-    # IBKR statement's order within a day (time order, splits first), since a sale before a
-    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
-    # HL files list the newest first, so their rows keep one shared time, as before.
-    in_order = batch.source == imp.ImportSource.IBKR.value
-    created = utcnow()
+    if not body.skip_held:
+        # Held rows go back in unless skipped; skipped ones stay held, which later syncs remember.
+        for r in rows:
+            if r.status is ImportRowStatus.HELD:
+                r.status, r.message = ImportRowStatus.NEW, None
     try:
-        for n, (_, p) in enumerate(planned):
-            order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
-            await repo.add(
-                Transaction(
-                    account_id=batch.account_id,
-                    type=p.type,
-                    trade_date=p.trade_date,
-                    instrument_id=p.instrument_id,
-                    quantity=p.quantity,
-                    price=p.price,
-                    amount=p.amount,
-                    currency=p.currency,
-                    book_cost=p.book_cost,
-                    description=(p.description or "")[:300] or None,
-                    external_id=p.external_id,
-                    dedupe_hash=p.dedupe_hash(batch.account_id),
-                    execution_order=p.execution_order,
-                    import_batch_id=batch.id,
-                    link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
-                    **order,
-                )
-            )
-        if _is_snapshot(batch):
-            prices = await _apply_snapshot_extras(db, batch, rows, instruments)
-        batch.status = ImportStatus.COMMITTED
-        batch.committed_at = utcnow()
-        batch.undone_at = None
+        created, prices = await add_to_ledger(db, batch, rows)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -1707,8 +1771,81 @@ async def commit_import(
         ) from exc
     await refresh(user.household_id)
     return ImportCommitOut(
-        batch=await _batch_out(db, batch, list(rows)), created=len(planned), prices_recorded=prices
+        batch=await _batch_out(db, batch), created=created, prices_recorded=prices
     )
+
+
+def blocking_rows(rows: Sequence[ImportRow]) -> list[ImportRow]:
+    """Rows that keep a batch from committing as a whole: errors and unmapped instruments."""
+    return [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
+
+
+async def add_to_ledger(
+    db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]
+) -> tuple[int, int]:
+    """Adds the locked batch's new (resolved) rows to the ledger and marks it committed, without
+    committing the session. Returns the transactions created and broker prices saved."""
+    instruments = {i.id: i for i in await InstrumentsRepository(db, batch.household_id).list()}
+    ledger = await load_ledger(db, batch.household_id, account_ids=[batch.account_id])
+    planned = _planned(batch, rows, instruments, ledger)
+    repo = TransactionsRepository(db, batch.household_id)
+    prices = 0
+    links: dict[str, uuid.UUID] = {}
+    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
+    # IBKR statement's order within a day (time order, splits first), since a sale before a
+    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
+    # HL files list the newest first, so their rows keep one shared time, as before.
+    in_order = batch.source == imp.ImportSource.IBKR.value
+    created = utcnow()
+    for n, (_, p) in enumerate(planned):
+        order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
+        await repo.add(
+            Transaction(
+                account_id=batch.account_id,
+                type=p.type,
+                trade_date=p.trade_date,
+                instrument_id=p.instrument_id,
+                quantity=p.quantity,
+                price=p.price,
+                amount=p.amount,
+                currency=p.currency,
+                book_cost=p.book_cost,
+                description=(p.description or "")[:300] or None,
+                external_id=p.external_id,
+                dedupe_hash=p.dedupe_hash(batch.account_id),
+                execution_order=p.execution_order,
+                import_batch_id=batch.id,
+                link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
+                **order,
+            )
+        )
+    if _is_snapshot(batch):
+        prices = await _apply_snapshot_extras(db, batch, rows, instruments)
+    if batch.origin is ImportOrigin.SYNC:
+        await _drop_unneeded_rows(db, batch, rows)
+    batch.status = ImportStatus.COMMITTED
+    batch.committed_at = utcnow()
+    batch.undone_at = None
+    return len(planned), prices
+
+
+_DROPPED_ON_COMMIT = (ImportRowStatus.DUPLICATE, ImportRowStatus.IGNORED)
+
+
+async def _drop_unneeded_rows(db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]) -> None:
+    """A synced statement covers a year, so most of its rows are duplicates: once committed,
+    only the counts of duplicate and ignored rows are kept (the file itself is kept)."""
+    dropped = [r for r in rows if r.status in _DROPPED_ON_COMMIT]
+    if not dropped:
+        return
+    options = dict(batch.options or {})
+    statuses = Counter(options.get("dropped") or {})
+    statuses.update(r.status.value for r in dropped)
+    per_file = Counter(options.get("dropped_files") or {})
+    per_file.update(str(r.file_id) for r in dropped)
+    options["dropped"], options["dropped_files"] = dict(statuses), dict(per_file)
+    batch.options = options
+    await ImportBatchesRepository(db, batch.household_id).drop_rows(batch.id, _DROPPED_ON_COMMIT)
 
 
 async def _apply_snapshot_extras(
@@ -1778,10 +1915,16 @@ async def undo_import(
 
 @router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, responses={404: {}, 409: {}})
 async def discard_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
-    """Deletes a staged or undone import and its stored file."""
+    """Deletes a staged or undone import and its stored file. An undone IBKR import's rows stay
+    held in later sync imports (`sync_holds`), as while it was undone."""
     repo = ImportBatchesRepository(db, user.household_id)
     batch = await _get_batch(repo, batch_id, lock=True)
     _require_editable(batch)
+    if _source(batch) is imp.ImportSource.IBKR and batch.status is ImportStatus.UNDONE:
+        rows = await repo.rows(batch.id)
+        kept = (ImportRowStatus.NEW, ImportRowStatus.HELD)
+        keys = (ibkr.row_key(r.data) for r in rows if r.status in kept)
+        await SyncHoldsRepository(db, user.household_id).add(batch.account_id, filter(None, keys))
     await repo.delete(batch)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -28,6 +28,7 @@ const TASK_LABELS: Record<string, string> = {
   revalue: "Valuations",
   refresh: "Refresh",
   daily: "Daily refresh",
+  ibkr_sync: "IBKR sync",
 };
 const STATUS_TONE = { running: "warning", succeeded: "success", failed: "danger" } as const;
 

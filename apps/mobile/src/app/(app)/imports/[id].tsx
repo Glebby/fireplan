@@ -55,6 +55,7 @@ const STATUS_TONE: Record<ImportRowStatus, "success" | "neutral" | "warning" | "
   unmapped: "warning",
   error: "danger",
   ignored: "neutral",
+  held: "warning",
 };
 const DATE_FORMATS = [
   { value: "auto", label: "Detect (UK day/month first)" },
@@ -195,13 +196,20 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
   const undo = useUndoImport(batch.id);
   const discard = useDiscardImport();
   const [skip, setSkip] = useState(false);
+  const [skipHeld, setSkipHeld] = useState(false);
   const [confirm, setConfirm] = useState<"undo" | "discard" | null>(null);
   const blocking = rowCount(batch, "error") + rowCount(batch, "unmapped");
   const editable = batch.status !== "committed";
   const snapshot = SNAPSHOT_SOURCES.has(batch.source);
-  const changes = rowCount(batch, "new");
-  // A holdings file with nothing to change still saves mappings and broker prices.
-  const canCommit = snapshot ? changes + rowCount(batch, "duplicate") > 0 : changes > 0;
+  const held = rowCount(batch, "held");
+  // Held rows (from an import you undid) go back in unless skipped.
+  const changes = rowCount(batch, "new") + (skipHeld ? 0 : held);
+  const sync = batch.origin === "sync";
+  // A holdings file with nothing to change still saves mappings and broker prices. In a sync
+  // import, skipping rows is worth a commit too: later syncs remember it.
+  const canCommit = snapshot
+    ? changes + rowCount(batch, "duplicate") > 0
+    : changes > 0 || (sync && ((skipHeld && held > 0) || (skip && blocking > 0)));
 
   return (
     <Card
@@ -209,6 +217,13 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
       action={<Badge label={batch.status} tone={batch.status === "committed" ? "success" : batch.status === "staged" ? "warning" : "neutral"} />}
     >
       <View className="gap-4">
+        {batch.origin === "sync" && batch.status === "staged" ? (
+          <Notice
+            tone="warning"
+            title="Fetched by the IBKR sync, not committed"
+            message={`${batch.sync_note ?? "The sync couldn't commit this import."} Until it's committed, later syncs add their statements here. Rows you skip (errors, or rows from an import you undid) won't hold up later syncs, but unmapped instruments must be mapped.`}
+          />
+        ) : null}
         {snapshot ? (
           <Text className="text-sm text-slate-600">
             A holdings file is compared with fireplan&apos;s units and cash on its date. Applying it adds opening positions or
@@ -225,6 +240,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
           />
           <Stat label="Unmapped" value={String(rowCount(batch, "unmapped"))} />
           <Stat label="Errors" value={String(rowCount(batch, "error"))} />
+          {held ? <Stat label="Held" value={String(held)} hint="From an import you undid" /> : null}
           {rowCount(batch, "ignored") ? (
             <Stat label="Ignored" value={String(rowCount(batch, "ignored"))} hint="Never imported" />
           ) : null}
@@ -254,12 +270,23 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
                 onChange={setSkip}
               />
             ) : null}
+            {held > 0 ? (
+              <Checkbox
+                label={
+                  held === 1
+                    ? "Leave out the row from an import you undid (for good)"
+                    : `Leave out the ${held} rows from an import you undid (for good)`
+                }
+                checked={skipHeld}
+                onChange={setSkipHeld}
+              />
+            ) : null}
             <View className="flex-row flex-wrap gap-3">
               <Button
                 title={snapshot ? `Apply ${changes} change${changes === 1 ? "" : "s"}` : `Commit ${changes} transactions`}
                 disabled={!canCommit || (blocking > 0 && !skip)}
                 loading={commit.isPending}
-                onPress={() => commit.mutate(skip)}
+                onPress={() => commit.mutate({ skipInvalid: skip, skipHeld })}
               />
               <Button title="Discard import" variant="secondary" onPress={() => setConfirm("discard")} />
             </View>
@@ -762,8 +789,8 @@ function TransactionRowsCard({ preview }: { preview: ImportPreview }) {
         <SegmentedControl
           options={[
             { value: "all", label: `All (${preview.rows.length})` },
-            ...(["new", "duplicate", "unmapped", "error", "ignored"] as const)
-              .filter((s) => s !== "ignored" || rowCount(preview.batch, s) > 0)
+            ...(["new", "duplicate", "unmapped", "error", "held", "ignored"] as const)
+              .filter((s) => (s !== "ignored" && s !== "held") || rowCount(preview.batch, s) > 0)
               .map((s) => ({
               value: s,
               label: `${IMPORT_STATUS_LABELS[s]} (${rowCount(preview.batch, s)})`,

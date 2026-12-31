@@ -11,6 +11,7 @@ import type {
   InstrumentUpdate,
   MergeInstrumentIn,
   ProviderCreate,
+  ProviderCredentialsIn,
   ProviderUpdate,
   TransactionIn,
   TransferIn,
@@ -162,6 +163,53 @@ export function useDeleteProvider() {
     mutationFn: (id: string) =>
       unwrap(api.DELETE("/api/providers/{provider_id}", { params: { path: { provider_id: id } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useSetProviderCredentials() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProviderCredentialsIn & { id: string }) =>
+      unwrap(api.PUT("/api/providers/{provider_id}/credentials", { params: { path: { provider_id: id } }, body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useClearProviderCredentials() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/providers/{provider_id}/credentials", { params: { path: { provider_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useTestProviderCredentials() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/api/providers/{provider_id}/credentials/test", { params: { path: { provider_id: id } } })),
+  });
+}
+
+/** Pending re-fetches after "Sync now", per provider: a second click restarts them. */
+const syncRefetches = new Map<string, ReturnType<typeof setTimeout>[]>();
+
+export function useSyncProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/api/providers/{provider_id}/sync", { params: { path: { provider_id: id } } })),
+    onSuccess: (_data, id) => {
+      syncRefetches.get(id)?.forEach(clearTimeout);
+      // IBKR takes seconds to minutes to generate a statement: look again for a few minutes.
+      const timers = [3000, 15000, 45000, 90000, 180000, 240000].map((delay) =>
+        setTimeout(() => {
+          invalidateLedger(queryClient);
+          void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports });
+        }, delay),
+      );
+      syncRefetches.set(id, timers);
+    },
   });
 }
 
@@ -619,11 +667,11 @@ export function useCreateImportInstruments(id: string) {
 export function useCommitImport(id: string) {
   return useImportMutation(
     id,
-    (skipInvalid: boolean) =>
+    ({ skipInvalid, skipHeld = false }: { skipInvalid: boolean; skipHeld?: boolean }) =>
       unwrap(
         api.POST("/api/imports/{batch_id}/commit", {
           params: { path: { batch_id: id } },
-          body: { skip_invalid: skipInvalid },
+          body: { skip_invalid: skipInvalid, skip_held: skipHeld },
         }),
       ),
     { ledger: true },

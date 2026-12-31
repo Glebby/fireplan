@@ -53,10 +53,10 @@ takes ~0.45–0.8 s to arrive; caching the pots per ledger state is the obvious 
 - [x] Online instrument lookup (Yahoo; EODHD first if configured): suggestions, auto-map of exact
       identifier hits, lookup-first creation, guessed asset classes, household opt-out (ADR 0009)
 - [x] Providers table (replaces free-text `accounts.provider`); Settings > Providers
-- [ ] IBKR Flex Web Service sync (#13) + Flex XML upload (done, #12; query config in
-      `docs/ibkr-flex-setup.md`)
+- [x] IBKR Flex XML upload (#12) and Flex Web Service sync, nightly and "Sync now", committed
+      when every row resolves (#13); set-up in `docs/ibkr-flex-setup.md`
 - [x] HL CSV parsers (from samples): transaction history and holdings
-- [ ] Split/consolidation tool + instrument merge (duplicates) and dated conversion
+- [x] Split/consolidation tool + instrument merge (duplicates) and dated conversion (#35)
 
 Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md` and
 `docs/adr/0009-instrument-lookup.md`.

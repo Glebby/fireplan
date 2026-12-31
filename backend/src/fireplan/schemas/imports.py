@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from fireplan.models import ImportRowStatus, ImportStatus, InstrumentKind
+from fireplan.models import ImportOrigin, ImportRowStatus, ImportStatus, InstrumentKind
 from fireplan.portfolio.importing import DATE_FORMATS, ImportField, ImportSource
 from fireplan.schemas.portfolio import CashBalanceOut, OnlineRef
 from fireplan.schemas.types import ApiModel, DecimalOut
@@ -50,11 +50,19 @@ class ImportBatchOut(ApiModel):
     filename: str = Field(description="The first file's name.")
     files: list[ImportFileOut] = Field(description="In upload order; one or more.")
     status: ImportStatus
+    origin: ImportOrigin = Field(
+        description="`sync`: fetched by the IBKR Flex sync. A staged sync batch had rows that "
+        "didn't resolve, so it wasn't committed automatically and needs review."
+    )
     created_at: datetime
     committed_at: datetime | None
     undone_at: datetime | None
     counts: dict[ImportRowStatus, int]
     transactions: int = Field(description="Transactions currently in the ledger from this batch.")
+    sync_note: str | None = Field(
+        default=None,
+        description="A staged sync import: why the sync didn't commit it (as of the last sync).",
+    )
 
 
 class ImportRowOut(ApiModel):
@@ -207,6 +215,10 @@ class CreateInstrumentsIn(ApiModel):
 class ImportCommitIn(ApiModel):
     skip_invalid: bool = Field(
         default=False, description="Commit the new rows even if some rows are errors/unmapped."
+    )
+    skip_held: bool = Field(
+        default=False,
+        description="Leave out held rows (from an import the user undid); else they're added.",
     )
 
 

@@ -87,8 +87,18 @@ export default function ImportsScreen() {
                 key={batch.id}
                 last={index === imports.data.length - 1}
                 title={batch.files.length > 1 ? `${batch.filename} + ${batch.files.length - 1} more` : batch.filename}
-                subtitle={`${accountName(batch.account_id)} · ${IMPORT_SOURCE_LABELS[batch.source]} · uploaded ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
-                badges={<Badge label={batch.status} tone={IMPORT_STATUS_TONE[batch.status]} />}
+                subtitle={`${accountName(batch.account_id)} · ${IMPORT_SOURCE_LABELS[batch.source]} · ${batch.origin === "sync" ? "synced" : "uploaded"} ${formatDate(batch.created_at)} · ${rowCount(batch, "new")} new, ${rowCount(batch, "duplicate")} duplicates`}
+                badges={
+                  <>
+                    <Badge label={batch.status} tone={IMPORT_STATUS_TONE[batch.status]} />
+                    {batch.origin === "sync" ? (
+                      <Badge
+                        label={batch.status === "staged" ? "Sync needs review" : "IBKR sync"}
+                        tone={batch.status === "staged" ? "warning" : "brand"}
+                      />
+                    ) : null}
+                  </>
+                }
                 actions={
                   <>
                     {batch.status === "committed" ? (

@@ -37,6 +37,8 @@ Layout (the query documented in `docs/ibkr-flex-setup.md`; dates yyyyMMdd, times
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
@@ -89,6 +91,17 @@ UNIDENTIFIED = (
 NO_COMMISSION_CURRENCY = "a commission without its currency (add Commission Currency to the query)"
 NO_TRANSACTION_ID = "no Transaction ID (add it to the query): rows are deduplicated by it"
 _ROW_TAGS = frozenset({"Trade", "CashTransaction", "CorporateAction", "Transfer"})
+
+
+def row_key(data: dict[str, Any]) -> str | None:
+    """Identifies a staged IBKR row across statements (for the sync's holds and remembered
+    skips): a hash of its transaction (or action) ID, else of its raw attributes. Both FX legs
+    of a currency trade share their trade's key."""
+    raw = data.get("raw") or {}
+    key = next((f"{a}:{raw[a]}" for a in ("transactionID", "actionID") if raw.get(a)), None)
+    if key is None and raw:
+        key = "raw:" + json.dumps(raw, sort_keys=True)
+    return hashlib.sha256(key.encode()).hexdigest() if key else None
 
 
 def is_flex_xml(raw: bytes) -> bool:

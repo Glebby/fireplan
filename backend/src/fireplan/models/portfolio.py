@@ -133,12 +133,21 @@ class ImportStatus(enum.StrEnum):
     UNDONE = "undone"
 
 
+class ImportOrigin(enum.StrEnum):
+    """How a batch's files arrived: uploaded by a user, or fetched by a broker sync."""
+
+    UPLOAD = "upload"
+    SYNC = "sync"
+
+
 class ImportRowStatus(enum.StrEnum):
     NEW = "new"
     DUPLICATE = "duplicate"
     UNMAPPED = "unmapped"
     ERROR = "error"
     IGNORED = "ignored"  # recognised but never imported (e.g. AJ Bell ERI rows)
+    # A synced row the user removed before (an undone import): waits for their decision
+    HELD = "held"
 
 
 class JobStatus(enum.StrEnum):
@@ -433,6 +442,11 @@ class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
     filename: Mapped[str] = mapped_column(String(255))  # the first file's (shown in lists)
     options: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     status: Mapped[ImportStatus] = mapped_column(str_enum(ImportStatus, "import_status"))
+    origin: Mapped[ImportOrigin] = mapped_column(
+        str_enum(ImportOrigin, "import_origin"),
+        default=ImportOrigin.UPLOAD,
+        server_default=ImportOrigin.UPLOAD.value,
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )
@@ -485,6 +499,22 @@ class ImportRow(UUIDPrimaryKey, Base):
         ForeignKey("instruments.id", ondelete="SET NULL")
     )
     dedupe_hash: Mapped[str | None] = mapped_column(String(64))
+
+
+class SyncHold(Base):
+    """A new row (`ibkr.row_key`) of an undone IBKR import the user then discarded: in later
+    sync imports that row is held for the user's decision, as while the import was undone
+    (issue #13)."""
+
+    __tablename__ = "sync_holds"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
 
 
 # --- jobs & derived data ------------------------------------------------------------------
