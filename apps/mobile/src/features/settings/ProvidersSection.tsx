@@ -4,8 +4,12 @@ import { Text, View } from "react-native";
 
 import {
   useAccountProviders,
+  useClearProviderCredentials,
   useCreateProvider,
   useDeleteProvider,
+  useSetProviderCredentials,
+  useSyncProvider,
+  useTestProviderCredentials,
   useUpdateProvider,
 } from "@/api/portfolio";
 import {
@@ -22,6 +26,7 @@ import {
   Select,
   TextField,
 } from "@/components";
+import { useIsAdmin } from "@/features/auth/me-context";
 import { PROVIDER_INTEGRATION_LABELS, options } from "@/lib/labels";
 
 type Editing = { mode: "create" } | { mode: "edit"; provider: Provider } | null;
@@ -78,6 +83,133 @@ function ProviderForm({ provider, onDone }: { provider?: Provider; onDone: () =>
   );
 }
 
+function FlexCredentialsForm({ provider, onDone }: { provider: Provider; onDone: () => void }) {
+  const save = useSetProviderCredentials();
+  const [token, setToken] = useState("");
+  const [queryId, setQueryId] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const tokenError = !/^[A-Za-z0-9]{1,100}$/.test(token.trim()) ? "Paste the token IBKR generated." : null;
+  const queryError = !/^\d{1,20}$/.test(queryId.trim()) ? "The query's number, from the list of Flex Queries." : null;
+
+  const submit = () => {
+    setSubmitted(true);
+    if (tokenError || queryError) return;
+    save.mutate({ id: provider.id, token: token.trim(), query_id: queryId.trim() }, { onSuccess: onDone });
+  };
+
+  return (
+    <View className="gap-4">
+      <View className="flex-row flex-wrap gap-4">
+        <TextField
+          label="Flex token"
+          value={token}
+          onChangeText={setToken}
+          maxLength={100}
+          secureTextEntry
+          autoComplete="off"
+          hint="Settings > Account settings > Flex Web Service Configuration in IBKR's Client Portal."
+          error={submitted ? tokenError : null}
+          className="min-w-[220px] flex-1"
+        />
+        <TextField
+          label="Query ID"
+          value={queryId}
+          onChangeText={setQueryId}
+          maxLength={20}
+          keyboardType="number-pad"
+          hint="Your Activity Flex Query's ID."
+          error={submitted ? queryError : null}
+          className="min-w-[180px] flex-1"
+        />
+      </View>
+      {save.error ? <Notice tone="error" message={save.error.message} /> : null}
+      <FormActions submitLabel="Save" onSubmit={submit} onCancel={onDone} pending={save.isPending} />
+    </View>
+  );
+}
+
+function FlexSync({ provider }: { provider: Provider }) {
+  const isAdmin = useIsAdmin();
+  const clear = useClearProviderCredentials();
+  const test = useTestProviderCredentials();
+  const sync = useSyncProvider();
+  const [editing, setEditing] = useState(false);
+  const reset = () => [clear, test, sync].forEach((m) => m.reset());
+
+  if (editing) {
+    return <FlexCredentialsForm provider={provider} onDone={() => setEditing(false)} />;
+  }
+  return (
+    <View className="gap-3">
+      <Text className="text-sm text-slate-600">
+        {provider.has_credentials
+          ? "Flex Web Service: fetched every evening into the accounts with a matching IBKR account ID, and committed when every row resolves. Otherwise the import waits in Imports for review."
+          : "Flex Web Service: not set up. Save a Flex token and your Activity Flex Query's ID to sync statements every evening (see docs/ibkr-flex-setup.md)."}
+      </Text>
+      <View className="flex-row flex-wrap items-center gap-2">
+        {provider.has_credentials ? <Badge label="Sync on" tone="success" /> : null}
+        {isAdmin ? (
+          <Button
+            title={provider.has_credentials ? "Replace token" : "Set up sync"}
+            variant="secondary"
+            size="sm"
+            accessibilityLabel={`${provider.has_credentials ? "Replace token for" : "Set up sync for"} ${provider.name}`}
+            onPress={() => {
+              reset();
+              setEditing(true);
+            }}
+          />
+        ) : null}
+        {provider.has_credentials ? (
+          <>
+            <Button
+              title="Test"
+              variant="secondary"
+              size="sm"
+              accessibilityLabel={`Test the Flex token for ${provider.name}`}
+              loading={test.isPending}
+              onPress={() => {
+                reset();
+                test.mutate(provider.id);
+              }}
+            />
+            <Button
+              title="Sync now"
+              size="sm"
+              accessibilityLabel={`Sync ${provider.name} now`}
+              loading={sync.isPending}
+              onPress={() => {
+                reset();
+                sync.mutate(provider.id);
+              }}
+            />
+            {isAdmin ? (
+              <Button
+                title="Turn off"
+                variant="secondary"
+                size="sm"
+                accessibilityLabel={`Turn off sync for ${provider.name}`}
+                loading={clear.isPending}
+                onPress={() => {
+                  reset();
+                  clear.mutate(provider.id);
+                }}
+              />
+            ) : null}
+          </>
+        ) : null}
+      </View>
+      {test.isSuccess ? <Notice tone="success" message="IBKR accepted the token and query ID." /> : null}
+      {sync.isSuccess ? (
+        <Notice tone="success" message="Sync started. Its result shows under Market data on the dashboard; imports it couldn't commit wait in Imports." />
+      ) : null}
+      {[test, sync, clear].map((m) => m.error).find(Boolean) ? (
+        <Notice tone="error" message={[test, sync, clear].map((m) => m.error).find(Boolean)!.message} />
+      ) : null}
+    </View>
+  );
+}
+
 export function ProvidersSection() {
   const providers = useAccountProviders();
   const remove = useDeleteProvider();
@@ -114,39 +246,45 @@ export function ProvidersSection() {
       ) : (
         <View>
           {list.map((provider, index) => (
-            <ListRow
-              key={provider.id}
-              last={index === list.length - 1}
-              title={provider.name}
-              subtitle={provider.accounts === 1 ? "1 account" : `${provider.accounts} accounts`}
-              badges={
-                provider.integration !== "none" ? (
-                  <Badge label={PROVIDER_INTEGRATION_LABELS[provider.integration]} tone="brand" />
-                ) : null
-              }
-              actions={
-                <>
-                  <Button
-                    title="Edit"
-                    variant="secondary"
-                    size="sm"
-                    accessibilityLabel={`Edit ${provider.name}`}
-                    onPress={() => setEditing({ mode: "edit", provider })}
-                  />
-                  <Button
-                    title="Delete"
-                    variant="secondary"
-                    size="sm"
-                    accessibilityLabel={`Delete ${provider.name}`}
-                    disabled={provider.accounts > 0}
-                    onPress={() => {
-                      remove.reset();
-                      setDeleting(provider);
-                    }}
-                  />
-                </>
-              }
-            />
+            <View key={provider.id}>
+              <ListRow
+                last={index === list.length - 1 || provider.integration === "ibkr"}
+                title={provider.name}
+                subtitle={provider.accounts === 1 ? "1 account" : `${provider.accounts} accounts`}
+                badges={
+                  provider.integration !== "none" ? (
+                    <Badge label={PROVIDER_INTEGRATION_LABELS[provider.integration]} tone="brand" />
+                  ) : null
+                }
+                actions={
+                  <>
+                    <Button
+                      title="Edit"
+                      variant="secondary"
+                      size="sm"
+                      accessibilityLabel={`Edit ${provider.name}`}
+                      onPress={() => setEditing({ mode: "edit", provider })}
+                    />
+                    <Button
+                      title="Delete"
+                      variant="secondary"
+                      size="sm"
+                      accessibilityLabel={`Delete ${provider.name}`}
+                      disabled={provider.accounts > 0}
+                      onPress={() => {
+                        remove.reset();
+                        setDeleting(provider);
+                      }}
+                    />
+                  </>
+                }
+              />
+              {provider.integration === "ibkr" ? (
+                <View className={`pb-4 ${index === list.length - 1 ? "" : "border-b border-slate-100"}`}>
+                  <FlexSync provider={provider} />
+                </View>
+              ) : null}
+            </View>
           ))}
         </View>
       )}

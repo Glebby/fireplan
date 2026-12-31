@@ -209,6 +209,13 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
       action={<Badge label={batch.status} tone={batch.status === "committed" ? "success" : batch.status === "staged" ? "warning" : "neutral"} />}
     >
       <View className="gap-4">
+        {batch.origin === "sync" && batch.status === "staged" ? (
+          <Notice
+            tone="warning"
+            title="Fetched by the IBKR sync, not committed"
+            message="Some rows have errors or unmapped instruments, so the sync didn't commit this import. Map the instruments (or skip the rows) and commit it. Until then, later syncs add their statements here. Error rows you skip won't hold up later syncs."
+          />
+        ) : null}
         {snapshot ? (
           <Text className="text-sm text-slate-600">
             A holdings file is compared with fireplan&apos;s units and cash on its date. Applying it adds opening positions or

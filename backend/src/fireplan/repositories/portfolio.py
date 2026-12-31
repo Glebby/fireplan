@@ -17,13 +17,17 @@ from fireplan.models import (
     DailyValuation,
     ImportBatch,
     ImportFile,
+    ImportOrigin,
     ImportRow,
+    ImportRowStatus,
+    ImportStatus,
     Instrument,
     InstrumentLookup,
     InstrumentSymbol,
     JobRun,
     Price,
     Provider,
+    ProviderIntegration,
     SymbolSource,
     Tag,
     Transaction,
@@ -59,6 +63,14 @@ class ProvidersRepository(HouseholdScopedRepository[Provider]):
         stmt = self.select().where(func.lower(Provider.name) == func.lower(name))
         obj: Provider | None = await self.db.scalar(stmt)
         return obj
+
+    async def with_credentials(self, integration: ProviderIntegration) -> list[uuid.UUID]:
+        stmt = select(Provider.id).where(
+            Provider.household_id == self.household_id,
+            Provider.integration == integration,
+            Provider.credentials_encrypted.is_not(None),
+        )
+        return list(await self.db.scalars(stmt))
 
     async def account_counts(self) -> dict[uuid.UUID, int]:
         stmt = (
@@ -390,6 +402,39 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
         if account_id:
             stmt = stmt.where(ImportBatch.account_id == account_id)
         return (await self.db.scalars(stmt)).all()
+
+    async def waiting_sync(self, account_id: uuid.UUID) -> ImportBatch | None:
+        """The account's latest staged sync batch (waiting for review), locked."""
+        stmt = (
+            self.select()
+            .where(
+                ImportBatch.account_id == account_id,
+                ImportBatch.status == ImportStatus.STAGED,
+                ImportBatch.origin == ImportOrigin.SYNC,
+            )
+            .order_by(ImportBatch.created_at.desc())
+            .limit(1)
+            .with_for_update(key_share=True)
+        )
+        batch: ImportBatch | None = await self.db.scalar(stmt)
+        return batch
+
+    async def committed_error_rows(self, account_id: uuid.UUID, source: str) -> list[Any]:
+        """Data of error rows in the account's committed batches of `source`: rows the user
+        chose to skip when committing."""
+        stmt = (
+            select(ImportRow.data)
+            .join(ImportBatch, ImportBatch.id == ImportRow.batch_id)
+            .where(
+                ImportRow.household_id == self.household_id,
+                ImportBatch.household_id == self.household_id,
+                ImportBatch.account_id == account_id,
+                ImportBatch.source == source,
+                ImportBatch.status == ImportStatus.COMMITTED,
+                ImportRow.status == ImportRowStatus.ERROR,
+            )
+        )
+        return list(await self.db.scalars(stmt))
 
 
 class InstrumentLookupsRepository(HouseholdScopedRepository[InstrumentLookup]):

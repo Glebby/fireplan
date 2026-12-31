@@ -133,6 +133,13 @@ class ImportStatus(enum.StrEnum):
     UNDONE = "undone"
 
 
+class ImportOrigin(enum.StrEnum):
+    """How a batch's files arrived: uploaded by a user, or fetched by a broker sync."""
+
+    UPLOAD = "upload"
+    SYNC = "sync"
+
+
 class ImportRowStatus(enum.StrEnum):
     NEW = "new"
     DUPLICATE = "duplicate"
@@ -433,6 +440,11 @@ class ImportBatch(UUIDPrimaryKey, CreatedAt, Base):
     filename: Mapped[str] = mapped_column(String(255))  # the first file's (shown in lists)
     options: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     status: Mapped[ImportStatus] = mapped_column(str_enum(ImportStatus, "import_status"))
+    origin: Mapped[ImportOrigin] = mapped_column(
+        str_enum(ImportOrigin, "import_origin"),
+        default=ImportOrigin.UPLOAD,
+        server_default=ImportOrigin.UPLOAD.value,
+    )
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")
     )

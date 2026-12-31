@@ -313,13 +313,13 @@ def _statements(batch: ImportBatch) -> list[dict[str, Any]]:
     return [single] if single else []
 
 
-async def _check_statement_account(db: DbSession, user: CurrentUser, batch: ImportBatch) -> None:
+async def check_statement_account(db: DbSession, batch: ImportBatch) -> None:
     """A staged broker statement still belongs to the account: its broker account ID may have
     been changed or cleared since staging. The account stays locked until the commit."""
     statements = _statements(batch)
     if not statements:
         return
-    account = await _account(db, user, batch.account_id)
+    account = await get_account_or_404(AccountsRepository(db, batch.household_id), batch.account_id)
     await db.refresh(account, ["broker_account_id"], with_for_update={"key_share": True})
     for statement in statements:
         if account.broker_account_id != statement.get("account_id"):
@@ -560,6 +560,7 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
         filename=batch.filename,
         files=[ImportFileOut(id=f.id, filename=f.filename, rows=per_file[f.id]) for f in files],
         status=batch.status,
+        origin=batch.origin,
         created_at=batch.created_at,
         committed_at=batch.committed_at,
         undone_at=batch.undone_at,
@@ -1651,54 +1652,16 @@ async def commit_import(
     then revaluation)."""
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
-    await _check_statement_account(db, user, batch)
+    await check_statement_account(db, batch)
     rows = await _resolve(db, batch)
-    blocking = [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
+    blocking = blocking_rows(rows)
     if blocking and not body.skip_invalid:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{len(blocking)} rows have errors or unmapped instruments; fix them or skip them",
         )
-    instruments = {i.id: i for i in await InstrumentsRepository(db, user.household_id).list()}
-    ledger = await load_ledger(db, user.household_id, account_ids=[batch.account_id])
-    planned = _planned(batch, rows, instruments, ledger)
-    repo = TransactionsRepository(db, user.household_id)
-    prices = 0
-    links: dict[str, uuid.UUID] = {}
-    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
-    # IBKR statement's order within a day (time order, splits first), since a sale before a
-    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
-    # HL files list the newest first, so their rows keep one shared time, as before.
-    in_order = batch.source == imp.ImportSource.IBKR.value
-    created = utcnow()
     try:
-        for n, (_, p) in enumerate(planned):
-            order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
-            await repo.add(
-                Transaction(
-                    account_id=batch.account_id,
-                    type=p.type,
-                    trade_date=p.trade_date,
-                    instrument_id=p.instrument_id,
-                    quantity=p.quantity,
-                    price=p.price,
-                    amount=p.amount,
-                    currency=p.currency,
-                    book_cost=p.book_cost,
-                    description=(p.description or "")[:300] or None,
-                    external_id=p.external_id,
-                    dedupe_hash=p.dedupe_hash(batch.account_id),
-                    execution_order=p.execution_order,
-                    import_batch_id=batch.id,
-                    link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
-                    **order,
-                )
-            )
-        if _is_snapshot(batch):
-            prices = await _apply_snapshot_extras(db, batch, rows, instruments)
-        batch.status = ImportStatus.COMMITTED
-        batch.committed_at = utcnow()
-        batch.undone_at = None
+        created, prices = await add_to_ledger(db, batch, rows)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
@@ -1707,8 +1670,60 @@ async def commit_import(
         ) from exc
     await refresh(user.household_id)
     return ImportCommitOut(
-        batch=await _batch_out(db, batch, list(rows)), created=len(planned), prices_recorded=prices
+        batch=await _batch_out(db, batch, list(rows)), created=created, prices_recorded=prices
     )
+
+
+def blocking_rows(rows: Sequence[ImportRow]) -> list[ImportRow]:
+    """Rows that keep a batch from committing as a whole: errors and unmapped instruments."""
+    return [r for r in rows if r.status in (ImportRowStatus.ERROR, ImportRowStatus.UNMAPPED)]
+
+
+async def add_to_ledger(
+    db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]
+) -> tuple[int, int]:
+    """Adds the locked batch's new (resolved) rows to the ledger and marks it committed, without
+    committing the session. Returns the transactions created and broker prices saved."""
+    instruments = {i.id: i for i in await InstrumentsRepository(db, batch.household_id).list()}
+    ledger = await load_ledger(db, batch.household_id, account_ids=[batch.account_id])
+    planned = _planned(batch, rows, instruments, ledger)
+    repo = TransactionsRepository(db, batch.household_id)
+    prices = 0
+    links: dict[str, uuid.UUID] = {}
+    # The ledger orders a day's transactions by creation time: one microsecond apart keeps an
+    # IBKR statement's order within a day (time order, splits first), since a sale before a
+    # repurchase changes the pooled cost. Only IBKR rows are in execution order: AJ Bell and
+    # HL files list the newest first, so their rows keep one shared time, as before.
+    in_order = batch.source == imp.ImportSource.IBKR.value
+    created = utcnow()
+    for n, (_, p) in enumerate(planned):
+        order = {"created_at": created + timedelta(microseconds=n)} if in_order else {}
+        await repo.add(
+            Transaction(
+                account_id=batch.account_id,
+                type=p.type,
+                trade_date=p.trade_date,
+                instrument_id=p.instrument_id,
+                quantity=p.quantity,
+                price=p.price,
+                amount=p.amount,
+                currency=p.currency,
+                book_cost=p.book_cost,
+                description=(p.description or "")[:300] or None,
+                external_id=p.external_id,
+                dedupe_hash=p.dedupe_hash(batch.account_id),
+                execution_order=p.execution_order,
+                import_batch_id=batch.id,
+                link_id=links.setdefault(p.link, uuid.uuid4()) if p.link else None,
+                **order,
+            )
+        )
+    if _is_snapshot(batch):
+        prices = await _apply_snapshot_extras(db, batch, rows, instruments)
+    batch.status = ImportStatus.COMMITTED
+    batch.committed_at = utcnow()
+    batch.undone_at = None
+    return len(planned), prices
 
 
 async def _apply_snapshot_extras(

@@ -1,23 +1,42 @@
-"""Providers: the platforms, brokers, banks and pension providers that hold accounts (ADR 0008)."""
+"""Providers: the platforms, brokers, banks and pension providers that hold accounts (ADR 0008).
+IBKR providers can hold Flex Web Service credentials for the scheduled sync (issue #13)."""
 
 from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
-from fireplan.auth.deps import CurrentUserDep
+from fireplan.api.instruments import HttpDep
+from fireplan.auth.deps import AdminUserDep, CurrentUserDep
 from fireplan.db import DbSession
-from fireplan.models import Provider
+from fireplan.jobs.triggers import JobQueueDep
+from fireplan.models import Provider, ProviderIntegration
+from fireplan.portfolio import flex
 from fireplan.portfolio.providers import BUILTIN
 from fireplan.repositories.portfolio import ProvidersRepository
-from fireplan.schemas import BuiltinProviderOut, ProviderCreate, ProviderOut, ProviderUpdate
+from fireplan.schemas import (
+    BuiltinProviderOut,
+    ProviderCreate,
+    ProviderCredentialsIn,
+    ProviderOut,
+    ProviderUpdate,
+    Status,
+)
+from fireplan.security.crypto import SecretBox
 
 router = APIRouter(tags=["providers"])
 
 _EXISTS = "A provider with that name exists"
 _IN_USE = "Accounts are held with this provider; move them first"
+_NOT_IBKR = "Only Interactive Brokers providers have Flex credentials"
+_NO_CREDENTIALS = "Save the Flex token and query ID first"
+_422 = status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+def _box(request: Request) -> SecretBox:
+    return SecretBox(request.app.state.settings.secret_key.get_secret_value())
 
 
 def _out(provider: Provider, counts: dict[uuid.UUID, int]) -> ProviderOut:
@@ -26,6 +45,7 @@ def _out(provider: Provider, counts: dict[uuid.UUID, int]) -> ProviderOut:
         name=provider.name,
         integration=provider.integration,
         accounts=counts.get(provider.id, 0),
+        has_credentials=provider.credentials_encrypted is not None,
     )
 
 
@@ -33,6 +53,13 @@ async def _get_or_404(repo: ProvidersRepository, provider_id: uuid.UUID) -> Prov
     provider = await repo.get(provider_id)
     if provider is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Provider not found")
+    return provider
+
+
+async def _get_ibkr(repo: ProvidersRepository, provider_id: uuid.UUID) -> Provider:
+    provider = await _get_or_404(repo, provider_id)
+    if provider.integration is not ProviderIntegration.IBKR:
+        raise HTTPException(_422, _NOT_IBKR)
     return provider
 
 
@@ -74,12 +101,15 @@ async def create_provider(body: ProviderCreate, user: CurrentUserDep, db: DbSess
 async def update_provider(
     provider_id: uuid.UUID, body: ProviderUpdate, user: CurrentUserDep, db: DbSession
 ) -> ProviderOut:
+    """Changing the integration away from IBKR deletes its Flex credentials."""
     repo = ProvidersRepository(db, user.household_id)
     provider = await _get_or_404(repo, provider_id)
     if body.name is not None:
         await _check_name_free(repo, body.name, provider.id)
         provider.name = body.name
     if body.integration is not None:
+        if body.integration is not ProviderIntegration.IBKR:
+            provider.credentials_encrypted = None
         provider.integration = body.integration
     try:
         await db.commit()
@@ -108,3 +138,82 @@ async def delete_provider(provider_id: uuid.UUID, user: CurrentUserDep, db: DbSe
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, _IN_USE) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- IBKR Flex Web Service ------------------------------------------------------------
+
+
+@router.put("/providers/{provider_id}/credentials", responses={403: {}, 404: {}, 422: {}})
+async def set_credentials(
+    provider_id: uuid.UUID,
+    body: ProviderCredentialsIn,
+    user: AdminUserDep,
+    db: DbSession,
+    request: Request,
+) -> ProviderOut:
+    """Saves the Flex Web Service token and query ID (admins), encrypted. They're never returned."""
+    repo = ProvidersRepository(db, user.household_id)
+    provider = await _get_ibkr(repo, provider_id)
+    sealed = flex.Credentials(token=body.token, query_id=body.query_id).seal(_box(request))
+    provider.credentials_encrypted = sealed
+    await db.commit()
+    await db.refresh(provider)
+    return _out(provider, await repo.account_counts())
+
+
+@router.delete(
+    "/providers/{provider_id}/credentials",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={403: {}, 404: {}, 422: {}},
+)
+async def clear_credentials(provider_id: uuid.UUID, user: AdminUserDep, db: DbSession) -> Response:
+    """Deletes the saved Flex credentials (admins), which stops the scheduled sync."""
+    repo = ProvidersRepository(db, user.household_id)
+    provider = await _get_ibkr(repo, provider_id)
+    provider.credentials_encrypted = None
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/providers/{provider_id}/credentials/test", responses={404: {}, 409: {}, 422: {}})
+async def test_credentials(
+    provider_id: uuid.UUID,
+    user: CurrentUserDep,
+    db: DbSession,
+    request: Request,
+    http: HttpDep,
+) -> Status:
+    """Asks IBKR to generate the query's statement (the first step of a sync), which checks the
+    token and query ID. 409 with IBKR's reason when it refuses."""
+    provider = await _get_ibkr(ProvidersRepository(db, user.household_id), provider_id)
+    if provider.credentials_encrypted is None:
+        raise HTTPException(_422, _NO_CREDENTIALS)
+    try:
+        credentials = flex.Credentials.unseal(_box(request), provider.credentials_encrypted)
+        await flex.send_request(
+            http, token=credentials.token, query_id=credentials.query_id, retry_delays=()
+        )
+    except flex.FlexError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    return Status(status="ok")
+
+
+@router.post(
+    "/providers/{provider_id}/sync",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={404: {}, 422: {}},
+)
+async def sync_provider(
+    provider_id: uuid.UUID, user: CurrentUserDep, db: DbSession, queue: JobQueueDep
+) -> Status:
+    """Queues a Flex sync of this provider now ("ibkr_sync" in the job runs)."""
+    provider = await _get_ibkr(ProvidersRepository(db, user.household_id), provider_id)
+    if provider.credentials_encrypted is None:
+        raise HTTPException(_422, _NO_CREDENTIALS)
+    await queue.defer(
+        "ibkr_sync",
+        lock=f"ibkr_sync:{provider.id}",
+        household_id=str(user.household_id),
+        provider_id=str(provider.id),
+    )
+    return Status(status="queued")

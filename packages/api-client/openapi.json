@@ -1612,6 +1612,10 @@
             "title": "Id",
             "type": "string"
           },
+          "origin": {
+            "$ref": "#/components/schemas/ImportOrigin",
+            "description": "`sync`: fetched by the IBKR Flex sync. A staged sync batch had rows that didn't resolve, so it wasn't committed automatically and needs review."
+          },
           "source": {
             "$ref": "#/components/schemas/ImportSource"
           },
@@ -1643,6 +1647,7 @@
           "filename",
           "files",
           "status",
+          "origin",
           "created_at",
           "committed_at",
           "undone_at",
@@ -1866,6 +1871,15 @@
         },
         "title": "ImportOptions",
         "type": "object"
+      },
+      "ImportOrigin": {
+        "description": "How a batch's files arrived: uploaded by a user, or fetched by a broker sync.",
+        "enum": [
+          "upload",
+          "sync"
+        ],
+        "title": "ImportOrigin",
+        "type": "string"
       },
       "ImportPositionOut": {
         "properties": {
@@ -3664,6 +3678,27 @@
         "title": "ProviderCreate",
         "type": "object"
       },
+      "ProviderCredentialsIn": {
+        "description": "IBKR Flex Web Service token and Activity Flex Query ID. Stored encrypted; never returned.",
+        "properties": {
+          "query_id": {
+            "pattern": "^\\d{1,20}$",
+            "title": "Query Id",
+            "type": "string"
+          },
+          "token": {
+            "pattern": "^[A-Za-z0-9]{1,100}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "query_id"
+        ],
+        "title": "ProviderCredentialsIn",
+        "type": "object"
+      },
       "ProviderIntegration": {
         "description": "Which broker integration a provider has (import formats, IBKR Flex sync). ADR 0008.",
         "enum": [
@@ -3682,6 +3717,11 @@
             "title": "Accounts",
             "type": "integer"
           },
+          "has_credentials": {
+            "description": "IBKR: a Flex token and query ID are saved, so the daily sync runs.",
+            "title": "Has Credentials",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3699,7 +3739,8 @@
           "id",
           "name",
           "integration",
-          "accounts"
+          "accounts",
+          "has_credentials"
         ],
         "title": "ProviderOut",
         "type": "object"
@@ -8812,6 +8853,7 @@
         ]
       },
       "patch": {
+        "description": "Changing the integration away from IBKR deletes its Flex credentials.",
         "operationId": "update_provider_api_providers__provider_id__patch",
         "parameters": [
           {
@@ -8864,6 +8906,176 @@
           }
         },
         "summary": "Update Provider",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/credentials": {
+      "delete": {
+        "description": "Deletes the saved Flex credentials (admins), which stops the scheduled sync.",
+        "operationId": "clear_credentials_api_providers__provider_id__credentials_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Clear Credentials",
+        "tags": [
+          "providers"
+        ]
+      },
+      "put": {
+        "description": "Saves the Flex Web Service token and query ID (admins), encrypted. They're never returned.",
+        "operationId": "set_credentials_api_providers__provider_id__credentials_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderCredentialsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Set Credentials",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/credentials/test": {
+      "post": {
+        "description": "Asks IBKR to generate the query's statement (the first step of a sync), which checks the\ntoken and query ID. 409 with IBKR's reason when it refuses.",
+        "operationId": "test_credentials_api_providers__provider_id__credentials_test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Test Credentials",
+        "tags": [
+          "providers"
+        ]
+      }
+    },
+    "/api/providers/{provider_id}/sync": {
+      "post": {
+        "description": "Queues a Flex sync of this provider now (\"ibkr_sync\" in the job runs).",
+        "operationId": "sync_provider_api_providers__provider_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Provider Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Sync Provider",
         "tags": [
           "providers"
         ]

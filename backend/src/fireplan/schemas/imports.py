@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from fireplan.models import ImportRowStatus, ImportStatus, InstrumentKind
+from fireplan.models import ImportOrigin, ImportRowStatus, ImportStatus, InstrumentKind
 from fireplan.portfolio.importing import DATE_FORMATS, ImportField, ImportSource
 from fireplan.schemas.portfolio import CashBalanceOut, OnlineRef
 from fireplan.schemas.types import ApiModel, DecimalOut
@@ -50,6 +50,10 @@ class ImportBatchOut(ApiModel):
     filename: str = Field(description="The first file's name.")
     files: list[ImportFileOut] = Field(description="In upload order; one or more.")
     status: ImportStatus
+    origin: ImportOrigin = Field(
+        description="`sync`: fetched by the IBKR Flex sync. A staged sync batch had rows that "
+        "didn't resolve, so it wasn't committed automatically and needs review."
+    )
     created_at: datetime
     committed_at: datetime | None
     undone_at: datetime | None

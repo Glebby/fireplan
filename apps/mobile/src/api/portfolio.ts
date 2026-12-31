@@ -11,6 +11,7 @@ import type {
   InstrumentUpdate,
   MergeInstrumentIn,
   ProviderCreate,
+  ProviderCredentialsIn,
   ProviderUpdate,
   TransactionIn,
   TransferIn,
@@ -162,6 +163,40 @@ export function useDeleteProvider() {
     mutationFn: (id: string) =>
       unwrap(api.DELETE("/api/providers/{provider_id}", { params: { path: { provider_id: id } } })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useSetProviderCredentials() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: ProviderCredentialsIn & { id: string }) =>
+      unwrap(api.PUT("/api/providers/{provider_id}/credentials", { params: { path: { provider_id: id } }, body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useClearProviderCredentials() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE("/api/providers/{provider_id}/credentials", { params: { path: { provider_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.providers, exact: true }),
+  });
+}
+
+export function useTestProviderCredentials() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/api/providers/{provider_id}/credentials/test", { params: { path: { provider_id: id } } })),
+  });
+}
+
+export function useSyncProvider() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.POST("/api/providers/{provider_id}/sync", { params: { path: { provider_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.jobRuns }),
   });
 }
 

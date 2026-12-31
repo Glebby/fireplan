@@ -1109,8 +1109,76 @@ export interface paths {
         delete: operations["delete_provider_api_providers__provider_id__delete"];
         options?: never;
         head?: never;
-        /** Update Provider */
+        /**
+         * Update Provider
+         * @description Changing the integration away from IBKR deletes its Flex credentials.
+         */
         patch: operations["update_provider_api_providers__provider_id__patch"];
+        trace?: never;
+    };
+    "/api/providers/{provider_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Credentials
+         * @description Saves the Flex Web Service token and query ID (admins), encrypted. They're never returned.
+         */
+        put: operations["set_credentials_api_providers__provider_id__credentials_put"];
+        post?: never;
+        /**
+         * Clear Credentials
+         * @description Deletes the saved Flex credentials (admins), which stops the scheduled sync.
+         */
+        delete: operations["clear_credentials_api_providers__provider_id__credentials_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/providers/{provider_id}/credentials/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Credentials
+         * @description Asks IBKR to generate the query's statement (the first step of a sync), which checks the
+         *     token and query ID. 409 with IBKR's reason when it refuses.
+         */
+        post: operations["test_credentials_api_providers__provider_id__credentials_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/providers/{provider_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Provider
+         * @description Queues a Flex sync of this provider now ("ibkr_sync" in the job runs).
+         */
+        post: operations["sync_provider_api_providers__provider_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/readyz": {
@@ -1881,6 +1949,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** @description `sync`: fetched by the IBKR Flex sync. A staged sync batch had rows that didn't resolve, so it wasn't committed automatically and needs review. */
+            origin: components["schemas"]["ImportOrigin"];
             source: components["schemas"]["ImportSource"];
             status: components["schemas"]["ImportStatus"];
             /**
@@ -1994,6 +2064,12 @@ export interface components {
             /** @description File format; omit to detect it from the header (broker formats first, else the generic CSV importer). */
             source?: components["schemas"]["ImportSource"] | null;
         };
+        /**
+         * ImportOrigin
+         * @description How a batch's files arrived: uploaded by a user, or fetched by a broker sync.
+         * @enum {string}
+         */
+        ImportOrigin: "upload" | "sync";
         /** ImportPositionOut */
         ImportPositionOut: {
             /**
@@ -2702,6 +2778,16 @@ export interface components {
             name: string;
         };
         /**
+         * ProviderCredentialsIn
+         * @description IBKR Flex Web Service token and Activity Flex Query ID. Stored encrypted; never returned.
+         */
+        ProviderCredentialsIn: {
+            /** Query Id */
+            query_id: string;
+            /** Token */
+            token: string;
+        };
+        /**
          * ProviderIntegration
          * @description Which broker integration a provider has (import formats, IBKR Flex sync). ADR 0008.
          * @enum {string}
@@ -2714,6 +2800,11 @@ export interface components {
              * @description Accounts held with it; only unused providers can be deleted.
              */
             accounts: number;
+            /**
+             * Has Credentials
+             * @description IBKR: a Flex token and query ID are saved, so the daily sync runs.
+             */
+            has_credentials: boolean;
             /**
              * Id
              * Format: uuid
@@ -6181,6 +6272,173 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    set_credentials_api_providers__provider_id__credentials_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderCredentialsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    clear_credentials_api_providers__provider_id__credentials_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    test_credentials_api_providers__provider_id__credentials_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sync_provider_api_providers__provider_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Status"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
