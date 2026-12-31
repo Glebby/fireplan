@@ -3,16 +3,19 @@ Fictional data only; no test touches the real internet."""
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from fireplan.models import ImportBatch, ImportFile, Provider
+from fireplan.api import imports as imports_api
+from fireplan.jobs import ibkr_sync
+from fireplan.models import ImportBatch, ImportFile, ImportRow, ImportRowStatus, Provider
 from fireplan.portfolio import flex
 from httpx import AsyncClient
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from .conftest import BOB, FakeNetwork, JobRunner, LoginAs, create_foreign_household, make_client
@@ -331,7 +334,7 @@ async def test_providers_of_other_households_are_not_found(
 
 
 async def test_a_statement_that_resolves_is_committed(
-    client: AsyncClient, login_as: LoginAs, jobs: JobRunner
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner, db: async_sessionmaker[AsyncSession]
 ) -> None:
     await login_as(client)
     await make_instrument(client, catalogue_ticker="VUSA")
@@ -345,6 +348,7 @@ async def test_a_statement_that_resolves_is_committed(
         "accounts": 1,
         "committed": 1,
         "staged": 0,
+        "nothing_new": 0,
         "transactions": 2,
         "unmatched_statements": 0,
     }
@@ -359,8 +363,23 @@ async def test_a_statement_that_resolves_is_committed(
 
     # The same statement again has nothing new: no second batch.
     run = await sync(jobs, client, pid)
-    assert run["stats"]["committed"] == 0 and run["stats"]["transactions"] == 0
+    assert run["stats"]["committed"] == 0 and run["stats"]["nothing_new"] == 1
     assert len(await imports_of(client, a)) == 1
+
+    # A later statement's duplicates aren't kept once it's committed, but they're counted.
+    jobs.handler = ibkr(export(more=SECOND_DEPOSIT))
+    run = await sync(jobs, client, pid)
+    assert run["stats"]["committed"] == 1 and run["stats"]["transactions"] == 1
+    latest = (await imports_of(client, a))[0]
+    assert latest["counts"]["new"] == 1 and latest["counts"]["duplicate"] == 2
+    assert latest["files"][0]["rows"] == 3
+    async with db() as session:
+        kept = await session.scalars(
+            select(ImportRow.status).where(ImportRow.batch_id == uuid.UUID(latest["id"]))
+        )
+        assert list(kept) == [ImportRowStatus.NEW]
+    detail = (await client.get(f"/api/imports/{latest['id']}")).json()
+    assert detail["batch"]["counts"]["duplicate"] == 2
 
 
 async def test_unresolved_rows_keep_the_batch_staged_and_later_syncs_join_it(
@@ -472,14 +491,121 @@ async def test_the_daily_job_syncs_each_household_into_its_own_accounts(
     _, _, token = await create_foreign_household(db)
     async with make_client(app) as mallory:
         mallory.cookies.set("fireplan_session", token)
-        foreign = await ibkr_provider(mallory, credentials=False)
-        await ibkr_account(mallory, foreign)
+        await make_instrument(mallory, catalogue_ticker="VUSA")
+        foreign = await ibkr_provider(mallory)
+        theirs = await ibkr_account(mallory, foreign, "U9990002")
 
-    jobs.handler = ibkr(export())
-    await jobs.run("daily")
+        # One file with both IBKR accounts' statements: each household takes only its own.
+        jobs.handler = ibkr(
+            flex_file(
+                statement("U9990001", body()),
+                statement("U9990002", body(more=SECOND_DEPOSIT).replace("U9990001", "U9990002")),
+            )
+        )
+        await jobs.run("daily")
+        their_runs = [
+            r for r in (await mallory.get("/api/jobs/runs")).json() if r["task"] == "ibkr_sync"
+        ]
+        assert len(their_runs) == 1 and their_runs[0]["stats"]["unmatched_statements"] == 1
+        their_txs = await mallory.get(f"/api/accounts/{theirs}/transactions")
+        assert their_txs.json()["total"] == 3
     runs = [r for r in (await client.get("/api/jobs/runs")).json() if r["task"] == "ibkr_sync"]
     assert len(runs) == 1 and runs[0]["status"] == "succeeded"
+    assert runs[0]["stats"]["unmatched_statements"] == 1
     assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 2
     async with db() as session:
-        assert await session.scalar(select(func.count()).select_from(ImportBatch)) == 1
-        assert await session.scalar(select(func.count()).select_from(ImportFile)) == 1
+        assert await session.scalar(select(func.count()).select_from(ImportBatch)) == 2
+        assert await session.scalar(select(func.count()).select_from(ImportFile)) == 2
+
+
+async def test_an_undone_or_discarded_sync_import_is_held_for_review(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner
+) -> None:
+    await login_as(client)
+    await make_instrument(client, catalogue_ticker="VUSA")
+    pid = await ibkr_provider(client)
+    a = await ibkr_account(client, pid)
+    jobs.handler = ibkr(export())
+    await sync(jobs, client, pid)
+    [batch] = await imports_of(client, a)
+    await post_ok(client, f"/api/imports/{batch['id']}/undo", {}, 200)
+
+    # The undone rows are in the next statement again: the sync doesn't commit them.
+    run = await sync(jobs, client, pid)
+    assert run["stats"]["staged"] == 1 and run["stats"]["committed"] == 0
+    staged = next(b for b in await imports_of(client, a) if b["status"] == "staged")
+    assert "2 new rows were in an import" in staged["sync_note"]
+    assert (await client.get(f"/api/accounts/{a}/transactions")).json()["total"] == 0
+
+    # Discarding both still holds them; a later new row alone doesn't commit them either.
+    for b in await imports_of(client, a):
+        assert (await client.delete(f"/api/imports/{b['id']}")).status_code == 204
+    jobs.handler = ibkr(export(more=SECOND_DEPOSIT))
+    run = await sync(jobs, client, pid)
+    assert run["stats"]["staged"] == 1
+    [staged] = await imports_of(client, a)
+    assert "2 new rows were" in staged["sync_note"] and staged["counts"]["new"] == 3
+
+    # Committing it (the user's decision) ends the hold: the rows are in the ledger now.
+    await post_ok(client, f"/api/imports/{staged['id']}/commit", {}, 200)
+    third = SECOND_DEPOSIT.replace("2002", "2003").replace("20250301", "20250401")
+    jobs.handler = ibkr(export(more=SECOND_DEPOSIT + third))
+    run = await sync(jobs, client, pid)
+    assert run["stats"]["committed"] == 1 and run["stats"]["transactions"] == 1
+
+
+async def test_a_full_waiting_import_stops_the_sync_for_that_account(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(imports_api, "MAX_FILES", 2)
+    await login_as(client)
+    pid = await ibkr_provider(client)
+    a = await ibkr_account(client, pid)
+    jobs.handler = ibkr(export())  # VUSA isn't in the catalogue: unmapped
+    for _ in range(2):
+        await sync(jobs, client, pid)
+    run = await sync(jobs, client, pid)
+    assert run["status"] == "failed" and "Commit or discard it" in run["error"]
+    [batch] = await imports_of(client, a)
+    assert len(batch["files"]) == 2 and batch["sync_note"] == ibkr_sync.UNRESOLVED
+
+
+async def test_one_sync_per_provider_at_a_time(
+    client: AsyncClient, login_as: LoginAs, jobs: JobRunner, db: async_sessionmaker[AsyncSession]
+) -> None:
+    await login_as(client)
+    pid = await ibkr_provider(client)
+    a = await ibkr_account(client, pid)
+    jobs.handler = ibkr(export())
+    async with db() as session:
+        key = ibkr_sync._lock_key(uuid.UUID(pid))
+        await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        run = await sync(jobs, client, pid)
+        await session.rollback()
+    assert run["status"] == "failed" and run["error"] == ibkr_sync.ALREADY_RUNNING
+    assert await imports_of(client, a) == []
+
+
+async def test_only_admins_move_a_provider_with_a_token_off_ibkr(
+    app: FastAPI, client: AsyncClient, login_as: LoginAs
+) -> None:
+    await login_as(client)
+    pid = await ibkr_provider(client)
+    async with make_client(app) as member:
+        await login_as(member, BOB)
+        response = await member.patch(f"/api/providers/{pid}", json={"integration": "none"})
+        assert response.status_code == 403
+        renamed = await member.patch(f"/api/providers/{pid}", json={"name": "IBKR"})
+        assert renamed.status_code == 200 and renamed.json()["has_credentials"] is True
+
+
+async def test_oversized_statements_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(flex, "MAX_BYTES", 1000)
+    assert len(export()) > 1000
+    async with httpx.AsyncClient(transport=httpx.MockTransport(ibkr(export()))) as http:
+        with pytest.raises(flex.FlexError, match="larger than"):
+            await flex.fetch_statement(http, token=TOKEN, query_id=QUERY)
+
+
+def test_credentials_never_show_the_token() -> None:
+    assert TOKEN not in repr(flex.Credentials(token=TOKEN, query_id=QUERY))

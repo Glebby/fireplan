@@ -13,17 +13,19 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 import anyio
 import defusedxml.ElementTree as defused
 import httpx
 from defusedxml import DefusedXmlException
+from fireplan.portfolio.importing import MAX_BYTES
 from fireplan.security.crypto import DecryptionError, SecretBox
 
 SEND_URL = "https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/SendRequest"
 TIMEOUT = httpx.Timeout(30.0)
+TEST_TIMEOUT = httpx.Timeout(10.0)  # "Test" in the app: someone is waiting
 _RESPONSE = "FlexStatementResponse"
 _IBKR_HOST = "interactivebrokers.com"
 
@@ -80,7 +82,7 @@ class Reference:
 
 @dataclass(frozen=True)
 class Credentials:
-    token: str
+    token: str = field(repr=False)
     query_id: str
 
     def seal(self, box: SecretBox) -> str:
@@ -113,14 +115,29 @@ def _xml(body: bytes) -> ET.Element | None:
     return root
 
 
-async def _get(http: httpx.AsyncClient, url: str, params: dict[str, str]) -> bytes:
+async def _get(
+    http: httpx.AsyncClient,
+    url: str,
+    params: dict[str, str],
+    http_timeout: httpx.Timeout = TIMEOUT,
+) -> bytes:
+    """The answer's body, read up to MAX_BYTES (the same limit as an uploaded file). httpx's
+    errors carry the URL, with the token, so none escapes."""
     try:
-        response = await http.get(url, params=params, timeout=TIMEOUT)
-    except httpx.HTTPError as exc:
+        async with http.stream("GET", url, params=params, timeout=http_timeout) as response:
+            if response.status_code != 200:
+                raise FlexError(f"IBKR's Flex Web Service answered HTTP {response.status_code}.")
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise FlexError(
+                        f"IBKR's statement is larger than {MAX_BYTES // (1024 * 1024)} MB: "
+                        "shorten the Flex Query's period."
+                    )
+    except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as exc:
         raise FlexError("Couldn't reach IBKR's Flex Web Service; try again later.") from exc
-    if response.status_code != 200:
-        raise FlexError(f"IBKR's Flex Web Service answered HTTP {response.status_code}.")
-    return response.content
+    return bytes(body)
 
 
 def _statement_url(url: str) -> str:
@@ -138,11 +155,12 @@ async def send_request(
     token: str,
     query_id: str,
     retry_delays: Sequence[float] = SEND_RETRY_DELAYS,
+    http_timeout: httpx.Timeout = TIMEOUT,
 ) -> Reference:
     """Asks IBKR to generate the query's statement."""
     params = {"t": token, "q": query_id, "v": "3"}
     for attempt in range(len(retry_delays) + 1):
-        root = _xml(await _get(http, SEND_URL, params))
+        root = _xml(await _get(http, SEND_URL, params, http_timeout))
         if root is None or root.tag != _RESPONSE:
             raise FlexError("IBKR's Flex Web Service gave an answer fireplan can't read.")
         if (root.findtext("Status") or "").strip() == "Success":

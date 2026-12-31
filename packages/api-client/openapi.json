@@ -1622,6 +1622,18 @@
           "status": {
             "$ref": "#/components/schemas/ImportStatus"
           },
+          "sync_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A staged sync import: why the sync didn't commit it (as of the last sync).",
+            "title": "Sync Note"
+          },
           "transactions": {
             "description": "Transactions currently in the ledger from this batch.",
             "title": "Transactions",
@@ -6542,7 +6554,7 @@
     },
     "/api/imports/{batch_id}": {
       "delete": {
-        "description": "Deletes a staged or undone import and its stored file.",
+        "description": "Deletes a staged or undone import and its stored file. For a synced IBKR import (or an\nundone IBKR one), later syncs with its new rows wait for review instead of committing.",
         "operationId": "discard_import_api_imports__batch_id__delete",
         "parameters": [
           {
@@ -8853,7 +8865,7 @@
         ]
       },
       "patch": {
-        "description": "Changing the integration away from IBKR deletes its Flex credentials.",
+        "description": "Changing the integration away from IBKR deletes its Flex credentials, so only admins\nmay do that while they're saved.",
         "operationId": "update_provider_api_providers__provider_id__patch",
         "parameters": [
           {
@@ -8887,6 +8899,9 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "404": {
             "description": "Not Found"

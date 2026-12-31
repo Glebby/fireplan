@@ -196,7 +196,15 @@ export function useSyncProvider() {
   return useMutation({
     mutationFn: (id: string) =>
       unwrap(api.POST("/api/providers/{provider_id}/sync", { params: { path: { provider_id: id } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: portfolioKeys.jobRuns }),
+    onSuccess: () => {
+      // IBKR takes seconds to minutes to generate a statement: look again for a few minutes.
+      for (const delay of [3000, 15000, 45000, 90000, 180000, 240000]) {
+        setTimeout(() => {
+          invalidateLedger(queryClient);
+          void queryClient.invalidateQueries({ queryKey: portfolioKeys.imports });
+        }, delay);
+      }
+    },
   });
 }
 

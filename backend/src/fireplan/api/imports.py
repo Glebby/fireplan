@@ -32,6 +32,7 @@ from fireplan.models import (
     AccountKind,
     ImportBatch,
     ImportFile,
+    ImportOrigin,
     ImportRow,
     ImportRowStatus,
     ImportStatus,
@@ -56,6 +57,7 @@ from fireplan.repositories.portfolio import (
     ImportBatchesRepository,
     InstrumentsRepository,
     PricesRepository,
+    SyncHoldsRepository,
     TransactionsRepository,
 )
 from fireplan.schemas import (
@@ -136,7 +138,7 @@ def _mapping_source(batch: ImportBatch) -> SymbolSource:
     return imp.MAPPING_SOURCE[_source(batch)]
 
 
-async def _stage(
+async def stage(
     db: DbSession, batch: ImportBatch, account: Account, options: ImportOptions, lookup: lk.Lookup
 ) -> None:
     """(Re-)parse the batch's files into staged rows using `options`, then resolve them, looking
@@ -193,7 +195,7 @@ async def _stage(
             )
         )
     await db.flush()
-    await _resolve(db, batch)
+    await resolve_batch(db, batch)
     await _look_up_unmapped(db, batch, lookup)
 
 
@@ -378,9 +380,7 @@ def _parse_tables(
     return out
 
 
-async def _price_new_instruments(
-    db: DbSession, batch: ImportBatch, http: httpx.AsyncClient
-) -> None:
+async def price_new_instruments(db: DbSession, batch: ImportBatch, http: httpx.AsyncClient) -> None:
     """Recent closes for the batch's Yahoo-priced instruments that have no prices yet (just
     created, typically), so the preview values them at a market price rather than the last
     trade price. Best effort; committed. Call after the batch's changes are committed."""
@@ -485,7 +485,7 @@ async def _look_up_unmapped(db: DbSession, batch: ImportBatch, lookup: lk.Lookup
         mapped = True
     if mapped:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
 
 
 def _is_snapshot(batch: ImportBatch) -> bool:
@@ -506,7 +506,7 @@ async def _mappings(db: DbSession, batch: ImportBatch) -> dict[str, uuid.UUID]:
     )
 
 
-async def _resolve(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
+async def resolve_batch(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
     household_id = batch.household_id
     repo = ImportBatchesRepository(db, household_id)
     rows = list(await repo.rows(batch.id))
@@ -541,7 +541,17 @@ async def _resolve(db: DbSession, batch: ImportBatch) -> list[ImportRow]:
     return rows
 
 
-async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -> ImportBatchOut:
+async def _batch_out(
+    db: DbSession,
+    batch: ImportBatch,
+    rows: Sequence[ImportRow] | None = None,
+    *,
+    counted: tuple[dict[ImportRowStatus, int], dict[uuid.UUID, int]] | None = None,
+) -> ImportBatchOut:
+    """The batch's summary, from its loaded `rows` or from `counted` (status and per-file row
+    counts), else counted in the database. Rows dropped when a sync import was committed are
+    still counted."""
+    repo = ImportBatchesRepository(db, batch.household_id)
     count = await db.scalar(
         select(func.count())
         .select_from(Transaction)
@@ -550,9 +560,20 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
             Transaction.import_batch_id == batch.id,
         )
     )
-    counts = Counter(r.status for r in rows)
-    per_file = Counter(r.file_id for r in rows)
-    files = await ImportBatchesRepository(db, batch.household_id).files(batch.id)
+    if rows is not None:
+        counts: Counter[ImportRowStatus] = Counter(r.status for r in rows)
+        per_file: Counter[uuid.UUID] = Counter(r.file_id for r in rows)
+    else:
+        if counted is None:
+            by_batch, by_file = await repo.counts([batch.id])
+            counted = (by_batch[batch.id], by_file)
+        counts, per_file = Counter(counted[0]), Counter(counted[1])
+    options = batch.options or {}
+    for status_name, n in (options.get("dropped") or {}).items():
+        counts[ImportRowStatus(status_name)] += int(n)
+    for file_id, n in (options.get("dropped_files") or {}).items():
+        per_file[uuid.UUID(file_id)] += int(n)
+    files = await repo.files(batch.id)
     return ImportBatchOut(
         id=batch.id,
         account_id=batch.account_id,
@@ -566,6 +587,7 @@ async def _batch_out(db: DbSession, batch: ImportBatch, rows: list[ImportRow]) -
         undone_at=batch.undone_at,
         counts={s: counts.get(s, 0) for s in ImportRowStatus},
         transactions=int(count or 0),
+        sync_note=options.get("sync_note") if batch.status is ImportStatus.STAGED else None,
     )
 
 
@@ -1243,10 +1265,9 @@ async def list_imports(
     user: CurrentUserDep, db: DbSession, account_id: uuid.UUID | None = None
 ) -> list[ImportBatchOut]:
     repo = ImportBatchesRepository(db, user.household_id)
-    out = []
-    for batch in await repo.list_for_account(account_id):
-        out.append(await _batch_out(db, batch, list(await repo.rows(batch.id))))
-    return out
+    batches = await repo.list_for_account(account_id)
+    by_batch, by_file = await repo.counts(b.id for b in batches)
+    return [await _batch_out(db, b, counted=(by_batch[b.id], by_file)) for b in batches]
 
 
 @router.post(
@@ -1321,13 +1342,13 @@ async def _restage(
     http: httpx.AsyncClient,
 ) -> ImportPreviewOut:
     """Stages the batch's files and commits, then prices new instruments; the preview."""
-    await _stage(db, batch, account, options, lookup)
+    await stage(db, batch, account, options, lookup)
     try:
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise _conflict(exc) from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1424,7 +1445,7 @@ async def get_import(
             batch = await _get_batch(repo, batch_id)
         else:
             if batch.status in _EDITABLE:
-                await _resolve(db, batch)
+                await resolve_batch(db, batch)
                 await db.commit()
     return await _preview(db, batch, lookup)
 
@@ -1445,9 +1466,9 @@ async def set_import_options(
     account = await _account(db, user, batch.account_id)
     if body.source is None:
         body = body.model_copy(update={"source": _source(batch)})
-    await _stage(db, batch, account, body, lookup)
+    await stage(db, batch, account, body, lookup)
     await db.commit()
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1490,12 +1511,12 @@ async def map_instrument(
     await _remember(db, batch, body.key, instrument_id)
     try:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't save the mapping") from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1630,12 +1651,12 @@ async def create_unmapped_instruments(
             await _remember(db, batch, item.key, created.id)  # an existing line, another ISIN
     try:
         await db.flush()
-        await _resolve(db, batch)
+        await resolve_batch(db, batch)
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Couldn't create the instruments") from exc
-    await _price_new_instruments(db, batch, http)
+    await price_new_instruments(db, batch, http)
     return await _preview(db, batch, lookup)
 
 
@@ -1653,7 +1674,7 @@ async def commit_import(
     batch = await _get_batch(ImportBatchesRepository(db, user.household_id), batch_id, lock=True)
     _require_editable(batch)
     await check_statement_account(db, batch)
-    rows = await _resolve(db, batch)
+    rows = await resolve_batch(db, batch)
     blocking = blocking_rows(rows)
     if blocking and not body.skip_invalid:
         raise HTTPException(
@@ -1670,7 +1691,7 @@ async def commit_import(
         ) from exc
     await refresh(user.household_id)
     return ImportCommitOut(
-        batch=await _batch_out(db, batch, list(rows)), created=created, prices_recorded=prices
+        batch=await _batch_out(db, batch), created=created, prices_recorded=prices
     )
 
 
@@ -1720,10 +1741,31 @@ async def add_to_ledger(
         )
     if _is_snapshot(batch):
         prices = await _apply_snapshot_extras(db, batch, rows, instruments)
+    if batch.origin is ImportOrigin.SYNC:
+        await _drop_unneeded_rows(db, batch, rows)
     batch.status = ImportStatus.COMMITTED
     batch.committed_at = utcnow()
     batch.undone_at = None
     return len(planned), prices
+
+
+_DROPPED_ON_COMMIT = (ImportRowStatus.DUPLICATE, ImportRowStatus.IGNORED)
+
+
+async def _drop_unneeded_rows(db: DbSession, batch: ImportBatch, rows: Sequence[ImportRow]) -> None:
+    """A synced statement covers a year, so most of its rows are duplicates: once committed,
+    only the counts of duplicate and ignored rows are kept (the file itself is kept)."""
+    dropped = [r for r in rows if r.status in _DROPPED_ON_COMMIT]
+    if not dropped:
+        return
+    options = dict(batch.options or {})
+    statuses = Counter(options.get("dropped") or {})
+    statuses.update(r.status.value for r in dropped)
+    per_file = Counter(options.get("dropped_files") or {})
+    per_file.update(str(r.file_id) for r in dropped)
+    options["dropped"], options["dropped_files"] = dict(statuses), dict(per_file)
+    batch.options = options
+    await ImportBatchesRepository(db, batch.household_id).drop_rows(batch.id, _DROPPED_ON_COMMIT)
 
 
 async def _apply_snapshot_extras(
@@ -1793,10 +1835,17 @@ async def undo_import(
 
 @router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, responses={404: {}, 409: {}})
 async def discard_import(batch_id: uuid.UUID, user: CurrentUserDep, db: DbSession) -> Response:
-    """Deletes a staged or undone import and its stored file."""
+    """Deletes a staged or undone import and its stored file. For a synced IBKR import (or an
+    undone IBKR one), later syncs with its new rows wait for review instead of committing."""
     repo = ImportBatchesRepository(db, user.household_id)
     batch = await _get_batch(repo, batch_id, lock=True)
     _require_editable(batch)
+    if _source(batch) is imp.ImportSource.IBKR and (
+        batch.origin is ImportOrigin.SYNC or batch.status is ImportStatus.UNDONE
+    ):
+        rows = await repo.rows(batch.id)
+        keys = (ibkr.row_key(r.data) for r in rows if r.status is ImportRowStatus.NEW)
+        await SyncHoldsRepository(db, user.household_id).add(batch.account_id, filter(None, keys))
     await repo.delete(batch)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

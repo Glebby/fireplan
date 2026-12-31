@@ -347,7 +347,8 @@ export interface paths {
         post?: never;
         /**
          * Discard Import
-         * @description Deletes a staged or undone import and its stored file.
+         * @description Deletes a staged or undone import and its stored file. For a synced IBKR import (or an
+         *     undone IBKR one), later syncs with its new rows wait for review instead of committing.
          */
         delete: operations["discard_import_api_imports__batch_id__delete"];
         options?: never;
@@ -1111,7 +1112,8 @@ export interface paths {
         head?: never;
         /**
          * Update Provider
-         * @description Changing the integration away from IBKR deletes its Flex credentials.
+         * @description Changing the integration away from IBKR deletes its Flex credentials, so only admins
+         *     may do that while they're saved.
          */
         patch: operations["update_provider_api_providers__provider_id__patch"];
         trace?: never;
@@ -1953,6 +1955,11 @@ export interface components {
             origin: components["schemas"]["ImportOrigin"];
             source: components["schemas"]["ImportSource"];
             status: components["schemas"]["ImportStatus"];
+            /**
+             * Sync Note
+             * @description A staged sync import: why the sync didn't commit it (as of the last sync).
+             */
+            sync_note?: string | null;
             /**
              * Transactions
              * @description Transactions currently in the ledger from this batch.
@@ -6249,6 +6256,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProviderOut"];
                 };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not Found */
             404: {

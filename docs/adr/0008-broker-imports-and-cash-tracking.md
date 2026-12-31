@@ -251,8 +251,19 @@ Some providers export a year at a time, so an import batch holds one or more fil
 - **Auto-commit** when every row resolves. Error rows the user already skipped don't count:
   rows (by IBKR transaction or action ID, else raw attributes) that are error rows of a committed
   IBKR batch in that account (user decision, 2026-12-31: the query covers a year, so an
-  unsupported row would otherwise hold up every sync for a year). A batch with no new rows is
+  unsupported row would otherwise hold up every sync for a year). Skipped *unmapped* rows still
+  block: instruments must be mapped (user decision, 2026-12-31). A batch with no new rows is
   deleted rather than kept.
+- **Undo and discard stick** (user decision, 2026-12-31): new rows that were in an undone IBKR
+  import of the account, or in a discarded sync (or undone) import (`sync_holds`, hashed row
+  keys), hold the batch for review instead of committing. Committing it is the user's decision
+  and ends the hold, since the rows are then duplicates.
+- **Storage** (user decision, 2026-12-31): a year's statement every day is mostly duplicates, so
+  committing a sync batch deletes its duplicate and ignored rows and keeps their counts in
+  `options` (the file is kept, decision 51). The Imports list counts rows in the database.
+- **Limits**: one sync per provider at a time (a transaction-scoped advisory lock; a second one
+  fails with "already running"). A statement may be at most 5 MB, as an upload. Only admins may
+  move a provider with saved credentials off IBKR (that deletes them).
 - **Otherwise** the batch stays staged and is flagged in Imports ("Sync needs review"). Later
   syncs add their file to that batch (up to the 20-file limit, then the run fails asking for a
   review), so there's one batch to review per account.

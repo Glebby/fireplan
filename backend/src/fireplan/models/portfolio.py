@@ -499,6 +499,22 @@ class ImportRow(UUIDPrimaryKey, Base):
     dedupe_hash: Mapped[str | None] = mapped_column(String(64))
 
 
+class SyncHold(Base):
+    """A broker row (hashed IBKR transaction/action ID, see `jobs.ibkr_sync.skip_key`) from a
+    sync import the user discarded: a later sync with that row waits for review instead of
+    committing (issue #13)."""
+
+    __tablename__ = "sync_holds"
+
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    household_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), index=True
+    )
+
+
 # --- jobs & derived data ------------------------------------------------------------------
 
 

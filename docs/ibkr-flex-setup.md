@@ -80,7 +80,10 @@ Every sync, and **Sync now** on the provider, then:
 - otherwise leaves it in **Imports**, marked "Sync needs review". Map the instruments, or commit
   with the error rows skipped. Until then, later syncs add their statements to that import (up to
   20). Error rows you've skipped once don't hold up later syncs: the query covers a year, so the
-  same unsupported row (an option trade, say) is in every statement;
+  same unsupported row (an option trade, say) is in every statement. Unmapped instruments do:
+  map them once;
+- doesn't bring back what you removed: if you undo or discard a synced import, a later statement
+  with those rows waits in Imports for you to decide, rather than committing them again;
 - records an `IBKR sync` job run (dashboard, Market data) with what it did, or why it failed.
 
 A token may make only about ten requests a minute. If several syncs run at once and IBKR

@@ -213,7 +213,7 @@ function SummaryCard({ preview }: { preview: ImportPreview }) {
           <Notice
             tone="warning"
             title="Fetched by the IBKR sync, not committed"
-            message="Some rows have errors or unmapped instruments, so the sync didn't commit this import. Map the instruments (or skip the rows) and commit it. Until then, later syncs add their statements here. Error rows you skip won't hold up later syncs."
+            message={`${batch.sync_note ?? "The sync couldn't commit this import."} Until it's committed or discarded, later syncs add their statements here. Error rows you skip won't hold up later syncs, but unmapped instruments must be mapped.`}
           />
         ) : null}
         {snapshot ? (

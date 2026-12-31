@@ -59,6 +59,10 @@ class ImportBatchOut(ApiModel):
     undone_at: datetime | None
     counts: dict[ImportRowStatus, int]
     transactions: int = Field(description="Transactions currently in the ledger from this batch.")
+    sync_note: str | None = Field(
+        default=None,
+        description="A staged sync import: why the sync didn't commit it (as of the last sync).",
+    )
 
 
 class ImportRowOut(ApiModel):

@@ -97,18 +97,24 @@ async def create_provider(body: ProviderCreate, user: CurrentUserDep, db: DbSess
     return _out(provider, {})
 
 
-@router.patch("/providers/{provider_id}", responses={404: {}, 409: {}})
+@router.patch("/providers/{provider_id}", responses={403: {}, 404: {}, 409: {}})
 async def update_provider(
     provider_id: uuid.UUID, body: ProviderUpdate, user: CurrentUserDep, db: DbSession
 ) -> ProviderOut:
-    """Changing the integration away from IBKR deletes its Flex credentials."""
+    """Changing the integration away from IBKR deletes its Flex credentials, so only admins
+    may do that while they're saved."""
     repo = ProvidersRepository(db, user.household_id)
     provider = await _get_or_404(repo, provider_id)
     if body.name is not None:
         await _check_name_free(repo, body.name, provider.id)
         provider.name = body.name
     if body.integration is not None:
-        if body.integration is not ProviderIntegration.IBKR:
+        if body.integration is not ProviderIntegration.IBKR and provider.credentials_encrypted:
+            if not user.is_admin:
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "This provider has a Flex token: only an admin can change its integration",
+                )
             provider.credentials_encrypted = None
         provider.integration = body.integration
     try:
@@ -191,7 +197,11 @@ async def test_credentials(
     try:
         credentials = flex.Credentials.unseal(_box(request), provider.credentials_encrypted)
         await flex.send_request(
-            http, token=credentials.token, query_id=credentials.query_id, retry_delays=()
+            http,
+            token=credentials.token,
+            query_id=credentials.query_id,
+            retry_delays=(),
+            http_timeout=flex.TEST_TIMEOUT,
         )
     except flex.FlexError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc

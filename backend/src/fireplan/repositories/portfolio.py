@@ -29,6 +29,7 @@ from fireplan.models import (
     Provider,
     ProviderIntegration,
     SymbolSource,
+    SyncHold,
     Tag,
     Transaction,
 )
@@ -419,9 +420,17 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
         batch: ImportBatch | None = await self.db.scalar(stmt)
         return batch
 
-    async def committed_error_rows(self, account_id: uuid.UUID, source: str) -> list[Any]:
-        """Data of error rows in the account's committed batches of `source`: rows the user
-        chose to skip when committing."""
+    async def row_data(
+        self,
+        account_id: uuid.UUID,
+        source: str,
+        *,
+        batch_status: ImportStatus,
+        row_status: ImportRowStatus,
+        exclude: uuid.UUID | None = None,
+    ) -> list[Any]:
+        """Data of the account's `row_status` rows in its `batch_status` batches of `source`
+        (e.g. error rows of committed batches: rows the user chose to skip)."""
         stmt = (
             select(ImportRow.data)
             .join(ImportBatch, ImportBatch.id == ImportRow.batch_id)
@@ -430,11 +439,65 @@ class ImportBatchesRepository(HouseholdScopedRepository[ImportBatch]):
                 ImportBatch.household_id == self.household_id,
                 ImportBatch.account_id == account_id,
                 ImportBatch.source == source,
-                ImportBatch.status == ImportStatus.COMMITTED,
-                ImportRow.status == ImportRowStatus.ERROR,
+                ImportBatch.status == batch_status,
+                ImportRow.status == row_status,
             )
         )
+        if exclude is not None:
+            stmt = stmt.where(ImportBatch.id != exclude)
         return list(await self.db.scalars(stmt))
+
+    async def counts(
+        self, batch_ids: Iterable[uuid.UUID]
+    ) -> tuple[dict[uuid.UUID, dict[ImportRowStatus, int]], dict[uuid.UUID, int]]:
+        """Row counts per batch and status, and per file, without loading the rows."""
+        ids = list(batch_ids)
+        per_batch: dict[uuid.UUID, dict[ImportRowStatus, int]] = {i: {} for i in ids}
+        per_file: dict[uuid.UUID, int] = {}
+        if not ids:
+            return per_batch, per_file
+        stmt = (
+            select(ImportRow.batch_id, ImportRow.file_id, ImportRow.status, func.count())
+            .where(ImportRow.household_id == self.household_id, ImportRow.batch_id.in_(ids))
+            .group_by(ImportRow.batch_id, ImportRow.file_id, ImportRow.status)
+        )
+        for batch_id, file_id, row_status, n in (await self.db.execute(stmt)).all():
+            statuses = per_batch[batch_id]
+            statuses[row_status] = statuses.get(row_status, 0) + int(n)
+            per_file[file_id] = per_file.get(file_id, 0) + int(n)
+        return per_batch, per_file
+
+    async def drop_rows(self, batch_id: uuid.UUID, statuses: Iterable[ImportRowStatus]) -> int:
+        result = await self.db.execute(
+            delete(ImportRow).where(
+                ImportRow.household_id == self.household_id,
+                ImportRow.batch_id == batch_id,
+                ImportRow.status.in_(list(statuses)),
+            )
+        )
+        return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+class SyncHoldsRepository:
+    """Rows of discarded sync imports, per account (issue #13)."""
+
+    def __init__(self, db: AsyncSession, household_id: uuid.UUID) -> None:
+        self.db = db
+        self.household_id = household_id
+
+    async def add(self, account_id: uuid.UUID, key_hashes: Iterable[str]) -> None:
+        values = [
+            {"household_id": self.household_id, "account_id": account_id, "key_hash": h}
+            for h in set(key_hashes)
+        ]
+        if values:
+            await self.db.execute(pg_insert(SyncHold).values(values).on_conflict_do_nothing())
+
+    async def hashes(self, account_id: uuid.UUID) -> set[str]:
+        stmt = select(SyncHold.key_hash).where(
+            SyncHold.household_id == self.household_id, SyncHold.account_id == account_id
+        )
+        return set(await self.db.scalars(stmt))
 
 
 class InstrumentLookupsRepository(HouseholdScopedRepository[InstrumentLookup]):

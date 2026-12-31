@@ -16,6 +16,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   DeleteDialog,
   EmptyRow,
   ErrorState,
@@ -134,7 +135,9 @@ function FlexSync({ provider }: { provider: Provider }) {
   const test = useTestProviderCredentials();
   const sync = useSyncProvider();
   const [editing, setEditing] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
   const reset = () => [clear, test, sync].forEach((m) => m.reset());
+  const error = [test, sync].map((m) => m.error).find(Boolean);
 
   if (editing) {
     return <FlexCredentialsForm provider={provider} onDone={() => setEditing(false)} />;
@@ -144,7 +147,9 @@ function FlexSync({ provider }: { provider: Provider }) {
       <Text className="text-sm text-slate-600">
         {provider.has_credentials
           ? "Flex Web Service: fetched every evening into the accounts with a matching IBKR account ID, and committed when every row resolves. Otherwise the import waits in Imports for review."
-          : "Flex Web Service: not set up. Save a Flex token and your Activity Flex Query's ID to sync statements every evening (see docs/ibkr-flex-setup.md)."}
+          : isAdmin
+            ? "Flex Web Service: not set up. Save a Flex token and your Activity Flex Query's ID to sync statements every evening (see docs/ibkr-flex-setup.md)."
+            : "Flex Web Service: not set up. A household admin can set it up to sync statements every evening."}
       </Text>
       <View className="flex-row flex-wrap items-center gap-2">
         {provider.has_credentials ? <Badge label="Sync on" tone="success" /> : null}
@@ -189,10 +194,9 @@ function FlexSync({ provider }: { provider: Provider }) {
                 variant="secondary"
                 size="sm"
                 accessibilityLabel={`Turn off sync for ${provider.name}`}
-                loading={clear.isPending}
                 onPress={() => {
                   reset();
-                  clear.mutate(provider.id);
+                  setConfirmOff(true);
                 }}
               />
             ) : null}
@@ -203,9 +207,18 @@ function FlexSync({ provider }: { provider: Provider }) {
       {sync.isSuccess ? (
         <Notice tone="success" message="Sync started. Its result shows under Market data on the dashboard; imports it couldn't commit wait in Imports." />
       ) : null}
-      {[test, sync, clear].map((m) => m.error).find(Boolean) ? (
-        <Notice tone="error" message={[test, sync, clear].map((m) => m.error).find(Boolean)!.message} />
-      ) : null}
+      {error ? <Notice tone="error" message={error.message} /> : null}
+      <ConfirmDialog
+        visible={confirmOff}
+        title={`Turn off the sync for ${provider.name}?`}
+        message="The saved Flex token and query ID are deleted. Imports already made stay. To sync again, save a token again."
+        confirmLabel="Turn off"
+        destructive
+        loading={clear.isPending}
+        error={clear.error}
+        onCancel={() => setConfirmOff(false)}
+        onConfirm={() => clear.mutate(provider.id, { onSuccess: () => setConfirmOff(false) })}
+      />
     </View>
   );
 }
