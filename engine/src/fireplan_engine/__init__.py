@@ -28,6 +28,7 @@ from fireplan_engine.model import (
     TaxFreeCash,
     TaxRegion,
 )
+from fireplan_engine.performance import Returns, period_returns
 from fireplan_engine.presets import PRESET_NAMES, build_market, preset_geometric, presets
 from fireplan_engine.results import (
     Evaluation,
@@ -69,6 +70,7 @@ __all__ = [
     "PlanSolver",
     "Pot",
     "PotWrapper",
+    "Returns",
     "Sensitivity",
     "SolveResult",
     "SpendingMode",
@@ -84,6 +86,7 @@ __all__ = [
     "build_market",
     "draw_paths",
     "evaluate",
+    "period_returns",
     "preset_geometric",
     "presets",
     "run",

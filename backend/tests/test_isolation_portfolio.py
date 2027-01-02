@@ -65,6 +65,9 @@ async def test_portfolio_is_isolated_between_households(
         assert (await intruder.get("/api/portfolio/series")).json()["points"] == []
         series = await intruder.get("/api/portfolio/series", params={"account_id": account["id"]})
         assert series.json()["points"] == []
+        assert (await intruder.get("/api/portfolio/returns")).json()["periods"] == []
+        returns = await intruder.get("/api/portfolio/returns", params={"account_id": account["id"]})
+        assert returns.status_code == 200 and returns.json()["periods"] == []
 
         # Direct access to my objects is 404.
         a, i, m = account["id"], instrument["id"], manual["id"]

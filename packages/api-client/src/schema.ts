@@ -1014,6 +1014,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Returns
+         * @description Time- and money-weighted returns of the selected accounts (all by default) over YTD, 1,
+         *     3 and 5 years and since inception, from the materialised daily valuations (ADR 0010).
+         */
+        get: operations["portfolio_returns_api_portfolio_returns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio/series": {
         parameters: {
             query?: never;
@@ -2635,6 +2656,70 @@ export interface components {
             /** Symbol */
             symbol: string;
         };
+        /**
+         * Period
+         * @enum {string}
+         */
+        Period: "ytd" | "1y" | "3y" | "5y" | "all";
+        /** PeriodReturnOut */
+        PeriodReturnOut: {
+            /**
+             * Annualised
+             * @description Rates are per year (periods over a year) or for the whole period.
+             */
+            annualised: boolean;
+            /**
+             * End
+             * Format: date
+             * @description Last day with valuations.
+             */
+            end: string;
+            /**
+             * End Value
+             * @example 1234.56
+             */
+            end_value: string;
+            /**
+             * Estimated
+             * @description Some daily value in the period used a fallback.
+             */
+            estimated: boolean;
+            /**
+             * Gain
+             * @description end_value - start_value - net_flows.
+             * @example 1234.56
+             */
+            gain: string;
+            /**
+             * Mwr
+             * @description Money-weighted return (XIRR); null if it has no solution.
+             */
+            mwr: string | null;
+            /**
+             * Net Flows
+             * @description Money and units in minus out over the period.
+             * @example 1234.56
+             */
+            net_flows: string;
+            period: components["schemas"]["Period"];
+            /**
+             * Start
+             * Format: date
+             * @description First day of the period.
+             */
+            start: string;
+            /**
+             * Start Value
+             * @description Value at the end of the day before `start`.
+             * @example 1234.56
+             */
+            start_value: string;
+            /**
+             * Twr
+             * @description Time-weighted return (0.05 = 5 %); null if nothing was invested.
+             */
+            twr: string | null;
+        };
         /** PersonCreate */
         PersonCreate: {
             /**
@@ -2679,6 +2764,16 @@ export interface components {
             /** Name */
             name?: string | null;
             tax_region?: components["schemas"]["TaxRegion"] | null;
+        };
+        /** PortfolioReturnsOut */
+        PortfolioReturnsOut: {
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Periods
+             * @description Standard periods the history covers, in ytd, 1y, 3y, 5y, all order.
+             */
+            periods: components["schemas"]["PeriodReturnOut"][];
         };
         /** PortfolioSeriesOut */
         PortfolioSeriesOut: {
@@ -6060,6 +6155,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    portfolio_returns_api_portfolio_returns_get: {
+        parameters: {
+            query?: {
+                account_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioReturnsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

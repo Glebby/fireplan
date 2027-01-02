@@ -28,6 +28,7 @@ from fireplan.models import (
 )
 from fireplan.portfolio import ledger as rules
 from fireplan.portfolio.holdings import cash_on, replay
+from fireplan.portfolio.performance import returns_for, totals_by_day
 from fireplan.portfolio.service import account_value, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
@@ -44,6 +45,8 @@ from fireplan.schemas import (
     CashBalanceResultOut,
     FxConversionIn,
     HoldingOut,
+    PeriodReturnOut,
+    PortfolioReturnsOut,
     PortfolioSeriesOut,
     PortfolioSummaryOut,
     SeriesPointOut,
@@ -532,4 +535,25 @@ async def portfolio_series(
             SeriesPointOut(day=d, value=value[d], net_contributions=contributions[d])
             for d in sorted(value)
         ],
+    )
+
+
+@router.get("/portfolio/returns")
+async def portfolio_returns(
+    user: CurrentUserDep,
+    db: DbSession,
+    account_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+) -> PortfolioReturnsOut:
+    """Time- and money-weighted returns of the selected accounts (all by default) over YTD, 1,
+    3 and 5 years and since inception, from the materialised daily valuations (ADR 0010)."""
+    rows = await DailyValuationsRepository(db, user.household_id).series(account_ids=account_id)
+    totals = totals_by_day(
+        (r.valuation_date, r.value, r.net_contributions, r.estimated) for r in rows
+    )
+    currency = (
+        rows[0].currency if rows else (await db.get_one(Household, user.household_id)).base_currency
+    )
+    return PortfolioReturnsOut(
+        base_currency=currency,
+        periods=[PeriodReturnOut.model_validate(p) for p in returns_for(totals)],
     )
