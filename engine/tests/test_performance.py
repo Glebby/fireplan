@@ -81,6 +81,14 @@ def test_a_small_refunding_after_a_full_exit_counts() -> None:
     assert time_weighted(values, flows) == pytest.approx(1.0)
 
 
+def test_pennies_added_to_dust_dont_restart_the_scale() -> None:
+    # 1.20 left after the exit, a 0.50 cash adjustment, then a 300 dividend: still skipped.
+    values = [100_000.0, 1.2, 1.7, 301.7]
+    flows = [0.0, -99_998.8, 0.5, 0.0]
+    twr = time_weighted(values, flows)
+    assert twr is not None and abs(twr) < 0.01
+
+
 def test_a_small_refunding_after_an_exit_that_left_dust_counts() -> None:
     # £5 of cash is left behind after the exit, then £400 comes in and doubles.
     values = [500_000.0, 5.0, 5.0, 405.0, 810.0]

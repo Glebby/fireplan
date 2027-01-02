@@ -29,6 +29,7 @@ from dataclasses import dataclass
 DAYS_PER_YEAR = 365.0
 MIN_CAPITAL = 1.0  # base-currency units
 RELATIVE_FLOOR = 1e-3  # of the highest value so far
+REFUND_MULTIPLE = 10.0  # new money this many times what's left restarts the floor's scale
 MAX_RATE = 1e6  # rates beyond +100,000,000 % are reported as unknown
 
 
@@ -68,9 +69,14 @@ def time_weighted(
         capital = prev + pending + money_in
         if value < 0:
             return None
-        if money_in > 0 and prev + pending < RELATIVE_FLOOR * peak:
-            # New money while (effectively) out: a fresh start, judged on its own scale. Growth
-            # on leftover dust without new money (a dividend landing on pennies) stays skipped.
+        left = prev + pending
+        if (
+            left < RELATIVE_FLOOR * peak
+            and money_in >= min_capital
+            and money_in >= REFUND_MULTIPLE * max(left, 0.0)
+        ):
+            # Material new money while (effectively) out: a fresh start, judged on its own
+            # scale. Growth on leftover dust, or pennies added to it, stays skipped.
             peak = 0.0
         if capital < max(min_capital, RELATIVE_FLOOR * peak):
             prev, pending = value, 0.0
