@@ -96,10 +96,12 @@ docker compose exec backend fireplan seed-demo
 All data lives in Postgres, including the raw files you import:
 
 ```sh
-docker compose exec postgres pg_dump -U fireplan -Fc fireplan > fireplan-$(date +%F).dump
-# restore into an empty database:
-docker compose exec -T postgres pg_restore -U fireplan -d fireplan --clean < fireplan-YYYY-MM-DD.dump
+docker compose exec -T postgres pg_dump -U fireplan -Fc fireplan > fireplan-$(date +%F).dump
 ```
+
+Keep `FIREPLAN_SECRET_KEY` with your backups: IBKR Flex tokens are encrypted with it. How to
+restore, and when to use the household JSON export (Settings) instead, is in
+[docs/backup.md](docs/backup.md).
 
 ## Development
 

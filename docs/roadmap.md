@@ -62,8 +62,11 @@ Implementation decisions: `docs/adr/0008-broker-imports-and-cash-tracking.md` an
 `docs/adr/0009-instrument-lookup.md`.
 
 ### M5 — Dashboard polish
-- [ ] XIRR / TWR, allocation breakdowns, income chart, merged holdings
-- [ ] JSON export/import, backup docs
+- [x] XIRR / TWR, allocation breakdowns, income chart, merged holdings (#40–#42)
+- [x] JSON export/import, backup docs (#43; `docs/backup.md`)
+
+Implementation decisions: `docs/adr/0010-dashboard-returns.md`,
+`docs/adr/0011-allocation-and-merged-holdings.md` and `docs/adr/0012-household-export.md`.
 
 ## v2 — each item gets its own design session before building
 

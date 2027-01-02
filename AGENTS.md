@@ -11,12 +11,14 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
 
 - `docs/spec.md`: the agreed v1 spec. `docs/decisions.md`: 57 numbered decisions. `docs/adr/`: ADRs.
 - `docs/roadmap.md`: milestones and status. **M1 (skeleton), M2 (ledger core), M3 (planner v1; web only,
-  `docs/assumptions.md` signed off) and M4 (brokers) are done.** Next: M5 (dashboard polish).
+  `docs/assumptions.md` signed off), M4 (brokers) and M5 (dashboard polish) are done.** v1 is
+  feature-complete; next are the v2 items, each after its own design session.
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
   `docs/adr/0007-planner-engine.md`; M4 in `docs/adr/0008-broker-imports-and-cash-tracking.md` and
-  `docs/adr/0009-instrument-lookup.md` (online instrument lookup). M5 is split into #40–#43;
+  `docs/adr/0009-instrument-lookup.md` (online instrument lookup). M5 (#40–#43):
   dashboard returns and charts follow `docs/adr/0010-dashboard-returns.md`, allocation and
-  merged holdings `docs/adr/0011-allocation-and-merged-holdings.md`.
+  merged holdings `docs/adr/0011-allocation-and-merged-holdings.md`, the household JSON export
+  `docs/adr/0012-household-export.md` (backups: `docs/backup.md`).
 - `docs/development.md`: setup, checks, migrations, API client generation.
 - Decisions were made in a design session with the user. Don't relitigate them; raise concerns
   explicitly. v2 features each get their own design ("grill") session before building.
@@ -34,7 +36,8 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
   _computes_ (FX conversions, average cost) use `DecimalOut`, which rounds to 6 places. The app
   formats these strings without floats (`apps/mobile/src/lib/money.ts`).
 - Household-owned tables are accessed only through `repositories/` (ADR 0005), and every new
-  household-owned endpoint needs cross-household isolation tests.
+  household-owned endpoint needs cross-household isolation tests. A new household-owned table
+  must be added to the JSON export (`fireplan/transfer/`) or to `SKIPPED_TABLES` (ADR 0012).
 - Never log amounts, holdings, tokens or query strings. Fixtures use fictional data only (`example.com`).
 - After any API change: `pnpm api:generate` and commit `openapi.json` + `schema.ts` (CI checks freshness).
 - Migrations: autogenerate, `ruff format` them, review; CI runs `alembic check`.

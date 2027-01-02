@@ -49,6 +49,21 @@ class HouseholdUpdate(ApiModel):
     instrument_lookup_enabled: bool | None = None
 
 
+class HouseholdImportOut(ApiModel):
+    """What a household import created (#43)."""
+
+    people: int
+    accounts: int
+    instruments: int
+    transactions: int
+    import_batches: int
+    scenarios: int
+    needs_credentials: list[str] = Field(
+        description="Providers with an integration (IBKR Flex): the export leaves out their "
+        "credentials, so enter them again in Settings."
+    )
+
+
 class UserOut(ApiModel):
     id: uuid.UUID
     email: str

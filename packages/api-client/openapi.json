@@ -437,6 +437,120 @@
         "title": "AccountUpdate",
         "type": "object"
       },
+      "AccountV1": {
+        "additionalProperties": false,
+        "properties": {
+          "broker_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Broker Account Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "include_in_planner": {
+            "title": "Include In Planner",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AccountKind"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Person Id"
+          },
+          "provider_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Id"
+          },
+          "sync_holds": {
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Sync Holds",
+            "type": "array"
+          },
+          "tag_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Tag Ids",
+            "type": "array"
+          },
+          "valuations": {
+            "items": {
+              "$ref": "#/components/schemas/ValuationV1"
+            },
+            "title": "Valuations",
+            "type": "array"
+          },
+          "wrapper": {
+            "$ref": "#/components/schemas/Wrapper"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "wrapper",
+          "kind",
+          "provider_id",
+          "broker_account_id",
+          "currency",
+          "owner_person_id",
+          "include_in_planner",
+          "tag_ids",
+          "valuations",
+          "sync_holds",
+          "created_at"
+        ],
+        "title": "AccountV1",
+        "type": "object"
+      },
       "AllocationIn": {
         "properties": {
           "asset_class": {
@@ -518,6 +632,28 @@
           "share"
         ],
         "title": "AllocationSliceOut",
+        "type": "object"
+      },
+      "AllocationV1": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_class": {
+            "$ref": "#/components/schemas/AssetClass"
+          },
+          "weight": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Weight",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_class",
+          "weight"
+        ],
+        "title": "AllocationV1",
         "type": "object"
       },
       "AnchorIn": {
@@ -816,6 +952,22 @@
           "file"
         ],
         "title": "Body_add_import_files_api_imports__batch_id__files_post",
+        "type": "object"
+      },
+      "Body_import__api_household_import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "A household export (JSON), max 100 MB",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import__api_household_import_post",
         "type": "object"
       },
       "Body_upload_import_api_imports_post": {
@@ -1555,6 +1707,149 @@
         "title": "HoldingOut",
         "type": "object"
       },
+      "HouseholdExportV1": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountV1"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "format": {
+            "const": "fireplan-household",
+            "title": "Format",
+            "type": "string"
+          },
+          "format_version": {
+            "const": 1,
+            "title": "Format Version",
+            "type": "integer"
+          },
+          "household": {
+            "$ref": "#/components/schemas/HouseholdV1"
+          },
+          "import_batches": {
+            "items": {
+              "$ref": "#/components/schemas/ImportBatchV1"
+            },
+            "title": "Import Batches",
+            "type": "array"
+          },
+          "instruments": {
+            "items": {
+              "$ref": "#/components/schemas/InstrumentV1"
+            },
+            "title": "Instruments",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonV1"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ProviderV1"
+            },
+            "title": "Providers",
+            "type": "array"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ScenarioV1"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagV1"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionV1"
+            },
+            "title": "Transactions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "format_version",
+          "exported_at",
+          "household",
+          "people",
+          "tags",
+          "providers",
+          "accounts",
+          "instruments",
+          "import_batches",
+          "transactions",
+          "scenarios"
+        ],
+        "title": "HouseholdExportV1",
+        "type": "object"
+      },
+      "HouseholdImportOut": {
+        "description": "What a household import created (#43).",
+        "properties": {
+          "accounts": {
+            "title": "Accounts",
+            "type": "integer"
+          },
+          "import_batches": {
+            "title": "Import Batches",
+            "type": "integer"
+          },
+          "instruments": {
+            "title": "Instruments",
+            "type": "integer"
+          },
+          "needs_credentials": {
+            "description": "Providers with an integration (IBKR Flex): the export leaves out their credentials, so enter them again in Settings.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Credentials",
+            "type": "array"
+          },
+          "people": {
+            "title": "People",
+            "type": "integer"
+          },
+          "scenarios": {
+            "title": "Scenarios",
+            "type": "integer"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "people",
+          "accounts",
+          "instruments",
+          "transactions",
+          "import_batches",
+          "scenarios",
+          "needs_credentials"
+        ],
+        "title": "HouseholdImportOut",
+        "type": "object"
+      },
       "HouseholdOut": {
         "properties": {
           "base_currency": {
@@ -1630,6 +1925,40 @@
           }
         },
         "title": "HouseholdUpdate",
+        "type": "object"
+      },
+      "HouseholdV1": {
+        "additionalProperties": false,
+        "properties": {
+          "base_currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "instrument_lookup_enabled": {
+            "title": "Instrument Lookup Enabled",
+            "type": "boolean"
+          },
+          "jurisdiction": {
+            "maxLength": 8,
+            "minLength": 1,
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "base_currency",
+          "jurisdiction",
+          "instrument_lookup_enabled"
+        ],
+        "title": "HouseholdV1",
         "type": "object"
       },
       "ImportBatchOut": {
@@ -1739,6 +2068,102 @@
           "transactions"
         ],
         "title": "ImportBatchOut",
+        "type": "object"
+      },
+      "ImportBatchV1": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "committed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "title": "Filename",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ImportFileV1"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ImportOrigin"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRowV1"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "source": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportStatus"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "source",
+          "filename",
+          "options",
+          "status",
+          "origin",
+          "created_at",
+          "committed_at",
+          "undone_at",
+          "files",
+          "rows"
+        ],
+        "title": "ImportBatchV1",
         "type": "object"
       },
       "ImportCommitIn": {
@@ -1913,6 +2338,38 @@
           "rows"
         ],
         "title": "ImportFileOut",
+        "type": "object"
+      },
+      "ImportFileV1": {
+        "additionalProperties": false,
+        "properties": {
+          "content_base64": {
+            "title": "Content Base64",
+            "type": "string"
+          },
+          "filename": {
+            "maxLength": 255,
+            "title": "Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "filename",
+          "content_base64"
+        ],
+        "title": "ImportFileV1",
         "type": "object"
       },
       "ImportOptions": {
@@ -2211,6 +2668,73 @@
         ],
         "title": "ImportRowStatus",
         "type": "string"
+      },
+      "ImportRowV1": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "file_id": {
+            "format": "uuid",
+            "title": "File Id",
+            "type": "string"
+          },
+          "file_row": {
+            "title": "File Row",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "row_number": {
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportRowStatus"
+          }
+        },
+        "required": [
+          "id",
+          "file_id",
+          "row_number",
+          "file_row",
+          "data",
+          "status",
+          "message",
+          "instrument_id"
+        ],
+        "title": "ImportRowV1",
+        "type": "object"
       },
       "ImportSource": {
         "description": "File format of an import. Stored on the batch; broker formats are auto-detected.",
@@ -2990,6 +3514,120 @@
           }
         },
         "title": "InstrumentUpdate",
+        "type": "object"
+      },
+      "InstrumentV1": {
+        "additionalProperties": false,
+        "properties": {
+          "allocation": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationV1"
+            },
+            "title": "Allocation",
+            "type": "array"
+          },
+          "allocation_guessed": {
+            "title": "Allocation Guessed",
+            "type": "boolean"
+          },
+          "coupon_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coupon Rate"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "maxLength": 12,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/InstrumentKind"
+          },
+          "maturity_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maturity Date"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "price_source": {
+            "$ref": "#/components/schemas/PriceSource"
+          },
+          "prices": {
+            "items": {
+              "$ref": "#/components/schemas/PriceV1"
+            },
+            "title": "Prices",
+            "type": "array"
+          },
+          "symbols": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolV1"
+            },
+            "title": "Symbols",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "isin",
+          "kind",
+          "currency",
+          "price_source",
+          "coupon_rate",
+          "maturity_date",
+          "allocation_guessed",
+          "symbols",
+          "allocation",
+          "prices",
+          "created_at"
+        ],
+        "title": "InstrumentV1",
         "type": "object"
       },
       "InvitationCreate": {
@@ -3980,6 +4618,49 @@
         "title": "PersonUpdate",
         "type": "object"
       },
+      "PersonV1": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "date_of_birth": {
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "tax_region": {
+            "$ref": "#/components/schemas/TaxRegion"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "date_of_birth",
+          "tax_region",
+          "is_primary",
+          "created_at"
+        ],
+        "title": "PersonV1",
+        "type": "object"
+      },
       "PortfolioAllocationOut": {
         "properties": {
           "as_of": {
@@ -4377,6 +5058,34 @@
         "title": "PriceSource",
         "type": "string"
       },
+      "PriceV1": {
+        "additionalProperties": false,
+        "properties": {
+          "close": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Close",
+            "type": "string"
+          },
+          "price_date": {
+            "format": "date",
+            "title": "Price Date",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PriceSource"
+          }
+        },
+        "required": [
+          "price_date",
+          "close",
+          "source"
+        ],
+        "title": "PriceV1",
+        "type": "object"
+      },
       "ProviderCreate": {
         "properties": {
           "integration": {
@@ -4513,6 +5222,39 @@
           }
         },
         "title": "ProviderUpdate",
+        "type": "object"
+      },
+      "ProviderV1": {
+        "additionalProperties": false,
+        "description": "Without credentials: an IBKR provider needs its Flex token entered again.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "integration": {
+            "$ref": "#/components/schemas/ProviderIntegration"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "integration",
+          "created_at"
+        ],
+        "title": "ProviderV1",
         "type": "object"
       },
       "ScenarioCreate": {
@@ -4777,6 +5519,74 @@
           }
         },
         "title": "ScenarioUpdate",
+        "type": "object"
+      },
+      "ScenarioV1": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": true,
+            "title": "Params",
+            "type": "object"
+          },
+          "snapshot": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "is_default",
+          "params",
+          "snapshot",
+          "snapshot_at",
+          "created_at"
+        ],
+        "title": "ScenarioV1",
         "type": "object"
       },
       "SensitivityOut": {
@@ -5434,6 +6244,26 @@
         "title": "SymbolSource",
         "type": "string"
       },
+      "SymbolV1": {
+        "additionalProperties": false,
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/SymbolSource"
+          },
+          "symbol": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "symbol"
+        ],
+        "title": "SymbolV1",
+        "type": "object"
+      },
       "TagCreate": {
         "properties": {
           "name": {
@@ -5466,6 +6296,28 @@
           "name"
         ],
         "title": "TagOut",
+        "type": "object"
+      },
+      "TagV1": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "TagV1",
         "type": "object"
       },
       "TaxFreeCash": {
@@ -5810,6 +6662,183 @@
         ],
         "title": "TransactionType",
         "type": "string"
+      },
+      "TransactionV1": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "amount": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "book_cost": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Cost"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "execution_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Order"
+          },
+          "external_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "import_batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Batch Id"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "link_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Id"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "trade_date": {
+            "format": "date",
+            "title": "Trade Date",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/TransactionType"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "type",
+          "trade_date",
+          "instrument_id",
+          "quantity",
+          "price",
+          "amount",
+          "currency",
+          "book_cost",
+          "description",
+          "external_id",
+          "link_id",
+          "execution_order",
+          "import_batch_id",
+          "created_at"
+        ],
+        "title": "TransactionV1",
+        "type": "object"
       },
       "TransferIn": {
         "description": "Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.\nCreates linked transfer_out / transfer_in transactions.",
@@ -6202,6 +7231,49 @@
           "note"
         ],
         "title": "ValuationOut",
+        "type": "object"
+      },
+      "ValuationV1": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "valuation_date": {
+            "format": "date",
+            "title": "Valuation Date",
+            "type": "string"
+          },
+          "value": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "valuation_date",
+          "value",
+          "note",
+          "created_at"
+        ],
+        "title": "ValuationV1",
         "type": "object"
       },
       "Wrapper": {
@@ -7157,6 +8229,75 @@
           }
         },
         "summary": "Update Household",
+        "tags": [
+          "household"
+        ]
+      }
+    },
+    "/api/household/export": {
+      "get": {
+        "description": "All of the household's data as one JSON file (format in ADR 0012), as a download. Leaves\nout logins, invitations, derived data and secrets (IBKR Flex credentials).",
+        "operationId": "export_api_household_export_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdExportV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Export",
+        "tags": [
+          "household"
+        ]
+      }
+    },
+    "/api/household/import": {
+      "post": {
+        "description": "Fills this household from an export. Only into an empty household (no people, accounts,\ninstruments, transactions, imports or scenarios): never merged. The whole file is checked\nfirst and written in one transaction; the household's settings are taken from the file.",
+        "operationId": "import__api_household_import_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import__api_household_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdImportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict"
+          },
+          "413": {
+            "description": "Content Too Large"
+          },
+          "422": {
+            "description": "Unprocessable Content"
+          }
+        },
+        "summary": "Import ",
         "tags": [
           "household"
         ]

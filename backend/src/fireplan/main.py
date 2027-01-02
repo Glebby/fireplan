@@ -110,6 +110,8 @@ def create_app(
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Content-Type", "Authorization", "X-Fireplan-Client"],
+            # The household export's filename (when the app runs on another origin, as in dev).
+            expose_headers=["Content-Disposition"],
         )
     app.add_middleware(RequestLogMiddleware)
 

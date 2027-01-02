@@ -305,6 +305,49 @@ export interface paths {
         patch: operations["update_household_api_household_patch"];
         trace?: never;
     };
+    "/api/household/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export
+         * @description All of the household's data as one JSON file (format in ADR 0012), as a download. Leaves
+         *     out logins, invitations, derived data and secrets (IBKR Flex credentials).
+         */
+        get: operations["export_api_household_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/household/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import
+         * @description Fills this household from an export. Only into an empty household (no people, accounts,
+         *     instruments, transactions, imports or scenarios): never merged. The whole file is checked
+         *     first and written in one transaction; the household's settings are taken from the file.
+         */
+        post: operations["import__api_household_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -1508,6 +1551,39 @@ export interface components {
             tag_ids?: string[] | null;
             wrapper?: components["schemas"]["Wrapper"] | null;
         };
+        /** AccountV1 */
+        AccountV1: {
+            /** Broker Account Id */
+            broker_account_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Include In Planner */
+            include_in_planner: boolean;
+            kind: components["schemas"]["AccountKind"];
+            /** Name */
+            name: string;
+            /** Owner Person Id */
+            owner_person_id: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Sync Holds */
+            sync_holds: string[];
+            /** Tag Ids */
+            tag_ids: string[];
+            /** Valuations */
+            valuations: components["schemas"]["ValuationV1"][];
+            wrapper: components["schemas"]["Wrapper"];
+        };
         /** AllocationIn */
         AllocationIn: {
             asset_class: components["schemas"]["AssetClass"];
@@ -1544,6 +1620,15 @@ export interface components {
              * @example 1234.56
              */
             value_base: string;
+        };
+        /** AllocationV1 */
+        AllocationV1: {
+            asset_class: components["schemas"]["AssetClass"];
+            /**
+             * Weight
+             * @example 1234.56
+             */
+            weight: string;
         };
         /**
          * AnchorIn
@@ -1686,6 +1771,15 @@ export interface components {
              * @description More files in the batch's format (repeat the field)
              */
             file: string[];
+        };
+        /** Body_import__api_household_import_post */
+        Body_import__api_household_import_post: {
+            /**
+             * File
+             * Format: binary
+             * @description A household export (JSON), max 100 MB
+             */
+            file: string;
         };
         /** Body_upload_import_api_imports_post */
         Body_upload_import_api_imports_post: {
@@ -2010,6 +2104,64 @@ export interface components {
              */
             value_base: string | null;
         };
+        /** HouseholdExportV1 */
+        HouseholdExportV1: {
+            /** Accounts */
+            accounts: components["schemas"]["AccountV1"][];
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+            /**
+             * Format
+             * @constant
+             */
+            format: "fireplan-household";
+            /**
+             * Format Version
+             * @constant
+             */
+            format_version: 1;
+            household: components["schemas"]["HouseholdV1"];
+            /** Import Batches */
+            import_batches: components["schemas"]["ImportBatchV1"][];
+            /** Instruments */
+            instruments: components["schemas"]["InstrumentV1"][];
+            /** People */
+            people: components["schemas"]["PersonV1"][];
+            /** Providers */
+            providers: components["schemas"]["ProviderV1"][];
+            /** Scenarios */
+            scenarios: components["schemas"]["ScenarioV1"][];
+            /** Tags */
+            tags: components["schemas"]["TagV1"][];
+            /** Transactions */
+            transactions: components["schemas"]["TransactionV1"][];
+        };
+        /**
+         * HouseholdImportOut
+         * @description What a household import created (#43).
+         */
+        HouseholdImportOut: {
+            /** Accounts */
+            accounts: number;
+            /** Import Batches */
+            import_batches: number;
+            /** Instruments */
+            instruments: number;
+            /**
+             * Needs Credentials
+             * @description Providers with an integration (IBKR Flex): the export leaves out their credentials, so enter them again in Settings.
+             */
+            needs_credentials: string[];
+            /** People */
+            people: number;
+            /** Scenarios */
+            scenarios: number;
+            /** Transactions */
+            transactions: number;
+        };
         /** HouseholdOut */
         HouseholdOut: {
             /** Base Currency */
@@ -2037,6 +2189,17 @@ export interface components {
             instrument_lookup_enabled?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /** HouseholdV1 */
+        HouseholdV1: {
+            /** Base Currency */
+            base_currency: string;
+            /** Instrument Lookup Enabled */
+            instrument_lookup_enabled: boolean;
+            /** Jurisdiction */
+            jurisdiction: string;
+            /** Name */
+            name: string;
         };
         /** ImportBatchOut */
         ImportBatchOut: {
@@ -2085,6 +2248,42 @@ export interface components {
              * @description Transactions currently in the ledger from this batch.
              */
             transactions: number;
+            /** Undone At */
+            undone_at: string | null;
+        };
+        /** ImportBatchV1 */
+        ImportBatchV1: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Committed At */
+            committed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Filename */
+            filename: string;
+            /** Files */
+            files: components["schemas"]["ImportFileV1"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            origin: components["schemas"]["ImportOrigin"];
+            /** Rows */
+            rows: components["schemas"]["ImportRowV1"][];
+            /** Source */
+            source: string;
+            status: components["schemas"]["ImportStatus"];
             /** Undone At */
             undone_at: string | null;
         };
@@ -2179,6 +2378,20 @@ export interface components {
              * @description Staged rows from this file.
              */
             rows: number;
+        };
+        /** ImportFileV1 */
+        ImportFileV1: {
+            /** Content Base64 */
+            content_base64: string;
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Position */
+            position: number;
         };
         /** ImportOptions */
         ImportOptions: {
@@ -2296,6 +2509,32 @@ export interface components {
          * @enum {string}
          */
         ImportRowStatus: "new" | "duplicate" | "unmapped" | "error" | "ignored" | "held";
+        /** ImportRowV1 */
+        ImportRowV1: {
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            /** File Row */
+            file_row: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instrument Id */
+            instrument_id: string | null;
+            /** Message */
+            message: string | null;
+            /** Row Number */
+            row_number: number;
+            status: components["schemas"]["ImportRowStatus"];
+        };
         /**
          * ImportSource
          * @description File format of an import. Stored on the batch; broker formats are auto-detected.
@@ -2562,6 +2801,39 @@ export interface components {
             price_source?: components["schemas"]["PriceSource"] | null;
             /** Symbols */
             symbols?: components["schemas"]["SymbolIn"][] | null;
+        };
+        /** InstrumentV1 */
+        InstrumentV1: {
+            /** Allocation */
+            allocation: components["schemas"]["AllocationV1"][];
+            /** Allocation Guessed */
+            allocation_guessed: boolean;
+            /** Coupon Rate */
+            coupon_rate: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Isin */
+            isin: string | null;
+            kind: components["schemas"]["InstrumentKind"];
+            /** Maturity Date */
+            maturity_date: string | null;
+            /** Name */
+            name: string;
+            price_source: components["schemas"]["PriceSource"];
+            /** Prices */
+            prices: components["schemas"]["PriceV1"][];
+            /** Symbols */
+            symbols: components["schemas"]["SymbolV1"][];
         };
         /** InvitationCreate */
         InvitationCreate: {
@@ -2999,6 +3271,29 @@ export interface components {
             name?: string | null;
             tax_region?: components["schemas"]["TaxRegion"] | null;
         };
+        /** PersonV1 */
+        PersonV1: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Date Of Birth
+             * Format: date
+             */
+            date_of_birth: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Primary */
+            is_primary: boolean;
+            /** Name */
+            name: string;
+            tax_region: components["schemas"]["TaxRegion"];
+        };
         /** PortfolioAllocationOut */
         PortfolioAllocationOut: {
             /**
@@ -3190,6 +3485,20 @@ export interface components {
          * @enum {string}
          */
         PriceSource: "yahoo" | "eodhd" | "manual";
+        /** PriceV1 */
+        PriceV1: {
+            /**
+             * Close
+             * @example 1234.56
+             */
+            close: string;
+            /**
+             * Price Date
+             * Format: date
+             */
+            price_date: string;
+            source: components["schemas"]["PriceSource"];
+        };
         /** ProviderCreate */
         ProviderCreate: {
             /** @default none */
@@ -3250,6 +3559,25 @@ export interface components {
             integration?: components["schemas"]["ProviderIntegration"] | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * ProviderV1
+         * @description Without credentials: an IBKR provider needs its Flex token entered again.
+         */
+        ProviderV1: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            integration: components["schemas"]["ProviderIntegration"];
+            /** Name */
+            name: string;
         };
         /** ScenarioCreate */
         ScenarioCreate: {
@@ -3376,6 +3704,33 @@ export interface components {
             /** Name */
             name?: string | null;
             params?: components["schemas"]["ScenarioParams"] | null;
+        };
+        /** ScenarioV1 */
+        ScenarioV1: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Default */
+            is_default: boolean;
+            /** Name */
+            name: string;
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+            /** Snapshot */
+            snapshot: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Snapshot At */
+            snapshot_at: string | null;
         };
         /** SensitivityOut */
         SensitivityOut: {
@@ -3617,6 +3972,12 @@ export interface components {
          * @enum {string}
          */
         SymbolSource: "yahoo" | "eodhd" | "csv" | "ajbell" | "hl" | "ibkr";
+        /** SymbolV1 */
+        SymbolV1: {
+            source: components["schemas"]["SymbolSource"];
+            /** Symbol */
+            symbol: string;
+        };
         /** TagCreate */
         TagCreate: {
             /** Name */
@@ -3624,6 +3985,16 @@ export interface components {
         };
         /** TagOut */
         TagOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** TagV1 */
+        TagV1: {
             /**
              * Id
              * Format: uuid
@@ -3741,6 +4112,55 @@ export interface components {
          * @enum {string}
          */
         TransactionType: "buy" | "sell" | "dividend" | "interest" | "fee" | "deposit" | "withdrawal" | "fx" | "transfer_in" | "transfer_out" | "opening_position" | "split" | "conversion_out" | "conversion_in" | "cash_adjustment";
+        /** TransactionV1 */
+        TransactionV1: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Amount
+             * @example 1234.56
+             */
+            amount: string;
+            /** Book Cost */
+            book_cost: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Currency */
+            currency: string;
+            /** Description */
+            description: string | null;
+            /** Execution Order */
+            execution_order: number | null;
+            /** External Id */
+            external_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Import Batch Id */
+            import_batch_id: string | null;
+            /** Instrument Id */
+            instrument_id: string | null;
+            /** Link Id */
+            link_id: string | null;
+            /** Price */
+            price: string | null;
+            /** Quantity */
+            quantity: string | null;
+            /**
+             * Trade Date
+             * Format: date
+             */
+            trade_date: string;
+            type: components["schemas"]["TransactionType"];
+        };
         /**
          * TransferIn
          * @description Cash (amount) or units (instrument_id + quantity) moved between two ledger accounts.
@@ -3870,6 +4290,26 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+            /**
+             * Value
+             * @example 1234.56
+             */
+            value: string;
+        };
+        /** ValuationV1 */
+        ValuationV1: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Note */
             note: string | null;
             /**
@@ -4642,6 +5082,85 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    export_api_household_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdExportV1"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    import__api_household_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import__api_household_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseholdImportOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -91,6 +91,42 @@ export function useUpdateHousehold() {
 
 // --- people -------------------------------------------------------------------------
 
+// --- export and import (#43) -------------------------------------------------------
+
+/** Fetches the household export; `download` hands it to the browser as a file. */
+export function useExportHousehold(download: (blob: Blob, filename: string) => void) {
+  return useMutation({
+    mutationFn: async () => {
+      const request = api.GET("/api/household/export", { parseAs: "blob" });
+      const blob = await unwrap(request);
+      const header = (await request).response.headers.get("content-disposition") ?? "";
+      const filename = /filename="([^"]+)"/.exec(header)?.[1] ?? "fireplan-household.json";
+      download(blob as unknown as Blob, filename);
+      return filename;
+    },
+  });
+}
+
+export function useImportHousehold() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: { name: string; blob: Blob }) =>
+      unwrap(
+        api.POST("/api/household/import", {
+          // The generated type says `string` for the binary field; FormData carries the Blob.
+          body: { file: "" },
+          bodySerializer: () => {
+            const form = new FormData();
+            form.append("file", file.blob, file.name);
+            return form;
+          },
+        }),
+      ),
+    // Everything in the household changed.
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+}
+
 export function usePeople() {
   return useQuery({
     queryKey: queryKeys.people,

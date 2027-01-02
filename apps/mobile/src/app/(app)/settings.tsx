@@ -1,4 +1,5 @@
 import { Screen } from "@/components";
+import { BackupSection } from "@/features/settings/BackupSection";
 import { HouseholdSection } from "@/features/settings/HouseholdSection";
 import { InvitationsSection } from "@/features/settings/InvitationsSection";
 import { MembersSection } from "@/features/settings/MembersSection";
@@ -16,6 +17,7 @@ export default function SettingsScreen() {
       <ProvidersSection />
       <MembersSection />
       <InvitationsSection />
+      <BackupSection />
     </Screen>
   );
 }
