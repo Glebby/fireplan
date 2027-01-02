@@ -15,7 +15,8 @@ Conventions (ADR 0010):
   stops dust left after a withdrawal, or a placeholder valuation, from blowing up the chain.
 - A day flagged in ``gaps`` (its value may be missing, e.g. no exchange rate yet) and valued at
   exactly 0 without money leaving is bridged: the next valued day links to the last one. An
-  unflagged 0 is a real loss. After a full exit the floor resets, so a small re-funding counts.
+  unflagged 0 is a real loss. New money arriving while effectively out resets the floor's
+  scale, so a small re-funding after an exit counts.
 - A negative value (an overdrawn account) makes the TWR undefined: None.
 """
 
@@ -67,9 +68,11 @@ def time_weighted(
         capital = prev + pending + money_in
         if value < 0:
             return None
+        if money_in > 0 and prev + pending < RELATIVE_FLOOR * peak:
+            # New money while (effectively) out: a fresh start, judged on its own scale. Growth
+            # on leftover dust without new money (a dividend landing on pennies) stays skipped.
+            peak = 0.0
         if capital < max(min_capital, RELATIVE_FLOOR * peak):
-            if capital < min_capital:
-                peak = 0.0  # fully out: a later re-funding starts a fresh scale
             prev, pending = value, 0.0
             peak = max(peak, value)
             continue
@@ -79,8 +82,7 @@ def time_weighted(
         growth *= (value - money_out) / capital
         linked = True
         prev, pending = value, 0.0
-        # Fully out at the close: a later re-funding starts a fresh scale.
-        peak = 0.0 if value < min_capital else max(peak, value)
+        peak = max(peak, value)
     if not linked or not math.isfinite(growth):
         return None
     return growth - 1.0

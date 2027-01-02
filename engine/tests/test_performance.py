@@ -81,6 +81,13 @@ def test_a_small_refunding_after_a_full_exit_counts() -> None:
     assert time_weighted(values, flows) == pytest.approx(1.0)
 
 
+def test_a_small_refunding_after_an_exit_that_left_dust_counts() -> None:
+    # £5 of cash is left behind after the exit, then £400 comes in and doubles.
+    values = [500_000.0, 5.0, 5.0, 405.0, 810.0]
+    flows = [0.0, -499_995.0, 0.0, 400.0, 0.0]
+    assert time_weighted(values, flows) == pytest.approx(1.0)
+
+
 def test_dust_doesnt_blow_up_the_chain() -> None:
     # 100,000 withdrawn leaving 1.20 of dust, then a 300 dividend lands on it.
     values = [100_000.0, 1.2, 301.2, 301.2]
