@@ -56,8 +56,8 @@ def test_months_buckets_and_trailing_totals() -> None:
         VALUER,
         today,
     )
-    assert [m.month for m in income.months][0] == date(2025, 3, 1)
-    assert [m.month for m in income.months][-1] == date(2026, 3, 1)
+    assert income.months[0].month == date(2025, 3, 1)
+    assert income.months[-1].month == date(2026, 3, 1)
     assert len(income.months) == 13
     by_month = {m.month: (m.dividends, m.interest) for m in income.months}
     assert by_month[date(2025, 3, 1)] == (D(15), D(0))
