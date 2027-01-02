@@ -20,6 +20,7 @@ import {
 import { accountSubtitle } from "@/features/accounts/describe";
 import { AllocationCard } from "@/features/dashboard/AllocationCard";
 import { HoldingsCard } from "@/features/dashboard/HoldingsCard";
+import { IncomeCard } from "@/features/dashboard/IncomeCard";
 import { ReturnsCard } from "@/features/dashboard/ReturnsCard";
 import { EMPTY_SELECTION, matches, selectionIds, type Selection } from "@/features/dashboard/selection";
 import { SelectionCard } from "@/features/dashboard/SelectionCard";
@@ -135,6 +136,7 @@ function PortfolioCards({
       <ValueChart accountIds={accountIds} />
       <ReturnsCard accountIds={accountIds} />
       <AllocationCard accountIds={accountIds} accounts={accounts} people={people} />
+      <IncomeCard accountIds={accountIds} />
       <HoldingsCard accountIds={accountIds} accounts={accounts} />
       <Card title="Accounts">
         <DataTable

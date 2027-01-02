@@ -94,6 +94,25 @@ test("the allocation splits the portfolio different ways", async ({ page }) => {
   await expect(page.getByLabel(/^SIPP: \d+\.\d%$/)).toBeVisible();
 });
 
+test("the income chart shows dividends and interest by month", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Income", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Income by month chart")).toBeVisible();
+  // The demo pays a dividend every quarter and interest in December.
+  await expect(page.getByText("Last 12 months", { exact: true })).toBeVisible();
+  const months = page.getByRole("toolbar", { name: "Month" });
+  await expect(months.getByRole("button")).toHaveCount(13);
+
+  const december = months.getByRole("button", { name: /^Dec \d{4}$/ });
+  await december.click();
+  await expect(december).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/^Dec \d{4}: dividends £[\d,.]+, interest £18\.40, total £[\d,.]+\.$/)).toBeVisible();
+
+  // Narrowed to an account without income, the months are empty.
+  await page.getByRole("toolbar", { name: "Accounts" }).getByRole("button", { name: "Alex ISA", exact: true }).click();
+  await expect(page.getByText("No dividends or interest in the last 12 months.")).toBeVisible();
+});
+
 test("holdings are merged across accounts", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Holdings", exact: true })).toBeVisible();

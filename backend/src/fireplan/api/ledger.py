@@ -28,6 +28,7 @@ from fireplan.models import (
 from fireplan.portfolio import ledger as rules
 from fireplan.portfolio.breakdown import account_today, allocation, merged_holdings
 from fireplan.portfolio.holdings import cash_on, replay
+from fireplan.portfolio.income import monthly_income
 from fireplan.portfolio.performance import returns_for, totals_by_day
 from fireplan.portfolio.service import account_value, load_ledger
 from fireplan.repositories.portfolio import (
@@ -47,12 +48,14 @@ from fireplan.schemas import (
     FxConversionIn,
     HoldingAccountOut,
     HoldingOut,
+    IncomeMonthOut,
     ManualHoldingOut,
     MergedCashOut,
     MergedHoldingOut,
     MergedHoldingsOut,
     PeriodReturnOut,
     PortfolioAllocationOut,
+    PortfolioIncomeOut,
     PortfolioReturnsOut,
     PortfolioSeriesOut,
     PortfolioSummaryOut,
@@ -635,6 +638,33 @@ async def portfolio_holdings(
             for m in merged.manual
             if m.valuation_date is not None
         ],
+    )
+
+
+@router.get("/portfolio/income")
+async def portfolio_income(
+    user: CurrentUserDep,
+    db: DbSession,
+    account_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+) -> PortfolioIncomeOut:
+    """Dividends and interest of the selected accounts (all by default) by month: the last 12
+    full months and the current month, in the base currency at each payment's date."""
+    today = date.today()
+    ledger = await load_ledger(db, user.household_id, account_ids=account_id, until=today)
+    income = monthly_income(
+        (t for rows in ledger.transactions.values() for t in rows), ledger.valuer, today
+    )
+    return PortfolioIncomeOut(
+        as_of=today,
+        base_currency=ledger.base,
+        months=[
+            IncomeMonthOut(month=m.month, dividends=m.dividends, interest=m.interest, total=m.total)
+            for m in income.months
+        ],
+        trailing_12m_dividends=income.trailing_dividends,
+        trailing_12m_interest=income.trailing_interest,
+        trailing_12m_total=income.trailing_total,
+        unconverted=income.unconverted,
     )
 
 

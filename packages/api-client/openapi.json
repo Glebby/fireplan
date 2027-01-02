@@ -2234,6 +2234,48 @@
         "title": "ImportStatus",
         "type": "string"
       },
+      "IncomeMonthOut": {
+        "properties": {
+          "dividends": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Dividends",
+            "type": "string"
+          },
+          "interest": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Interest",
+            "type": "string"
+          },
+          "month": {
+            "description": "First day of the month.",
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "total": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Total",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "dividends",
+          "interest",
+          "total"
+        ],
+        "title": "IncomeMonthOut",
+        "type": "object"
+      },
       "IncomeRowOut": {
         "description": "Annual flows of the deterministic projection at the solved plan (today's money).",
         "properties": {
@@ -4030,6 +4072,68 @@
           "currency"
         ],
         "title": "PortfolioAllocationOut",
+        "type": "object"
+      },
+      "PortfolioIncomeOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "months": {
+            "description": "The last 12 full months, then the current month to date; oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/IncomeMonthOut"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "trailing_12m_dividends": {
+            "description": "Over the 12 full months.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Trailing 12M Dividends",
+            "type": "string"
+          },
+          "trailing_12m_interest": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Trailing 12M Interest",
+            "type": "string"
+          },
+          "trailing_12m_total": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Trailing 12M Total",
+            "type": "string"
+          },
+          "unconverted": {
+            "description": "Income transactions left out: their currency has no exchange rate yet.",
+            "title": "Unconverted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "as_of",
+          "base_currency",
+          "months",
+          "trailing_12m_dividends",
+          "trailing_12m_interest",
+          "trailing_12m_total",
+          "unconverted"
+        ],
+        "title": "PortfolioIncomeOut",
         "type": "object"
       },
       "PortfolioReturnsOut": {
@@ -9334,6 +9438,60 @@
           }
         },
         "summary": "Portfolio Holdings",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/portfolio/income": {
+      "get": {
+        "description": "Dividends and interest of the selected accounts (all by default) by month: the last 12\nfull months and the current month, in the base currency at each payment's date.",
+        "operationId": "portfolio_income_api_portfolio_income_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioIncomeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Portfolio Income",
         "tags": [
           "ledger"
         ]

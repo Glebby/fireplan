@@ -65,6 +65,8 @@ export type MergedHoldings = Schemas["MergedHoldingsOut"];
 export type MergedHolding = Schemas["MergedHoldingOut"];
 export type MergedCash = Schemas["MergedCashOut"];
 export type ManualHolding = Schemas["ManualHoldingOut"];
+export type PortfolioIncome = Schemas["PortfolioIncomeOut"];
+export type IncomeMonth = Schemas["IncomeMonthOut"];
 export type JobRun = Schemas["JobRunOut"];
 
 // Corporate actions

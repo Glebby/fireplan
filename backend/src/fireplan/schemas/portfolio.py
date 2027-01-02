@@ -667,6 +667,27 @@ class MergedHoldingsOut(ApiModel):
     manual: list[ManualHoldingOut]
 
 
+class IncomeMonthOut(ApiModel):
+    month: date = Field(description="First day of the month.")
+    dividends: DecimalOut
+    interest: DecimalOut
+    total: DecimalOut
+
+
+class PortfolioIncomeOut(ApiModel):
+    as_of: date
+    base_currency: str
+    months: list[IncomeMonthOut] = Field(
+        description="The last 12 full months, then the current month to date; oldest first."
+    )
+    trailing_12m_dividends: DecimalOut = Field(description="Over the 12 full months.")
+    trailing_12m_interest: DecimalOut
+    trailing_12m_total: DecimalOut
+    unconverted: int = Field(
+        description="Income transactions left out: their currency has no exchange rate yet."
+    )
+
+
 class CashBalanceIn(ApiModel):
     """The account's actual cash balance in `currency` at the end of `balance_date`."""
 
