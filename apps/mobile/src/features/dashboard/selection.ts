@@ -63,7 +63,7 @@ export function selectionIds(accounts: Account[], selection: Selection): string[
   if (isEmptySelection(selection)) return undefined;
   return selectedAccounts(accounts, selection)
     .map((a) => a.id)
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function toggle<K extends Grouping>(
