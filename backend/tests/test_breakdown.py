@@ -294,6 +294,10 @@ async def test_old_gaps_dont_make_today_estimated(client: AsyncClient, login_as:
     merged = (await client.get("/api/portfolio/holdings")).json()
     assert summary["estimated"] is alloc["estimated"] is merged["estimated"] is False
     assert alloc["total_base"] == merged["total_base"] == summary["total_base"] == "200"
+    # But the cost isn't known, so neither is the gain.
+    [row] = merged["holdings"]
+    assert row["book_cost_base"] is None and row["gain_base"] is None
+    assert row["price"] == "100"
 
 
 async def test_unpriced_holding_uses_book_cost(client: AsyncClient, login_as: LoginAs) -> None:

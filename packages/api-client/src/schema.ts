@@ -2762,16 +2762,16 @@ export interface components {
             allocation_guessed: boolean;
             /**
              * Book Cost Base
-             * @example 1234.56
+             * @description null when a buy's cost couldn't be converted (no exchange rate).
              */
-            book_cost_base: string;
+            book_cost_base: string | null;
             /** Currency */
             currency: string;
             /** Estimated */
             estimated: boolean;
             /**
              * Gain Base
-             * @description null when valued at book cost.
+             * @description null when valued at book cost or the book cost isn't known.
              */
             gain_base: string | null;
             /**

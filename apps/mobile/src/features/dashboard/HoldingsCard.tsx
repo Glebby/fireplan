@@ -157,7 +157,11 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
                 title: "Book cost",
                 width: 110,
                 align: "right",
-                render: (r) => (r.kind === "instrument" ? formatMoney(r.holding.book_cost_base, currency) : ""),
+                render: (r) => {
+                  if (r.kind !== "instrument") return "";
+                  // null: a buy's cost couldn't be converted (no exchange rate).
+                  return r.holding.book_cost_base === null ? "—" : formatMoney(r.holding.book_cost_base, currency);
+                },
               },
               {
                 key: "gain",

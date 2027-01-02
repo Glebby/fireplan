@@ -600,8 +600,8 @@ async def portfolio_holdings(
                 price=h.price if h.priced else None,
                 price_date=h.price_date if h.priced else None,
                 value_base=h.value_base,
-                book_cost_base=h.book_cost_base,
-                gain_base=h.value_base - h.book_cost_base if h.priced else None,
+                book_cost_base=h.book_cost_base if h.cost_known else None,
+                gain_base=(h.value_base - h.book_cost_base if h.priced and h.cost_known else None),
                 estimated=h.estimated,
                 allocation_guessed=instrument.allocation_guessed,
                 accounts=[

@@ -45,6 +45,7 @@ class Position:
     book_cost_base: Decimal
     priced: bool
     estimated: bool
+    cost_known: bool = True  # False if a buy's cost couldn't be converted (counted as 0)
 
 
 @dataclass(frozen=True)
@@ -102,6 +103,7 @@ def account_today(ledger: HouseholdLedger, account: Account, on: date) -> Accoun
                 book_cost_base=pos.cost_base,
                 priced=priced,
                 estimated=est,
+                cost_known=f"cost:{iid}" not in state.missing,
             )
         )
     for currency, amount in sorted(state.cash.items()):
@@ -243,6 +245,7 @@ class MergedHolding:
     book_cost_base: Decimal = ZERO
     estimated: bool = False
     priced: bool = True  # False if any account's units were valued at book cost
+    cost_known: bool = True  # False if any account's book cost is incomplete
     # (account id, quantity, value in base currency)
     accounts: list[tuple[uuid.UUID, Decimal, Decimal]] = field(default_factory=list)
 
@@ -296,6 +299,7 @@ def merged_holdings(accounts_today: Sequence[AccountToday]) -> MergedHoldings:
             row.book_cost_base += pos.book_cost_base
             row.estimated = row.estimated or pos.estimated
             row.priced = row.priced and pos.priced
+            row.cost_known = row.cost_known and pos.cost_known
             # The price is the instrument's (one price book), so it's the same in every account.
             if row.price is None and pos.price is not None:
                 row.price, row.price_date = pos.price, pos.price_date

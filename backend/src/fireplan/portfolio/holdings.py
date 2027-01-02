@@ -168,6 +168,8 @@ def apply(state: LedgerState, tx: TxRow, valuer: Valuer) -> None:
             cost = _incoming_cost(tx, valuer)
             if cost is None:
                 state.missing.add(f"fx:{tx.currency}")
+                # This position's book cost is now incomplete (it counted the cost as 0).
+                state.missing.add(f"cost:{tx.instrument_id}")
                 cost = ZERO
             # A split adds units at no cost; buys/transfers in add their cost.
             pos.cost_base += cost if tx.type is not TransactionType.SPLIT else ZERO

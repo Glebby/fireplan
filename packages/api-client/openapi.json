@@ -3477,12 +3477,20 @@
             "type": "boolean"
           },
           "book_cost_base": {
-            "examples": [
-              "1234.56"
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "pattern": "^-?\\d+(\\.\\d+)?$",
-            "title": "Book Cost Base",
-            "type": "string"
+            "description": "null when a buy's cost couldn't be converted (no exchange rate).",
+            "title": "Book Cost Base"
           },
           "currency": {
             "title": "Currency",
@@ -3505,7 +3513,7 @@
                 "type": "null"
               }
             ],
-            "description": "null when valued at book cost.",
+            "description": "null when valued at book cost or the book cost isn't known.",
             "title": "Gain Base"
           },
           "instrument_id": {
