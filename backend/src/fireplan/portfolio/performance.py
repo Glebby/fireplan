@@ -13,6 +13,7 @@ the selection is a withdrawal from it.
 from __future__ import annotations
 
 import enum
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -102,8 +103,13 @@ def totals_by_day(
     return out
 
 
+MAX_RATE = 1e6  # DecimalOut holds at most 14 integer digits; rates beyond this are unknown
+
+
 def _rate(x: float | None) -> Decimal | None:
-    return None if x is None else Decimal(repr(round(x, 6)))
+    if x is None or not math.isfinite(x) or abs(x) > MAX_RATE:
+        return None
+    return Decimal(repr(round(x, 6)))
 
 
 def returns_for(totals: Sequence[DayTotal]) -> list[PeriodResult]:

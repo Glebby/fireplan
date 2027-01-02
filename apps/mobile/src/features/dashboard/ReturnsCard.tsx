@@ -29,7 +29,8 @@ export function ReturnsCard({ accountIds }: { accountIds: string[] | undefined }
       ) : periods.length === 0 ? (
         <EmptyRow message="No valuations yet, so no returns." />
       ) : (
-        <View className="gap-3">
+        <View className={returns.isPlaceholderData ? "gap-3 opacity-50" : "gap-3"}>
+          {returns.isPlaceholderData ? <Text className="text-sm text-slate-500">Updating…</Text> : null}
           <DataTable<PeriodReturn>
             rows={periods}
             rowKey={(p) => p.period}

@@ -91,6 +91,13 @@ export interface AxisBounds {
   span: number;
 }
 
+/** Sections of one round step each; when the axis crosses zero, some of them sit below it. */
+export function axisSections(axis: AxisBounds, sections = 4): { step: number; above: number; below: number } {
+  const step = axis.span / sections;
+  const below = axis.offset < 0 ? Math.round(-axis.offset / step) : 0;
+  return { step, above: sections - below, below };
+}
+
 function niceStep(rough: number): number {
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const residual = rough / magnitude;

@@ -7,7 +7,7 @@ import { usePortfolioSeries } from "@/api/portfolio";
 import { formatDate, todayIso } from "@/lib/dates";
 import { CURRENCY_SYMBOLS, formatMoney, subtractDecimal } from "@/lib/money";
 
-import { axisBounds, compactAmount, RANGE_OPTIONS, rangeStart, toChartPoints, type ChartPoint, type ChartRange } from "./series";
+import { axisBounds, axisSections, compactAmount, RANGE_OPTIONS, rangeStart, toChartPoints, type ChartPoint, type ChartRange } from "./series";
 
 const VALUE_COLOR = "#0f766e"; // brand-700
 const CONTRIBUTIONS_COLOR = "#6366f1"; // indigo-500
@@ -68,6 +68,7 @@ export function ValueChart({ accountIds }: { accountIds: string[] | undefined })
   const axis = axisBounds(points.flatMap((p) => [p.value, p.contributions]));
   // gifted-charts shifts a positive baseline with yAxisOffset; a negative one via mostNegativeValue.
   const shifted = axis.offset > 0;
+  const sections = axisSections(axis);
   // Date labels under the plot, drawn here: the library squeezes per-point labels into `spacing`.
   const xLabels =
     points.length > 1
@@ -96,7 +97,8 @@ export function ValueChart({ accountIds }: { accountIds: string[] | undefined })
       ) : points.length === 0 ? (
         <EmptyRow message="No valuations yet. They're calculated in the background after transactions or valuations are added." />
       ) : (
-        <View className="gap-4">
+        <View className={series.isPlaceholderData ? "gap-4 opacity-50" : "gap-4"}>
+          {series.isPlaceholderData ? <Text className="text-sm text-slate-500">Updating…</Text> : null}
           {last ? (
             <View className="flex-row flex-wrap gap-10">
               <Stat label="Value" value={formatMoney(last.value, currency, 0)} hint={`On ${formatDate(last.day)}`} />
@@ -120,8 +122,10 @@ export function ValueChart({ accountIds }: { accountIds: string[] | undefined })
                 endSpacing={0}
                 yAxisOffset={shifted ? axis.offset : undefined}
                 maxValue={shifted ? axis.span : axis.offset + axis.span}
-                mostNegativeValue={axis.offset < 0 ? axis.offset : undefined}
-                noOfSections={4}
+                stepValue={sections.step}
+                noOfSections={sections.above}
+                noOfSectionsBelowXAxis={sections.below || undefined}
+                mostNegativeValue={sections.below ? axis.offset : undefined}
                 xAxisLabelsHeight={0}
                 yAxisLabelWidth={Y_LABEL_WIDTH}
                 formatYLabel={(label) => compactAmount(Number(label), symbol)}

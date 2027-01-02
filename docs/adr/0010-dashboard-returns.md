@@ -22,14 +22,23 @@ flows.
   are growth. Transfers between two selected accounts cancel out; a transfer out of the selection
   is a withdrawal. Manual accounts count their first valuation as a contribution and every later
   change as growth (as in `manual_series`).
-- **Flow timing:** a flow counts at the start of its day. The day's return is
-  `V[t] / (V[t-1] + F[t]) - 1`, and days whose opening capital is below 1 unit of the base
-  currency are skipped (nothing invested; also stops dust left after a full withdrawal from
-  blowing up the chain).
+- **Flow timing:** the day's net flow counts at the **start** of the day when money comes in
+  and at the **end** when it goes out: `(V[t] − out[t]) / (V[t−1] + in[t]) − 1`. A full exit is
+  then measured against the previous close (selling everything on a −0.5 % day is −0.5 %, not
+  −100 %).
+- **Skipped and bridged days:** days whose opening capital is below 1 unit of the base currency
+  or 0.1 % of the highest value so far are skipped: nothing, or only dust, was invested (this
+  stops dust plus a dividend, or a £1 placeholder valuation, from blowing up the chain). A day
+  valued at exactly 0 without money leaving is a data gap (e.g. no exchange rate yet) and is
+  bridged: the next valued day links to the last one. Manual accounts count their first value
+  that converts to the base currency as the opening contribution, so a rate arriving isn't growth.
+- **Negative values** (an overdrawn account) make the TWR undefined: null.
 - **TWR:** daily returns chain-linked.
-- **MWR:** XIRR over the opening value (paid in on the base day), every flow (on the previous
-  day's close), and the closing value; bisection on `log(1 + r)` for r in (−99.9999 %, 10⁸ %).
-  Null when the flows don't change sign or there's no root in range.
+- **MWR:** XIRR over the opening value (paid in on the base day), money in (on the previous
+  day's close), money out (on its own day's close) and the closing value; bisection on
+  `log(1 + r)` for r in (−99.9999 %, 10⁸ %). Null when the flows don't change sign or there's no
+  root in range.
+- Rates that aren't finite or exceed 10⁶ (100,000,000 %) either way are reported as null.
 - **Periods:** YTD (from 31 December), 1, 3 and 5 years back from the last valued day (29 February
   falls back to the 28th), and since inception (from a zero value the day before the first
   valuation). A period appears only if the history covers its base day. Periods over 366 days
@@ -37,7 +46,8 @@ flows.
   weeks' return gives meaningless numbers. The response says which (`annualised`).
 - **Estimated values:** a period is flagged `estimated` if any of its days used a fallback value
   (trade price, book cost, missing FX); the rates are still given.
-- **API:** `GET /api/portfolio/returns?account_id=…` (all accounts by default).
+- **API:** `GET /api/portfolio/returns?account_id=…` (all accounts by default). Both it and
+  `/portfolio/series` sum the rows per day in SQL.
   The value-over-time chart uses the existing `GET /api/portfolio/series`; the app thins it to
   at most a few hundred points for drawing.
 - **Selection:** the app turns its filter (owner, wrapper, provider, tags, accounts) into an

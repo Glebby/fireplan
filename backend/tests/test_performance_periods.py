@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 from decimal import Decimal
 
 from fireplan.portfolio.performance import (
     Period,
+    _rate,
     period_base_day,
     returns_for,
     totals_by_day,
@@ -71,6 +73,48 @@ def test_flows_gain_and_rates() -> None:
     assert since.mwr is not None and Decimal(0) < since.mwr < since.twr
     assert not since.annualised
     assert by_period[Period.YTD] == since.__class__(**{**since.__dict__, "period": Period.YTD})
+
+
+def test_an_account_opening_mid_period_counts_as_a_flow() -> None:
+    # Account A from 1 Jan; account B opens on 3 Jan with 500 (absent on the base day).
+    start = date(2025, 1, 1)
+    rows = _rows(start, ["1000", "1010", "1020"], ["1000", "1000", "1000"])
+    rows += [(date(2025, 1, 3), Decimal(500), Decimal(500), False)]
+    since = {r.period: r for r in returns_for(totals_by_day(rows))}[Period.ALL]
+    assert since.net_flows == Decimal(1500)
+    assert since.gain == Decimal(20)
+    # Day 3: 1,520 / (1,010 + 500): B's opening isn't growth.
+    assert since.twr is not None
+    assert abs(since.twr - Decimal(1.01 * 1520 / 1510 - 1)) < Decimal("0.000001")
+
+
+def test_a_transfer_between_selected_accounts_cancels_out() -> None:
+    # 300 moves from A to B on 2 Jan: each account's contributions change, the sum doesn't.
+    d = date(2025, 1, 1)
+    rows = [
+        (d, Decimal(1000), Decimal(1000), False),
+        (d, Decimal(500), Decimal(500), False),
+        (d + timedelta(days=1), Decimal(700), Decimal(700), False),
+        (d + timedelta(days=1), Decimal(800), Decimal(800), False),
+    ]
+    since = {r.period: r for r in returns_for(totals_by_day(rows))}[Period.ALL]
+    assert since.net_flows == Decimal(1500) and since.gain == 0
+    assert since.twr == 0
+
+
+def test_estimated_days_flag_the_period() -> None:
+    d = date(2025, 1, 1)
+    rows = _rows(d, ["100", "101", "102"], ["100", "100", "100"])
+    rows[1] = (rows[1][0], rows[1][1], rows[1][2], True)
+    by_period = {r.period: r for r in returns_for(totals_by_day(rows))}
+    assert by_period[Period.ALL].estimated
+
+
+def test_unusable_rates_become_null() -> None:
+    assert _rate(math.inf) is None
+    assert _rate(math.nan) is None
+    assert _rate(2e6) is None
+    assert _rate(-0.1234567) == Decimal("-0.123457")
 
 
 def test_long_history_is_annualised() -> None:

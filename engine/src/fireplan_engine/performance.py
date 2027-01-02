@@ -6,11 +6,16 @@ values and external flows in the base currency and formats the rates it gets bac
 Conventions (ADR 0010):
 - A series has one entry per calendar day. ``values[0]`` is the value at the end of the day before
   the period starts (0 for "since inception"); ``flows[0]`` is ignored.
-- A flow is money or units entering (+) or leaving (-) the selection. It counts at the **start**
-  of its day, so the day's return is ``values[t] / (values[t-1] + flows[t]) - 1``.
-- Days whose opening capital (``values[t-1] + flows[t]``) is below ``min_capital`` are skipped:
-  nothing was invested, so there's no return to link. This also stops dust left after a full
-  withdrawal from blowing up the chain.
+- A flow is money or units entering (+) or leaving (-) the selection (the day's net). Money in
+  counts at the **start** of its day and money out at the **end**, so a day's return is
+  ``(values[t] - out[t]) / (values[t-1] + in[t]) - 1``. A full exit is then valued against the
+  previous close, not left as a zero.
+- Days whose opening capital is below ``min_capital`` or ``RELATIVE_FLOOR`` of the highest value
+  so far are skipped: nothing (or only dust) was invested, so there's no return to link. This
+  stops dust left after a withdrawal, or a placeholder valuation, from blowing up the chain.
+- A day valued at exactly 0 without money leaving is a gap in the data (for example, no exchange
+  rate yet), not a total loss: it's bridged, and the next valued day links to the last one.
+- A negative value (an overdrawn account) makes the TWR undefined: None.
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ from dataclasses import dataclass
 
 DAYS_PER_YEAR = 365.0
 MIN_CAPITAL = 1.0  # base-currency units
+RELATIVE_FLOOR = 1e-3  # of the highest value so far
+MAX_RATE = 1e6  # rates beyond +100,000,000 % are reported as unknown
 
 
 @dataclass(frozen=True)
@@ -37,24 +44,43 @@ def time_weighted(
     values: Sequence[float], flows: Sequence[float], *, min_capital: float = MIN_CAPITAL
 ) -> float | None:
     """Cumulative time-weighted return over the series (0.1 = +10 %). None when no day had
-    capital invested."""
+    capital invested, a value was negative, or the result isn't a usable number."""
     _check(values, flows)
+    if not values:
+        return None
     growth = 1.0
     linked = False
+    prev = values[0]
+    pending = 0.0  # money in during a bridged gap
+    peak = max(prev, 0.0)
     for t in range(1, len(values)):
-        capital = values[t - 1] + flows[t]
-        if capital < min_capital:
+        value, flow = values[t], flows[t]
+        money_in, money_out = max(flow, 0.0), min(flow, 0.0)
+        capital = prev + pending + money_in
+        if value < 0:
+            return None
+        if capital < max(min_capital, RELATIVE_FLOOR * peak):
+            prev, pending = value, 0.0
+            peak = max(peak, value)
             continue
-        growth *= values[t] / capital
+        if value == 0 and money_out == 0:
+            pending += money_in  # gap: bridge to the next valued day
+            continue
+        growth *= (value - money_out) / capital
         linked = True
-    return growth - 1.0 if linked else None
+        prev, pending = value, 0.0
+        peak = max(peak, value)
+    if not linked or not math.isfinite(growth):
+        return None
+    return growth - 1.0
 
 
 def money_weighted_flows(
     values: Sequence[float], flows: Sequence[float]
 ) -> list[tuple[int, float]]:
     """Investor cash flows as (day offset, amount): the opening value and each contribution are
-    paid in (negative), withdrawals and the closing value are received (positive)."""
+    paid in (negative), withdrawals and the closing value are received (positive). Money in is
+    dated at the start of its day (the previous day's close), money out at the end of its day."""
     _check(values, flows)
     if not values:
         return []
@@ -62,9 +88,10 @@ def money_weighted_flows(
     if values[0]:
         out.append((0, -values[0]))
     for t in range(1, len(values)):
-        if flows[t]:
-            # A flow counts at the start of its day, i.e. the end of the previous one.
+        if flows[t] > 0:
             out.append((t - 1, -flows[t]))
+        elif flows[t] < 0:
+            out.append((t, -flows[t]))
     last = len(values) - 1
     if values[last]:
         out.append((last, values[last]))
@@ -129,16 +156,26 @@ def period_returns(
     mwr = xirr(cashflows, period_days=DAYS_PER_YEAR if annualised else float(days))
     if twr is not None and annualised:
         twr = annualise(twr, days)
-    return Returns(twr, mwr, annualised)
+    return Returns(_usable(twr), _usable(mwr), annualised)
+
+
+def _usable(rate: float | None) -> float | None:
+    """None for rates that aren't finite or are beyond MAX_RATE either way."""
+    if rate is None or not math.isfinite(rate) or abs(rate) > MAX_RATE:
+        return None
+    return rate
 
 
 def annualise(cumulative: float, days: int) -> float:
-    """Annual rate equivalent to a cumulative return over ``days``."""
+    """Annual rate equivalent to a cumulative return over ``days`` (inf if it overflows)."""
     if days <= 0:
         raise ValueError("days must be positive")
     if cumulative <= -1.0:
         return -1.0
-    return float((1.0 + cumulative) ** (DAYS_PER_YEAR / days) - 1.0)
+    try:
+        return float((1.0 + cumulative) ** (DAYS_PER_YEAR / days) - 1.0)
+    except OverflowError:
+        return math.inf
 
 
 def _check(values: Sequence[float], flows: Sequence[float]) -> None:

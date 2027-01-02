@@ -9,7 +9,7 @@ import {
   selectionIds,
   toggle,
 } from "../selection";
-import { axisBounds, compactAmount, formatRate, rangeStart, thin } from "../series";
+import { axisBounds, axisSections, compactAmount, formatRate, rangeStart, thin } from "../series";
 
 function account(overrides: Partial<Account>): Account {
   return {
@@ -112,6 +112,16 @@ describe("series helpers", () => {
     const flat = axisBounds([5_000, 5_000]);
     expect(flat.offset).toBeLessThanOrEqual(5_000);
     expect(flat.offset + flat.span).toBeGreaterThanOrEqual(5_000);
+  });
+
+  it("splits an axis that crosses zero into round sections above and below", () => {
+    const axis = axisBounds([-500, 2_000]);
+    const { step, above, below } = axisSections(axis);
+    expect(above + below).toBe(4);
+    expect(below).toBeGreaterThan(0);
+    expect(-below * step).toBeCloseTo(axis.offset);
+    expect(above * step).toBeGreaterThanOrEqual(2_000);
+    expect(axisSections({ offset: 800, span: 200 })).toEqual({ step: 50, above: 4, below: 0 });
   });
 
   it("formats compact axis amounts", () => {

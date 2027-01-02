@@ -37,6 +37,59 @@ def test_twr_skips_days_without_capital() -> None:
     assert time_weighted(values, flows) == pytest.approx(1.10 * 1.10 - 1)
 
 
+def test_a_full_exit_on_a_down_day_is_valued_against_the_previous_close() -> None:
+    # Worth 10,000, then everything leaves at 9,950 (a -0.5 % day) and the value is 0.
+    values = [0.0, 10_000.0, 0.0, 0.0]
+    flows = [0.0, 10_000.0, -9_950.0, 0.0]
+    assert time_weighted(values, flows) == pytest.approx(-0.005)
+    r = period_returns(values, flows)
+    assert r.twr == pytest.approx(-0.005)
+    # Money-weighted over the 3-day period: -0.5 % earned over the 2 days it was invested.
+    assert r.mwr == pytest.approx(0.995**1.5 - 1, abs=1e-9)
+
+
+def test_a_full_exit_on_an_up_day_keeps_the_gain() -> None:
+    values = [0.0, 10_000.0, 0.0]
+    flows = [0.0, 10_000.0, -10_100.0]
+    assert time_weighted(values, flows) == pytest.approx(0.01)
+
+
+def test_a_partial_withdrawal_counts_at_the_end_of_the_day() -> None:
+    # 1,000 grows 2 % to 1,020 during the day, then 500 is taken out.
+    assert time_weighted([1000.0, 520.0], [0.0, -500.0]) == pytest.approx(0.02)
+
+
+def test_a_zero_value_without_an_exit_is_a_gap_not_a_loss() -> None:
+    # Day 2 has no value (e.g. no exchange rate): bridged, day 3 links to day 1.
+    values = [1000.0, 1010.0, 0.0, 1030.0]
+    flows = [0.0, 0.0, 0.0, 0.0]
+    assert time_weighted(values, flows) == pytest.approx(0.03)
+    # Money paid in during the gap still counts.
+    assert time_weighted([1000.0, 0.0, 1600.0], [0.0, 500.0, 0.0]) == pytest.approx(1600 / 1500 - 1)
+
+
+def test_dust_doesnt_blow_up_the_chain() -> None:
+    # 100,000 withdrawn leaving 1.20 of dust, then a 300 dividend lands on it.
+    values = [100_000.0, 1.2, 301.2, 301.2]
+    flows = [0.0, -99_998.8, 0.0, 0.0]
+    twr = time_weighted(values, flows)
+    assert twr is not None and abs(twr) < 0.01
+
+
+def test_negative_values_make_twr_undefined() -> None:
+    assert time_weighted([100.0, -5.0, 100.0], [0.0, 0.0, 0.0]) is None
+
+
+def test_unusable_rates_are_none() -> None:
+    # A placeholder valuation of 2 later set to 500,000 over a short period: no meaningful rate.
+    values = [0.0, 2.0] + [500_000.0] * 400
+    flows = [0.0, 2.0] + [0.0] * 400
+    r = period_returns(values, flows)
+    assert r.twr is None or math.isfinite(r.twr)
+    assert r.mwr is None or math.isfinite(r.mwr)
+    assert annualise(1e300, 1) == math.inf
+
+
 def test_twr_is_none_when_nothing_was_invested() -> None:
     assert time_weighted([0, 0, 0], [0, 0, 0]) is None
     assert time_weighted([0], [0]) is None
@@ -79,6 +132,8 @@ def test_money_weighted_flows_sign_and_timing() -> None:
     values = [100.0, 110.0, 160.0]
     flows = [0.0, 0.0, 50.0]
     assert money_weighted_flows(values, flows) == [(0, -100.0), (1, -50.0), (2, 160.0)]
+    # Money out is dated at the end of its own day.
+    assert money_weighted_flows([100.0, 60.0], [0.0, -50.0]) == [(0, -100.0), (1, 50.0), (1, 60.0)]
     assert money_weighted_flows([], []) == []
 
 
