@@ -3073,7 +3073,7 @@ export interface components {
             trailing_12m_total: string;
             /**
              * Unconverted
-             * @description Income transactions left out: their currency has no exchange rate yet.
+             * @description Income transactions left out: no exchange rate on or before their date.
              */
             unconverted: number;
         };

@@ -4119,7 +4119,7 @@
             "type": "string"
           },
           "unconverted": {
-            "description": "Income transactions left out: their currency has no exchange rate yet.",
+            "description": "Income transactions left out: no exchange rate on or before their date.",
             "title": "Unconverted",
             "type": "integer"
           }

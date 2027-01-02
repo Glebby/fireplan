@@ -16,11 +16,6 @@ export function monthLabel(month: string, long = false): string {
   return long ? `${name} ${y}` : `${name} ${y.slice(2)}`;
 }
 
-/** Bar heights (floats for drawing only, ADR 0010). A month's reversal below zero draws as 0. */
-function height(value: string): number {
-  return isNegative(value) ? 0 : chartValue(value);
-}
-
 export interface IncomeBar {
   month: string;
   label: string;
@@ -28,13 +23,29 @@ export interface IncomeBar {
   interest: number;
 }
 
+/**
+ * Bar heights (floats for drawing only, ADR 0010). The stack is as tall as the month's net
+ * total (0 if that's negative), so a reversal in one part reduces the bar: dividends £10 and
+ * interest -£2 draw as 8 of dividends.
+ */
 export function incomeBars(months: IncomeMonth[]): IncomeBar[] {
-  return months.map((m) => ({
-    month: m.month,
-    label: monthLabel(m.month),
-    dividends: height(m.dividends),
-    interest: height(m.interest),
-  }));
+  return months.map((m) => {
+    const dividends = isNegative(m.dividends) ? 0 : chartValue(m.dividends);
+    const interest = isNegative(m.interest) ? 0 : chartValue(m.interest);
+    const net = Math.max(0, chartValue(m.dividends) + chartValue(m.interest));
+    const shownDividends = Math.min(dividends, net);
+    return {
+      month: m.month,
+      label: monthLabel(m.month),
+      dividends: shownDividends,
+      interest: Math.min(interest, net - shownDividends),
+    };
+  });
+}
+
+/** Every how many bars to label the x axis, so labels (about `labelPx` wide) don't collide. */
+export function labelEvery(slot: number, labelPx = 36): number {
+  return slot >= labelPx ? 1 : Math.ceil(labelPx / Math.max(slot, 1));
 }
 
 /** True when there's nothing to draw: every month is zero (or only reversals). */

@@ -684,7 +684,7 @@ class PortfolioIncomeOut(ApiModel):
     trailing_12m_interest: DecimalOut
     trailing_12m_total: DecimalOut
     unconverted: int = Field(
-        description="Income transactions left out: their currency has no exchange rate yet."
+        description="Income transactions left out: no exchange rate on or before their date."
     )
 
 

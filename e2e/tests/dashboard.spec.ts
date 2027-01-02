@@ -103,10 +103,14 @@ test("the income chart shows dividends and interest by month", async ({ page }) 
   const months = page.getByRole("toolbar", { name: "Month" });
   await expect(months.getByRole("button")).toHaveCount(13);
 
-  const december = months.getByRole("button", { name: /^Dec \d{4}$/ });
+  // The last full December is always last year's (in December, this month isn't full yet).
+  const year = new Date().getFullYear() - 1;
+  const december = months.getByRole("button", { name: `Dec ${year}`, exact: true });
   await december.click();
   await expect(december).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText(/^Dec \d{4}: dividends £[\d,.]+, interest £18\.40, total £[\d,.]+\.$/)).toBeVisible();
+  await expect(
+    page.getByText(new RegExp(`^Dec ${year}: dividends £[\\d,.]+, interest £18\\.40, total £[\\d,.]+\\.$`)),
+  ).toBeVisible();
 
   // Narrowed to an account without income, the months are empty.
   await page.getByRole("toolbar", { name: "Accounts" }).getByRole("button", { name: "Alex ISA", exact: true }).click();

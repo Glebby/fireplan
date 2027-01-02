@@ -6,7 +6,7 @@ import { usePortfolioIncome } from "@/api/portfolio";
 import { Card, EmptyRow, ErrorState, LoadingState, Notice, Stat } from "@/components";
 import { CURRENCY_SYMBOLS, formatMoney } from "@/lib/money";
 
-import { DIVIDEND_COLOR, INTEREST_COLOR, incomeBars, isEmptyIncome, monthLabel } from "./income";
+import { DIVIDEND_COLOR, INTEREST_COLOR, incomeBars, isEmptyIncome, labelEvery, monthLabel } from "./income";
 import { axisBounds, axisSections, compactAmount } from "./series";
 
 const HEIGHT = 180;
@@ -40,11 +40,14 @@ export function IncomeCard({ accountIds }: { accountIds: string[] | undefined })
   const symbol = CURRENCY_SYMBOLS[currency] ?? "";
   const months = data?.months ?? [];
   const bars = incomeBars(months);
-  const axis = axisBounds([0, ...bars.map((b) => b.dividends + b.interest)]);
+  // At least 4 tall, so each of the 4 steps is a whole unit and the labels don't repeat.
+  const axis = axisBounds([0, 4, ...bars.map((b) => b.dividends + b.interest)]);
   const sections = axisSections(axis);
   const plotWidth = Math.max(0, width - Y_LABEL_WIDTH - 16);
   const slot = bars.length ? plotWidth / bars.length : 0;
   const barWidth = Math.max(4, slot * 0.6);
+  // On narrow screens, label every nth bar, counted back from the current month.
+  const every = labelEvery(slot);
   const selected = months.find((m) => m.month === picked) ?? months.at(-2) ?? months.at(-1);
 
   return (
@@ -74,7 +77,6 @@ export function IncomeCard({ accountIds }: { accountIds: string[] | undefined })
                 {width > 0 ? (
                   <BarChart
                     stackData={bars.map((b) => ({
-                      label: b.label,
                       stacks: [
                         { value: b.dividends, color: DIVIDEND_COLOR },
                         { value: b.interest, color: INTEREST_COLOR, marginBottom: 0 },
@@ -93,8 +95,7 @@ export function IncomeCard({ accountIds }: { accountIds: string[] | undefined })
                     yAxisLabelWidth={Y_LABEL_WIDTH}
                     formatYLabel={(label) => compactAmount(Number(label), symbol)}
                     yAxisTextStyle={{ fontSize: 11, color: "#64748b" }}
-                    xAxisLabelTextStyle={{ fontSize: 10, color: "#64748b" }}
-                    labelWidth={slot}
+                    xAxisLabelsHeight={0}
                     rulesColor="#e2e8f0"
                     xAxisColor="#cbd5e1"
                     yAxisColor="transparent"
@@ -102,6 +103,24 @@ export function IncomeCard({ accountIds }: { accountIds: string[] | undefined })
                     disableScroll
                     isAnimated={false}
                   />
+                ) : null}
+                {/* Our own x labels: the chart clips each label to its bar's width. On narrow
+                    screens only every nth month is labelled, counted back from this month. */}
+                {width > 0 ? (
+                  <View style={{ height: 16, marginLeft: Y_LABEL_WIDTH, width: plotWidth }}>
+                    {bars.map((b, i) =>
+                      (bars.length - 1 - i) % every === 0 ? (
+                        <Text
+                          key={b.month}
+                          numberOfLines={1}
+                          className="absolute text-center text-slate-500"
+                          style={{ fontSize: 10, left: i * slot + slot / 2 - 20, width: 40 }}
+                        >
+                          {b.label}
+                        </Text>
+                      ) : null,
+                    )}
+                  </View>
                 ) : null}
               </View>
               <Legend />
@@ -136,7 +155,7 @@ export function IncomeCard({ accountIds }: { accountIds: string[] | undefined })
           {data.unconverted > 0 ? (
             <Notice
               tone="warning"
-              message={`${data.unconverted} payment${data.unconverted === 1 ? " is" : "s are"} left out: no exchange rate for ${data.unconverted === 1 ? "its" : "their"} currency yet.`}
+              message={`${data.unconverted} payment${data.unconverted === 1 ? " is" : "s are"} left out: there's no exchange rate for ${data.unconverted === 1 ? "its currency on or before its date" : "their currencies on or before their dates"}.`}
             />
           ) : null}
         </View>

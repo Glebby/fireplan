@@ -73,6 +73,35 @@ def test_months_buckets_and_trailing_totals() -> None:
     assert income.unconverted == 1
 
 
+def test_window_edges_gbx_and_leap_day() -> None:
+    # Today is a leap day: the window is 2023-02-01 .. 2024-02-29.
+    leap = date(2024, 2, 29)
+    income = monthly_income(
+        [
+            tx(T.DIVIDEND, date(2023, 1, 31), "1"),  # the day before the window
+            tx(T.DIVIDEND, date(2023, 2, 1), "2"),  # its first day
+            tx(T.INTEREST, leap, "4"),  # today itself
+            tx(T.DIVIDEND, date(2024, 1, 31), "1000", "GBX"),  # 1000p = £10
+        ],
+        VALUER,
+        leap,
+    )
+    assert income.months[0].month == date(2023, 2, 1)
+    assert income.months[0].dividends == D(2)
+    assert income.months[-1].interest == D(4)
+    assert income.months[-2].dividends == D(10)
+    assert income.trailing_dividends == D(12) and income.trailing_interest == D(0)
+
+    # Today on the 1st: the current month is just that day, and the window starts a year back.
+    first = date(2025, 3, 1)
+    income = monthly_income(
+        [tx(T.INTEREST, first, "5"), tx(T.INTEREST, date(2024, 3, 1), "6")], VALUER, first
+    )
+    assert income.months[0].month == date(2024, 3, 1) and income.months[0].interest == D(6)
+    assert income.months[-1].interest == D(5)
+    assert income.trailing_interest == D(6)
+
+
 def test_empty() -> None:
     income = monthly_income([], VALUER, date(2026, 1, 1))
     assert len(income.months) == 13 and income.trailing_total == 0
@@ -118,3 +147,11 @@ async def test_income_endpoint(client: AsyncClient, login_as: LoginAs) -> None:
     only_isa = (await client.get("/api/portfolio/income", params={"account_id": isa["id"]})).json()
     assert only_isa["months"][-1]["total"] == "0"
     assert only_isa["unconverted"] == 0
+
+    # An unknown account id selects nothing (no error, no income).
+    unknown = (
+        await client.get(
+            "/api/portfolio/income", params={"account_id": "00000000-0000-4000-8000-000000000000"}
+        )
+    ).json()
+    assert unknown["trailing_12m_total"] == "0" and unknown["unconverted"] == 0

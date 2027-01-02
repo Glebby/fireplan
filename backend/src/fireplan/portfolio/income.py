@@ -6,7 +6,9 @@
 - The window is the last 12 full months plus the current month to date: 13 bars, oldest first,
   with empty months as 0. The trailing-12-month totals cover the 12 full months only, so a
   partial current month doesn't make them look seasonal.
-- Transactions whose currency has no rate yet are left out and counted (``unconverted``).
+- Transactions with no rate for their currency on or before their date are left out and counted
+  (``unconverted``).
+- "Today" is the server's date, as on the other portfolio endpoints.
 """
 
 from __future__ import annotations
