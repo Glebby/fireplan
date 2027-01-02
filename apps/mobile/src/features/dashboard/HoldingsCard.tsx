@@ -58,7 +58,7 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
           <DataTable<HoldingRow>
             rows={rows}
             rowKey={(r) => r.key}
-            minWidth={680}
+            minWidth={720}
             empty="No holdings yet."
             columns={[
               {
@@ -69,7 +69,7 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
                     const h = r.holding;
                     return (
                       <View className="gap-0.5">
-                        <Text className="text-sm font-medium text-slate-900" numberOfLines={2}>
+                        <Text className="text-sm font-medium text-slate-900" numberOfLines={3}>
                           {h.name}
                         </Text>
                         {h.allocation_guessed ? (
@@ -120,7 +120,7 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
               {
                 key: "quantity",
                 title: "Quantity",
-                width: 120,
+                width: 100,
                 align: "right",
                 render: (r) =>
                   r.kind === "instrument"
@@ -142,7 +142,7 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
               {
                 key: "value",
                 title: `Value (${currency})`,
-                width: 130,
+                width: 120,
                 align: "right",
                 render: (r) => {
                   if (r.kind === "instrument") {
@@ -153,13 +153,22 @@ export function HoldingsCard({ accountIds, accounts }: { accountIds: string[] | 
                 },
               },
               {
+                key: "cost",
+                title: "Book cost",
+                width: 110,
+                align: "right",
+                render: (r) => (r.kind === "instrument" ? formatMoney(r.holding.book_cost_base, currency) : ""),
+              },
+              {
                 key: "gain",
                 title: "Gain",
-                width: 120,
+                width: 110,
                 align: "right",
                 render: (r) => {
                   if (r.kind !== "instrument") return "";
                   const gain = r.holding.gain_base;
+                  // Valued at book cost (no price or exchange rate): there's no gain to show.
+                  if (gain === null) return "—";
                   return (
                     <Text
                       className={

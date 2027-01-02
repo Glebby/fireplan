@@ -49,7 +49,8 @@ export function sliceLabel(group: AllocationGroup, key: string, ctx: LabelContex
       return WRAPPER_LABELS[key as Wrapper] ?? key;
     case "owner":
       if (key === "joint") return "Joint";
-      return ctx.people?.find((p) => p.id === key)?.name ?? "Unknown";
+      if (ctx.people === undefined) return "…"; // still loading
+      return ctx.people.find((p) => p.id === key)?.name ?? "Unknown";
     case "provider":
       if (key === "none") return "No provider";
       return ctx.accounts.find((a) => a.provider?.id === key)?.provider?.name ?? "Unknown";

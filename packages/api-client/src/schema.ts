@@ -2771,9 +2771,9 @@ export interface components {
             estimated: boolean;
             /**
              * Gain Base
-             * @example 1234.56
+             * @description null when valued at book cost.
              */
-            gain_base: string;
+            gain_base: string | null;
             /**
              * Instrument Id
              * Format: uuid
@@ -2783,7 +2783,10 @@ export interface components {
             isin: string | null;
             /** Name */
             name: string;
-            /** Price */
+            /**
+             * Price
+             * @description null when the value fell back to book cost (no price or no exchange rate).
+             */
             price: string | null;
             /** Price Date */
             price_date: string | null;
@@ -2794,7 +2797,7 @@ export interface components {
             quantity: string;
             /**
              * Value Base
-             * @description Book cost when there's no price (estimated).
+             * @description Book cost when there's no price or exchange rate (estimated).
              * @example 1234.56
              */
             value_base: string;

@@ -198,6 +198,104 @@ async def test_merged_holdings(client: AsyncClient, login_as: LoginAs) -> None:
     assert only_isa["total_base"] == "2200"
 
 
+async def test_holdings_total_matches_the_summary(client: AsyncClient, login_as: LoginAs) -> None:
+    await login_as(client)
+    h = await _household(client)
+    summary = (await client.get("/api/portfolio/summary")).json()
+    merged = (await client.get("/api/portfolio/holdings")).json()
+    assert merged["total_base"] == summary["total_base"]
+    # include_property only applies to the allocation.
+    again = (
+        await client.get("/api/portfolio/holdings", params={"include_property": "false"})
+    ).json()
+    assert [m["account_id"] for m in again["manual"]] == [h["home"]["id"], h["pension"]["id"]]
+
+
+async def test_edge_cases(client: AsyncClient, login_as: LoginAs) -> None:
+    """No exchange rates are seeded, so USD can't be converted."""
+    await login_as(client)
+    gbp = await make_account(client, name="GBP account", wrapper="gia")
+    usd_home = await make_account(client, name="US flat", wrapper="property", currency="USD")
+    usd_pension = await make_account(
+        client, name="US pension", wrapper="workplace_dc", currency="USD"
+    )
+    plain = await make_instrument(client, name="Plain Fund", kind="fund", currency="GBP")
+    await client.patch(f"/api/instruments/{plain['id']}", json={"allocation": []})
+    sold = await make_instrument(client, catalogue_ticker="ISF")
+
+    await add_tx(client, gbp["id"], type="deposit", amount="100")
+    await add_tx(client, gbp["id"], type="deposit", amount="50", currency="USD")
+    await add_tx(
+        client, gbp["id"], type="buy", instrument_id=plain["id"], quantity="1", amount="-300"
+    )  # overdraws the GBP cash to -200
+    await add_tx(
+        client, gbp["id"], type="buy", instrument_id=sold["id"], quantity="10", amount="-5"
+    )
+    await add_tx(
+        client, gbp["id"], type="sell", instrument_id=sold["id"], quantity="-10", amount="5"
+    )
+    for account in (usd_home, usd_pension):
+        await client.put(
+            f"/api/accounts/{account['id']}/valuations",
+            json={"valuation_date": "2025-01-03", "value": "1000"},
+        )
+
+    merged = (await client.get("/api/portfolio/holdings")).json()
+    # The sold position is gone; the unallocated fund is listed.
+    assert [x["name"] for x in merged["holdings"]] == ["Plain Fund"]
+    cash = {c["currency"]: (c["amount"], c["amount_base"]) for c in merged["cash"]}
+    assert cash == {"GBP": ("-200", "-200"), "USD": ("50", None)}
+    manual = {m["account_id"]: m["value_base"] for m in merged["manual"]}
+    assert manual == {usd_home["id"]: None, usd_pension["id"]: None}
+    assert merged["estimated"]
+
+    alloc = (await client.get("/api/portfolio/allocation")).json()
+    assert alloc["estimated"]
+    # Only the GBP account converts: the fund (300, "other") and the overdraft (-200).
+    assert alloc["total_base"] == "100"
+    assert slices(alloc["asset_class"]) == {"other": ("300", "3"), "cash": ("-200", "-2")}
+    # The unconvertible property leaves nothing to report as excluded.
+    assert alloc["property_excluded_base"] == "0"
+
+    only_cash = (
+        await client.get(
+            "/api/portfolio/allocation", params={"account_id": [gbp["id"]], "include_property": "1"}
+        )
+    ).json()
+    assert only_cash["total_base"] == "100"
+
+    # A selection whose total isn't positive has no shares.
+    await add_tx(client, gbp["id"], type="withdrawal", amount="-150")
+    negative = (await client.get("/api/portfolio/allocation")).json()
+    assert negative["total_base"] == "-50"
+    assert all(s["share"] is None for s in negative["asset_class"])
+
+
+async def test_old_gaps_dont_make_today_estimated(client: AsyncClient, login_as: LoginAs) -> None:
+    """A buy paid in USD with no USD rate (cost and flow unknown) but priced today in GBP:
+    today's value is exact, as the summary says."""
+    await login_as(client)
+    account = await make_account(client)
+    vwrl = await make_instrument(client, catalogue_ticker="VWRL")
+    await add_tx(
+        client,
+        account["id"],
+        type="buy",
+        instrument_id=vwrl["id"],
+        quantity="2",
+        amount="-250",
+        currency="USD",
+    )
+    await client.put(
+        f"/api/instruments/{vwrl['id']}/prices", json={"price_date": "2025-01-03", "close": "100"}
+    )
+    summary = (await client.get("/api/portfolio/summary")).json()
+    alloc = (await client.get("/api/portfolio/allocation")).json()
+    merged = (await client.get("/api/portfolio/holdings")).json()
+    assert summary["estimated"] is alloc["estimated"] is merged["estimated"] is False
+    assert alloc["total_base"] == merged["total_base"] == summary["total_base"] == "200"
+
+
 async def test_unpriced_holding_uses_book_cost(client: AsyncClient, login_as: LoginAs) -> None:
     await login_as(client)
     account = await make_account(client)
@@ -206,6 +304,22 @@ async def test_unpriced_holding_uses_book_cost(client: AsyncClient, login_as: Lo
         client, account["id"], type="buy", instrument_id=fund["id"], quantity="2", amount="-30"
     )
     [row] = (await client.get("/api/portfolio/holdings")).json()["holdings"]
-    # The buy's trade price values it (estimated), so there's no gain to show yet.
-    assert row["value_base"] == "30" and row["gain_base"] == "0"
+    # No price at all (the buy has none either): valued at book cost, so no price or gain shown.
+    assert row["value_base"] == "30" and row["book_cost_base"] == "30"
+    assert row["price"] is None and row["gain_base"] is None
+    assert row["estimated"]
+
+    # With a trade price on the buy, that price values it (still estimated) and the gain shows.
+    await add_tx(
+        client,
+        account["id"],
+        type="buy",
+        instrument_id=fund["id"],
+        quantity="2",
+        amount="-40",
+        price="20",
+        trade_date="2025-01-03",
+    )
+    [row] = (await client.get("/api/portfolio/holdings")).json()["holdings"]
+    assert (row["price"], row["value_base"], row["gain_base"]) == ("20", "80", "10")
     assert row["estimated"]

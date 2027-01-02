@@ -3493,12 +3493,20 @@
             "type": "boolean"
           },
           "gain_base": {
-            "examples": [
-              "1234.56"
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "pattern": "^-?\\d+(\\.\\d+)?$",
-            "title": "Gain Base",
-            "type": "string"
+            "description": "null when valued at book cost.",
+            "title": "Gain Base"
           },
           "instrument_id": {
             "format": "uuid",
@@ -3533,6 +3541,7 @@
                 "type": "null"
               }
             ],
+            "description": "null when the value fell back to book cost (no price or no exchange rate).",
             "title": "Price"
           },
           "price_date": {
@@ -3556,7 +3565,7 @@
             "type": "string"
           },
           "value_base": {
-            "description": "Book cost when there's no price (estimated).",
+            "description": "Book cost when there's no price or exchange rate (estimated).",
             "examples": [
               "1234.56"
             ],

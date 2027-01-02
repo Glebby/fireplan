@@ -68,6 +68,7 @@ export function AllocationCard({
   const [includeProperty, setIncludeProperty] = useState(false);
   const allocation = usePortfolioAllocation(accountIds, includeProperty);
   const noMatch = accountIds !== undefined && accountIds.length === 0;
+  const selected = accountIds === undefined ? accounts : accounts.filter((a) => accountIds.includes(a.id));
   const data = allocation.data;
   const currency = data?.base_currency ?? "GBP";
   const slices = data?.[group] ?? [];
@@ -101,7 +102,7 @@ export function AllocationCard({
         ) : !data || slices.length === 0 ? (
           <EmptyRow
             message={
-              data && data.property_excluded_base !== "0"
+              !includeProperty && selected.every((a) => a.wrapper === "property") && selected.length > 0
                 ? "Only property in the selection. Tick \"Include property\" to see it."
                 : "Nothing to split yet: add transactions or valuations."
             }

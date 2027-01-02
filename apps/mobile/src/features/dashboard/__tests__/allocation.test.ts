@@ -18,6 +18,7 @@ describe("allocation labels", () => {
     expect(sliceLabel("owner", "p1", ctx)).toBe("Alex Example");
     expect(sliceLabel("owner", "joint", ctx)).toBe("Joint");
     expect(sliceLabel("owner", "gone", ctx)).toBe("Unknown");
+    expect(sliceLabel("owner", "p1", { ...ctx, people: undefined })).toBe("…");
     expect(sliceLabel("provider", "pr1", ctx)).toBe("Example Broker");
     expect(sliceLabel("provider", "none", ctx)).toBe("No provider");
     expect(sliceLabel("currency", "USD", ctx)).toBe("USD");

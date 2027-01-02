@@ -22,6 +22,7 @@ from fireplan.portfolio.holdings import manual_value_on, replay
 from fireplan.portfolio.service import HouseholdLedger
 
 ZERO = Decimal(0)
+_QUANTUM = Decimal("0.000001")
 UNCLASSIFIED = "unclassified"
 JOINT = "joint"
 NO_PROVIDER = "none"
@@ -78,7 +79,8 @@ def account_today(ledger: HouseholdLedger, account: Account, on: date) -> Accoun
     if not rows:
         return out
     state = replay(rows, valuer, until=on)
-    out.estimated = bool(state.missing)
+    # Only gaps that affect today's value count as estimated, as in `value_state` (a missing
+    # rate for an old contribution or buy cost doesn't).
     for iid, pos in state.positions.items():
         if not pos.quantity:
             continue
@@ -92,8 +94,10 @@ def account_today(ledger: HouseholdLedger, account: Account, on: date) -> Accoun
             Position(
                 instrument_id=iid,
                 quantity=pos.quantity,
-                price=quote.price if quote else None,
-                price_date=quote.price_date if quote else None,
+                # Valued at book cost (no price, or no exchange rate): the price doesn't explain
+                # the value, so it isn't shown.
+                price=quote.price if quote and priced else None,
+                price_date=quote.price_date if quote and priced else None,
                 value_base=value,
                 book_cost_base=pos.cost_base,
                 priced=priced,
@@ -155,7 +159,7 @@ def pieces(ledger: HouseholdLedger, today: AccountToday) -> list[Piece]:
                 for a in instrument.allocation
             ]
         else:
-            out.append(Piece(AssetClass.OTHER.value, currency, pos.value_base))
+            out.append(Piece(AssetClass.OTHER.value, currency, pos.value_base, guessed))
     out += [
         Piece(AssetClass.CASH.value, exposure_currency(c.currency), c.amount_base)
         for c in today.cash
@@ -185,10 +189,11 @@ class Allocation:
 
 def _slices(values: dict[str, Decimal], total: Decimal) -> list[Slice]:
     items = sorted(values.items(), key=lambda kv: (-kv[1], kv[0]))
+    # Slices that round to 0 at the API's 6 places (FX dust) are dropped, not shown as 0.
     return [
         Slice(key, value, value / total if total > 0 else None)
         for key, value in items
-        if value != 0
+        if value.quantize(_QUANTUM) != 0
     ]
 
 
@@ -237,6 +242,7 @@ class MergedHolding:
     value_base: Decimal = ZERO
     book_cost_base: Decimal = ZERO
     estimated: bool = False
+    priced: bool = True  # False if any account's units were valued at book cost
     # (account id, quantity, value in base currency)
     accounts: list[tuple[uuid.UUID, Decimal, Decimal]] = field(default_factory=list)
 
@@ -289,8 +295,9 @@ def merged_holdings(accounts_today: Sequence[AccountToday]) -> MergedHoldings:
             row.value_base += pos.value_base
             row.book_cost_base += pos.book_cost_base
             row.estimated = row.estimated or pos.estimated
+            row.priced = row.priced and pos.priced
             # The price is the instrument's (one price book), so it's the same in every account.
-            if row.price is None:
+            if row.price is None and pos.price is not None:
                 row.price, row.price_date = pos.price, pos.price_date
             row.accounts.append((account.id, pos.quantity, pos.value_base))
         for c in today.cash:

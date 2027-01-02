@@ -100,7 +100,8 @@ test("holdings are merged across accounts", async ({ page }) => {
   await expect(page.getByText("Vanguard FTSE All-World UCITS ETF (USD) Acc", { exact: true }).first()).toBeVisible();
   await expect(page.getByText(/^Cash \(GBP\)$/)).toBeVisible();
   // Manual accounts are listed with their latest valuation and link to the account.
-  await expect(page.getByRole("link", { name: "Alex workplace pension" })).toHaveCount(2); // also in Accounts
+  await expect(page.getByRole("link", { name: "Alex workplace pension", exact: true })).toHaveCount(2); // also in Accounts
+  await expect(page.getByText("Book cost", { exact: true })).toBeVisible();
 
   // The selection narrows the holdings too.
   await page.getByRole("toolbar", { name: "Accounts" }).getByRole("button", { name: "Home", exact: true }).click();

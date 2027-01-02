@@ -625,11 +625,15 @@ class MergedHoldingOut(ApiModel):
     isin: str | None
     currency: str
     quantity: DecimalOut
-    price: DecimalOut | None
+    price: DecimalOut | None = Field(
+        description="null when the value fell back to book cost (no price or no exchange rate)."
+    )
     price_date: date | None
-    value_base: DecimalOut = Field(description="Book cost when there's no price (estimated).")
+    value_base: DecimalOut = Field(
+        description="Book cost when there's no price or exchange rate (estimated)."
+    )
     book_cost_base: DecimalOut
-    gain_base: DecimalOut
+    gain_base: DecimalOut | None = Field(description="null when valued at book cost.")
     estimated: bool
     allocation_guessed: bool
     accounts: list[HoldingAccountOut]
