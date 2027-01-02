@@ -26,6 +26,7 @@ from fireplan.models import (
     TransactionType,
 )
 from fireplan.portfolio import ledger as rules
+from fireplan.portfolio.breakdown import account_today, allocation, merged_holdings
 from fireplan.portfolio.holdings import cash_on, replay
 from fireplan.portfolio.performance import returns_for, totals_by_day
 from fireplan.portfolio.service import account_value, load_ledger
@@ -39,12 +40,19 @@ from fireplan.repositories.portfolio import (
 from fireplan.schemas import (
     AccountHoldingsOut,
     AccountSummaryOut,
+    AllocationSliceOut,
     CashBalanceIn,
     CashBalanceOut,
     CashBalanceResultOut,
     FxConversionIn,
+    HoldingAccountOut,
     HoldingOut,
+    ManualHoldingOut,
+    MergedCashOut,
+    MergedHoldingOut,
+    MergedHoldingsOut,
     PeriodReturnOut,
+    PortfolioAllocationOut,
     PortfolioReturnsOut,
     PortfolioSeriesOut,
     PortfolioSummaryOut,
@@ -528,6 +536,106 @@ async def _valuations_currency(
     db: DbSession, repo: DailyValuationsRepository, household_id: uuid.UUID
 ) -> str:
     return (await repo.currency()) or (await db.get_one(Household, household_id)).base_currency
+
+
+@router.get("/portfolio/allocation")
+async def portfolio_allocation(
+    user: CurrentUserDep,
+    db: DbSession,
+    account_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+    include_property: bool = False,
+) -> PortfolioAllocationOut:
+    """Today's value of the selected accounts (all by default) broken down by asset class,
+    wrapper, owner, provider and currency (ADR 0011). Property is left out unless asked for."""
+    today = date.today()
+    ledger = await load_ledger(db, user.household_id, account_ids=account_id, until=today)
+    result = allocation(
+        ledger,
+        (account_today(ledger, a, today) for a in ledger.accounts),
+        include_property=include_property,
+    )
+
+    def out(group: str) -> list[AllocationSliceOut]:
+        return [
+            AllocationSliceOut(key=s.key, value_base=s.value, share=s.share)
+            for s in result.groups[group]
+        ]
+
+    return PortfolioAllocationOut(
+        as_of=today,
+        base_currency=ledger.base,
+        total_base=result.total,
+        estimated=result.estimated,
+        guessed_base=result.guessed,
+        property_excluded_base=result.property_excluded,
+        asset_class=out("asset_class"),
+        wrapper=out("wrapper"),
+        owner=out("owner"),
+        provider=out("provider"),
+        currency=out("currency"),
+    )
+
+
+@router.get("/portfolio/holdings")
+async def portfolio_holdings(
+    user: CurrentUserDep,
+    db: DbSession,
+    account_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+) -> MergedHoldingsOut:
+    """Today's holdings of the selected accounts (all by default) merged by instrument, cash by
+    currency, and manual accounts' latest valuations (ADR 0011)."""
+    today = date.today()
+    ledger = await load_ledger(db, user.household_id, account_ids=account_id, until=today)
+    merged = merged_holdings([account_today(ledger, a, today) for a in ledger.accounts])
+    holdings = []
+    for h in merged.holdings:
+        instrument = ledger.instruments[h.instrument_id]
+        holdings.append(
+            MergedHoldingOut(
+                instrument_id=h.instrument_id,
+                name=instrument.name,
+                isin=instrument.isin,
+                currency=instrument.currency,
+                quantity=h.quantity,
+                price=h.price,
+                price_date=h.price_date,
+                value_base=h.value_base,
+                book_cost_base=h.book_cost_base,
+                gain_base=h.value_base - h.book_cost_base,
+                estimated=h.estimated,
+                allocation_guessed=instrument.allocation_guessed,
+                accounts=[
+                    HoldingAccountOut(account_id=a, quantity=q, value_base=v)
+                    for a, q, v in h.accounts
+                ],
+            )
+        )
+    return MergedHoldingsOut(
+        as_of=today,
+        base_currency=ledger.base,
+        total_base=merged.total,
+        estimated=merged.estimated,
+        holdings=holdings,
+        cash=[
+            MergedCashOut(
+                currency=c.currency,
+                amount=c.amount,
+                amount_base=c.amount_base,
+                account_ids=c.account_ids,
+            )
+            for c in merged.cash
+        ],
+        manual=[
+            ManualHoldingOut(
+                account_id=m.account_id,
+                value_base=m.value_base,
+                valuation_date=m.valuation_date,
+                asset_class=m.asset_class,
+            )
+            for m in merged.manual
+            if m.valuation_date is not None
+        ],
+    )
 
 
 @router.get("/portfolio/returns")

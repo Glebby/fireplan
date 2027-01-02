@@ -583,6 +583,82 @@ class PortfolioReturnsOut(ApiModel):
     )
 
 
+class AllocationSliceOut(ApiModel):
+    key: str = Field(
+        description=(
+            "asset_class: an AssetClass or 'unclassified'; wrapper: a Wrapper; owner: a person id "
+            "or 'joint'; provider: a provider id or 'none'; currency: a currency code (GBX counts "
+            "as GBP)."
+        )
+    )
+    value_base: DecimalOut
+    share: DecimalOut | None = Field(description="Fraction of the total; null if it isn't > 0.")
+
+
+class PortfolioAllocationOut(ApiModel):
+    as_of: date
+    base_currency: str
+    total_base: DecimalOut
+    estimated: bool = Field(description="Some value used a trade price, book cost or no FX.")
+    guessed_base: DecimalOut = Field(
+        description="Value in instruments whose asset-class split was guessed (ADR 0009)."
+    )
+    property_excluded_base: DecimalOut = Field(
+        description="Value of property accounts left out (include_property=false)."
+    )
+    asset_class: list[AllocationSliceOut]
+    wrapper: list[AllocationSliceOut]
+    owner: list[AllocationSliceOut]
+    provider: list[AllocationSliceOut]
+    currency: list[AllocationSliceOut]
+
+
+class HoldingAccountOut(ApiModel):
+    account_id: uuid.UUID
+    quantity: DecimalOut
+    value_base: DecimalOut
+
+
+class MergedHoldingOut(ApiModel):
+    instrument_id: uuid.UUID
+    name: str
+    isin: str | None
+    currency: str
+    quantity: DecimalOut
+    price: DecimalOut | None
+    price_date: date | None
+    value_base: DecimalOut = Field(description="Book cost when there's no price (estimated).")
+    book_cost_base: DecimalOut
+    gain_base: DecimalOut
+    estimated: bool
+    allocation_guessed: bool
+    accounts: list[HoldingAccountOut]
+
+
+class MergedCashOut(ApiModel):
+    currency: str
+    amount: DecimalOut
+    amount_base: DecimalOut | None = Field(description="null without an exchange rate.")
+    account_ids: list[uuid.UUID]
+
+
+class ManualHoldingOut(ApiModel):
+    account_id: uuid.UUID
+    value_base: DecimalOut | None = Field(description="null without an exchange rate.")
+    valuation_date: date
+    asset_class: str = Field(description="cash, property or 'unclassified'.")
+
+
+class MergedHoldingsOut(ApiModel):
+    as_of: date
+    base_currency: str
+    total_base: DecimalOut
+    estimated: bool
+    holdings: list[MergedHoldingOut]
+    cash: list[MergedCashOut]
+    manual: list[ManualHoldingOut]
+
+
 class CashBalanceIn(ApiModel):
     """The account's actual cash balance in `currency` at the end of `balance_date`."""
 

@@ -18,6 +18,8 @@ import {
   Stat,
 } from "@/components";
 import { accountSubtitle } from "@/features/accounts/describe";
+import { AllocationCard } from "@/features/dashboard/AllocationCard";
+import { HoldingsCard } from "@/features/dashboard/HoldingsCard";
 import { ReturnsCard } from "@/features/dashboard/ReturnsCard";
 import { EMPTY_SELECTION, matches, selectionIds, type Selection } from "@/features/dashboard/selection";
 import { SelectionCard } from "@/features/dashboard/SelectionCard";
@@ -132,6 +134,8 @@ function PortfolioCards({
       <SelectionCard accounts={accounts} people={people} selection={selection} onChange={setSelection} />
       <ValueChart accountIds={accountIds} />
       <ReturnsCard accountIds={accountIds} />
+      <AllocationCard accountIds={accountIds} accounts={accounts} people={people} />
+      <HoldingsCard accountIds={accountIds} accounts={accounts} />
       <Card title="Accounts">
         <DataTable
           rows={sorted.filter((a) => matches(a, selection))}

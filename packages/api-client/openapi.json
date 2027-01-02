@@ -480,6 +480,46 @@
         "title": "AllocationOut",
         "type": "object"
       },
+      "AllocationSliceOut": {
+        "properties": {
+          "key": {
+            "description": "asset_class: an AssetClass or 'unclassified'; wrapper: a Wrapper; owner: a person id or 'joint'; provider: a provider id or 'none'; currency: a currency code (GBX counts as GBP).",
+            "title": "Key",
+            "type": "string"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fraction of the total; null if it isn't > 0.",
+            "title": "Share"
+          },
+          "value_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value Base",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "value_base",
+          "share"
+        ],
+        "title": "AllocationSliceOut",
+        "type": "object"
+      },
       "AnchorIn": {
         "description": "A point in time: a date, a person's age, retirement, State Pension age or pension access.",
         "properties": {
@@ -1373,6 +1413,38 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HoldingAccountOut": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "quantity": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "value_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value Base",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "quantity",
+          "value_base"
+        ],
+        "title": "HoldingAccountOut",
         "type": "object"
       },
       "HoldingOut": {
@@ -3110,6 +3182,49 @@
         "title": "LookupHitOut",
         "type": "object"
       },
+      "ManualHoldingOut": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "asset_class": {
+            "description": "cash, property or 'unclassified'.",
+            "title": "Asset Class",
+            "type": "string"
+          },
+          "valuation_date": {
+            "format": "date",
+            "title": "Valuation Date",
+            "type": "string"
+          },
+          "value_base": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null without an exchange rate.",
+            "title": "Value Base"
+          }
+        },
+        "required": [
+          "account_id",
+          "value_base",
+          "valuation_date",
+          "asset_class"
+        ],
+        "title": "ManualHoldingOut",
+        "type": "object"
+      },
       "MappedInstrumentOut": {
         "description": "A name, symbol or ISIN in this file that resolved to an instrument.",
         "properties": {
@@ -3298,6 +3413,231 @@
           "merged"
         ],
         "title": "MergeResultOut",
+        "type": "object"
+      },
+      "MergedCashOut": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Account Ids",
+            "type": "array"
+          },
+          "amount": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "amount_base": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null without an exchange rate.",
+            "title": "Amount Base"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount",
+          "amount_base",
+          "account_ids"
+        ],
+        "title": "MergedCashOut",
+        "type": "object"
+      },
+      "MergedHoldingOut": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/HoldingAccountOut"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "allocation_guessed": {
+            "title": "Allocation Guessed",
+            "type": "boolean"
+          },
+          "book_cost_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Book Cost Base",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "gain_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Gain Base",
+            "type": "string"
+          },
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "isin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Isin"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date"
+          },
+          "quantity": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "value_base": {
+            "description": "Book cost when there's no price (estimated).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Value Base",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "name",
+          "isin",
+          "currency",
+          "quantity",
+          "price",
+          "price_date",
+          "value_base",
+          "book_cost_base",
+          "gain_base",
+          "estimated",
+          "allocation_guessed",
+          "accounts"
+        ],
+        "title": "MergedHoldingOut",
+        "type": "object"
+      },
+      "MergedHoldingsOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "cash": {
+            "items": {
+              "$ref": "#/components/schemas/MergedCashOut"
+            },
+            "title": "Cash",
+            "type": "array"
+          },
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "holdings": {
+            "items": {
+              "$ref": "#/components/schemas/MergedHoldingOut"
+            },
+            "title": "Holdings",
+            "type": "array"
+          },
+          "manual": {
+            "items": {
+              "$ref": "#/components/schemas/ManualHoldingOut"
+            },
+            "title": "Manual",
+            "type": "array"
+          },
+          "total_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Total Base",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "base_currency",
+          "total_base",
+          "estimated",
+          "holdings",
+          "cash",
+          "manual"
+        ],
+        "title": "MergedHoldingsOut",
         "type": "object"
       },
       "OidcProvider": {
@@ -3579,6 +3919,100 @@
           }
         },
         "title": "PersonUpdate",
+        "type": "object"
+      },
+      "PortfolioAllocationOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "asset_class": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSliceOut"
+            },
+            "title": "Asset Class",
+            "type": "array"
+          },
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "currency": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSliceOut"
+            },
+            "title": "Currency",
+            "type": "array"
+          },
+          "estimated": {
+            "description": "Some value used a trade price, book cost or no FX.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "guessed_base": {
+            "description": "Value in instruments whose asset-class split was guessed (ADR 0009).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Guessed Base",
+            "type": "string"
+          },
+          "owner": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSliceOut"
+            },
+            "title": "Owner",
+            "type": "array"
+          },
+          "property_excluded_base": {
+            "description": "Value of property accounts left out (include_property=false).",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Property Excluded Base",
+            "type": "string"
+          },
+          "provider": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSliceOut"
+            },
+            "title": "Provider",
+            "type": "array"
+          },
+          "total_base": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Total Base",
+            "type": "string"
+          },
+          "wrapper": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationSliceOut"
+            },
+            "title": "Wrapper",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "base_currency",
+          "total_base",
+          "estimated",
+          "guessed_base",
+          "property_excluded_base",
+          "asset_class",
+          "wrapper",
+          "owner",
+          "provider",
+          "currency"
+        ],
+        "title": "PortfolioAllocationOut",
         "type": "object"
       },
       "PortfolioReturnsOut": {
@@ -8767,6 +9201,124 @@
         "summary": "Solve",
         "tags": [
           "planner"
+        ]
+      }
+    },
+    "/api/portfolio/allocation": {
+      "get": {
+        "description": "Today's value of the selected accounts (all by default) broken down by asset class,\nwrapper, owner, provider and currency (ADR 0011). Property is left out unless asked for.",
+        "operationId": "portfolio_allocation_api_portfolio_allocation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_property",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Property",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioAllocationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Portfolio Allocation",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/portfolio/holdings": {
+      "get": {
+        "description": "Today's holdings of the selected accounts (all by default) merged by instrument, cash by\ncurrency, and manual accounts' latest valuations (ADR 0011).",
+        "operationId": "portfolio_holdings_api_portfolio_holdings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MergedHoldingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Portfolio Holdings",
+        "tags": [
+          "ledger"
         ]
       }
     },

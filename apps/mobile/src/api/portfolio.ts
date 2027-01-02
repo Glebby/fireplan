@@ -39,6 +39,9 @@ export const portfolioKeys = {
   series: (accountIds: string[], start?: string) =>
     ["ledger", "series", accountIds.join(","), start ?? ""] as const,
   returns: (accountIds: string[]) => ["ledger", "returns", accountIds.join(",")] as const,
+  allocation: (accountIds: string[], includeProperty: boolean) =>
+    ["ledger", "allocation", accountIds.join(","), includeProperty] as const,
+  mergedHoldings: (accountIds: string[]) => ["ledger", "merged-holdings", accountIds.join(",")] as const,
   jobRuns: ["jobs", "runs"] as const,
   imports: ["imports"] as const,
   importPreview: (id: string) => ["imports", id] as const,
@@ -523,6 +526,38 @@ export function usePortfolioReturns(accountIds?: string[]) {
     queryFn: () =>
       unwrap(
         api.GET("/api/portfolio/returns", {
+          params: { query: accountIds ? { account_id: accountIds } : {} },
+        }),
+      ),
+    enabled: accountIds === undefined || accountIds.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Today's breakdowns; same `accountIds` convention as usePortfolioSeries. */
+export function usePortfolioAllocation(accountIds: string[] | undefined, includeProperty: boolean) {
+  return useQuery({
+    queryKey: portfolioKeys.allocation(accountIds ?? ["all"], includeProperty),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/portfolio/allocation", {
+          params: {
+            query: { ...(accountIds ? { account_id: accountIds } : {}), include_property: includeProperty },
+          },
+        }),
+      ),
+    enabled: accountIds === undefined || accountIds.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Holdings merged across the selected accounts; same `accountIds` convention. */
+export function useMergedHoldings(accountIds: string[] | undefined) {
+  return useQuery({
+    queryKey: portfolioKeys.mergedHoldings(accountIds ?? ["all"]),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/portfolio/holdings", {
           params: { query: accountIds ? { account_id: accountIds } : {} },
         }),
       ),
