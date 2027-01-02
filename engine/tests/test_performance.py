@@ -59,13 +59,26 @@ def test_a_partial_withdrawal_counts_at_the_end_of_the_day() -> None:
     assert time_weighted([1000.0, 520.0], [0.0, -500.0]) == pytest.approx(0.02)
 
 
-def test_a_zero_value_without_an_exit_is_a_gap_not_a_loss() -> None:
+def test_a_flagged_zero_value_is_a_gap_not_a_loss() -> None:
     # Day 2 has no value (e.g. no exchange rate): bridged, day 3 links to day 1.
     values = [1000.0, 1010.0, 0.0, 1030.0]
     flows = [0.0, 0.0, 0.0, 0.0]
-    assert time_weighted(values, flows) == pytest.approx(0.03)
+    gaps = [False, False, True, False]
+    assert time_weighted(values, flows, gaps=gaps) == pytest.approx(0.03)
     # Money paid in during the gap still counts.
-    assert time_weighted([1000.0, 0.0, 1600.0], [0.0, 500.0, 0.0]) == pytest.approx(1600 / 1500 - 1)
+    bridged = time_weighted([1000.0, 0.0, 1600.0], [0.0, 500.0, 0.0], gaps=[False, True, False])
+    assert bridged == pytest.approx(1600 / 1500 - 1)
+
+
+def test_an_unflagged_fall_to_zero_is_a_real_loss() -> None:
+    values = [10_000.0, 11_000.0, 0.0, 0.0]
+    assert time_weighted(values, [0.0] * 4) == pytest.approx(-1.0)
+
+
+def test_a_small_refunding_after_a_full_exit_counts() -> None:
+    values = [500_000.0, 0.0, 400.0, 800.0]
+    flows = [0.0, -500_000.0, 400.0, 0.0]
+    assert time_weighted(values, flows) == pytest.approx(1.0)
 
 
 def test_dust_doesnt_blow_up_the_chain() -> None:

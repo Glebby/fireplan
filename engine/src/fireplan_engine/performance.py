@@ -13,8 +13,9 @@ Conventions (ADR 0010):
 - Days whose opening capital is below ``min_capital`` or ``RELATIVE_FLOOR`` of the highest value
   so far are skipped: nothing (or only dust) was invested, so there's no return to link. This
   stops dust left after a withdrawal, or a placeholder valuation, from blowing up the chain.
-- A day valued at exactly 0 without money leaving is a gap in the data (for example, no exchange
-  rate yet), not a total loss: it's bridged, and the next valued day links to the last one.
+- A day flagged in ``gaps`` (its value may be missing, e.g. no exchange rate yet) and valued at
+  exactly 0 without money leaving is bridged: the next valued day links to the last one. An
+  unflagged 0 is a real loss. After a full exit the floor resets, so a small re-funding counts.
 - A negative value (an overdrawn account) makes the TWR undefined: None.
 """
 
@@ -41,11 +42,18 @@ class Returns:
 
 
 def time_weighted(
-    values: Sequence[float], flows: Sequence[float], *, min_capital: float = MIN_CAPITAL
+    values: Sequence[float],
+    flows: Sequence[float],
+    *,
+    gaps: Sequence[bool] | None = None,
+    min_capital: float = MIN_CAPITAL,
 ) -> float | None:
     """Cumulative time-weighted return over the series (0.1 = +10 %). None when no day had
-    capital invested, a value was negative, or the result isn't a usable number."""
+    capital invested, a value was negative, or the result isn't a usable number. ``gaps`` marks
+    days whose value may be missing (estimated); only those are bridged when valued at 0."""
     _check(values, flows)
+    if gaps is not None and len(gaps) != len(values):
+        raise ValueError("gaps must have the same length as values")
     if not values:
         return None
     growth = 1.0
@@ -60,16 +68,19 @@ def time_weighted(
         if value < 0:
             return None
         if capital < max(min_capital, RELATIVE_FLOOR * peak):
+            if capital < min_capital:
+                peak = 0.0  # fully out: a later re-funding starts a fresh scale
             prev, pending = value, 0.0
             peak = max(peak, value)
             continue
-        if value == 0 and money_out == 0:
+        if value == 0 and money_out == 0 and gaps is not None and gaps[t]:
             pending += money_in  # gap: bridge to the next valued day
             continue
         growth *= (value - money_out) / capital
         linked = True
         prev, pending = value, 0.0
-        peak = max(peak, value)
+        # Fully out at the close: a later re-funding starts a fresh scale.
+        peak = 0.0 if value < min_capital else max(peak, value)
     if not linked or not math.isfinite(growth):
         return None
     return growth - 1.0
@@ -141,7 +152,11 @@ def xirr(
 
 
 def period_returns(
-    values: Sequence[float], flows: Sequence[float], *, min_capital: float = MIN_CAPITAL
+    values: Sequence[float],
+    flows: Sequence[float],
+    *,
+    gaps: Sequence[bool] | None = None,
+    min_capital: float = MIN_CAPITAL,
 ) -> Returns:
     """TWR and money-weighted return over a daily series. Periods longer than a year (366 days)
     are annualised; shorter ones are reported as the return over the period, because
@@ -151,7 +166,7 @@ def period_returns(
     if days <= 0:
         return Returns(None, None, annualised=False)
     annualised = days > 366
-    twr = time_weighted(values, flows, min_capital=min_capital)
+    twr = time_weighted(values, flows, gaps=gaps, min_capital=min_capital)
     cashflows = money_weighted_flows(values, flows)
     mwr = xirr(cashflows, period_days=DAYS_PER_YEAR if annualised else float(days))
     if twr is not None and annualised:

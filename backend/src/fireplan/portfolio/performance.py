@@ -130,7 +130,8 @@ def returns_for(totals: Sequence[DayTotal]) -> list[PeriodResult]:
         values = [float(base_value)] + [float(t.value) for t in window]
         contribs = [base_contrib] + [t.net_contributions for t in window]
         flows = [0.0] + [float(contribs[i] - contribs[i - 1]) for i in range(1, len(contribs))]
-        r = period_returns(values, flows)
+        gaps = [False] + [t.estimated for t in window]
+        r = period_returns(values, flows, gaps=gaps)
         net_flows = contribs[-1] - base_contrib
         end_value = totals[-1].value
         out.append(

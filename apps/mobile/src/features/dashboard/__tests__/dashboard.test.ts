@@ -122,6 +122,12 @@ describe("series helpers", () => {
     expect(-below * step).toBeCloseTo(axis.offset);
     expect(above * step).toBeGreaterThanOrEqual(2_000);
     expect(axisSections({ offset: 800, span: 200 })).toEqual({ step: 50, above: 4, below: 0 });
+    // Data that tops out at zero still gets a section above the axis.
+    for (const data of [[0, -1_000], [-1_000, -1_000], [-250, -1_000]]) {
+      const s = axisSections(axisBounds(data));
+      expect(s.above).toBeGreaterThanOrEqual(1);
+      expect(s.above + s.below).toBe(4);
+    }
   });
 
   it("formats compact axis amounts", () => {

@@ -116,6 +116,8 @@ export function axisBounds(values: number[], sections = 4): AxisBounds {
   let hi = Math.max(...finite);
   if (lo >= 0 && lo < (hi - lo) * 0.5) lo = 0; // near zero: show the baseline
   if (hi === lo) hi = lo === 0 ? 1 : lo + Math.abs(lo) * 0.1;
+  // Keep at least one section above zero, so the chart always has a top half to draw.
+  if (hi <= 0) hi = (hi - lo) * 0.1;
   let step = niceStep((hi - lo) / sections);
   let offset = Math.floor(lo / step) * step;
   // Rounding the bottom down can push the top out of range: widen the step until it fits.

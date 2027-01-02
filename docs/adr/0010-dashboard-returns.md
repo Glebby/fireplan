@@ -28,9 +28,10 @@ flows.
   −100 %).
 - **Skipped and bridged days:** days whose opening capital is below 1 unit of the base currency
   or 0.1 % of the highest value so far are skipped: nothing, or only dust, was invested (this
-  stops dust plus a dividend, or a £1 placeholder valuation, from blowing up the chain). A day
-  valued at exactly 0 without money leaving is a data gap (e.g. no exchange rate yet) and is
-  bridged: the next valued day links to the last one. Manual accounts count their first value
+  stops dust plus a dividend, or a £1 placeholder valuation, from blowing up the chain). After
+  a full exit (under 1 unit left) the floor resets, so a small re-funding counts. An *estimated*
+  day valued at exactly 0 without money leaving is a data gap (e.g. no exchange rate yet) and is
+  bridged: the next valued day links to the last one. An unestimated 0 is a real loss. Manual accounts count their first value
   that converts to the base currency as the opening contribution, so a rate arriving isn't growth.
 - **Negative values** (an overdrawn account) make the TWR undefined: null.
 - **TWR:** daily returns chain-linked.
