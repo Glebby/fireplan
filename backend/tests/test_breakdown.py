@@ -299,6 +299,28 @@ async def test_old_gaps_dont_make_today_estimated(client: AsyncClient, login_as:
     assert row["book_cost_base"] is None and row["gain_base"] is None
     assert row["price"] == "100"
 
+    # Sold out and bought again in GBP: the new holding's cost is known.
+    await add_tx(
+        client,
+        account["id"],
+        type="sell",
+        instrument_id=vwrl["id"],
+        quantity="-2",
+        amount="200",
+        trade_date="2025-01-03",
+    )
+    await add_tx(
+        client,
+        account["id"],
+        type="buy",
+        instrument_id=vwrl["id"],
+        quantity="3",
+        amount="-300",
+        trade_date="2025-01-04",
+    )
+    [row] = (await client.get("/api/portfolio/holdings")).json()["holdings"]
+    assert (row["book_cost_base"], row["gain_base"]) == ("300", "0")
+
 
 async def test_unpriced_holding_uses_book_cost(client: AsyncClient, login_as: LoginAs) -> None:
     await login_as(client)

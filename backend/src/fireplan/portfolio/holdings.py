@@ -103,6 +103,8 @@ class PriceBook:
 class Position:
     quantity: Decimal = ZERO
     cost_base: Decimal = ZERO
+    # False after a buy whose cost couldn't be converted to the base currency (no rate).
+    cost_known: bool = True
 
 
 @dataclass
@@ -168,8 +170,7 @@ def apply(state: LedgerState, tx: TxRow, valuer: Valuer) -> None:
             cost = _incoming_cost(tx, valuer)
             if cost is None:
                 state.missing.add(f"fx:{tx.currency}")
-                # This position's book cost is now incomplete (it counted the cost as 0).
-                state.missing.add(f"cost:{tx.instrument_id}")
+                pos.cost_known = False  # counted as 0, so the book cost is incomplete
                 cost = ZERO
             # A split adds units at no cost; buys/transfers in add their cost.
             pos.cost_base += cost if tx.type is not TransactionType.SPLIT else ZERO
@@ -180,6 +181,7 @@ def apply(state: LedgerState, tx: TxRow, valuer: Valuer) -> None:
         pos.quantity += qty
         if pos.quantity <= 0:
             pos.cost_base = ZERO
+            pos.cost_known = True  # sold out: a new holding starts from a clean cost
 
     if tx.type in EXTERNAL_FLOW_TYPES:
         flow = _flow_value(tx, valuer)

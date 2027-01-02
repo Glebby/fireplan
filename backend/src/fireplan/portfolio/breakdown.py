@@ -103,7 +103,7 @@ def account_today(ledger: HouseholdLedger, account: Account, on: date) -> Accoun
                 book_cost_base=pos.cost_base,
                 priced=priced,
                 estimated=est,
-                cost_known=f"cost:{iid}" not in state.missing,
+                cost_known=pos.cost_known,
             )
         )
     for currency, amount in sorted(state.cash.items()):
