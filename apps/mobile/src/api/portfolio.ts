@@ -42,6 +42,7 @@ export const portfolioKeys = {
   allocation: (accountIds: string[], includeProperty: boolean) =>
     ["ledger", "allocation", accountIds.join(","), includeProperty] as const,
   mergedHoldings: (accountIds: string[]) => ["ledger", "merged-holdings", accountIds.join(",")] as const,
+  income: (accountIds: string[]) => ["ledger", "income", accountIds.join(",")] as const,
   jobRuns: ["jobs", "runs"] as const,
   imports: ["imports"] as const,
   importPreview: (id: string) => ["imports", id] as const,
@@ -558,6 +559,21 @@ export function useMergedHoldings(accountIds: string[] | undefined) {
     queryFn: () =>
       unwrap(
         api.GET("/api/portfolio/holdings", {
+          params: { query: accountIds ? { account_id: accountIds } : {} },
+        }),
+      ),
+    enabled: accountIds === undefined || accountIds.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Dividends and interest by month; same `accountIds` convention as usePortfolioSeries. */
+export function usePortfolioIncome(accountIds: string[] | undefined) {
+  return useQuery({
+    queryKey: portfolioKeys.income(accountIds ?? ["all"]),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/portfolio/income", {
           params: { query: accountIds ? { account_id: accountIds } : {} },
         }),
       ),

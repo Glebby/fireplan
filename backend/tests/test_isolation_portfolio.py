@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 from fastapi import FastAPI
 from fireplan.auth.deps import SESSION_COOKIE
 from httpx import AsyncClient
@@ -45,6 +47,9 @@ async def test_portfolio_is_isolated_between_households(
     await client.put(
         f"/api/instruments/{instrument['id']}/prices", json={"price_date": DAY, "close": "101"}
     )
+    # Income this month, so the income endpoint has something to leak.
+    await add_tx(client, account["id"], type="interest", amount="1", trade_date=str(date.today()))
+    assert (await client.get("/api/portfolio/income")).json()["months"][-1]["total"] == "1"
     await jobs.run_pending()  # my revaluation (job run + daily valuations)
 
     _, _, token = await create_foreign_household(db)
@@ -67,6 +72,9 @@ async def test_portfolio_is_isolated_between_households(
         assert series.json()["points"] == []
         assert (await intruder.get("/api/portfolio/returns")).json()["periods"] == []
         for params in ({}, {"account_id": [account["id"], manual["id"]]}):
+            income = (await intruder.get("/api/portfolio/income", params=params)).json()
+            assert income["trailing_12m_total"] == "0", params
+            assert all(m["total"] == "0" for m in income["months"]), params
             alloc = (await intruder.get("/api/portfolio/allocation", params=params)).json()
             assert alloc["total_base"] == "0" and alloc["asset_class"] == [], params
             merged = (await intruder.get("/api/portfolio/holdings", params=params)).json()
@@ -198,7 +206,8 @@ async def test_portfolio_is_isolated_between_households(
     mine = (await client.get(f"/api/accounts/{account['id']}")).json()
     assert mine["name"] == "Test ISA" and [t["name"] for t in mine["tags"]] == ["Mine"]
     assert mine["provider"]["name"] == "Example Broker"
-    assert (await client.get(f"/api/accounts/{account['id']}/transactions")).json()["total"] == 1
+    # The buy and this month's interest.
+    assert (await client.get(f"/api/accounts/{account['id']}/transactions")).json()["total"] == 2
     prices = (await client.get(f"/api/instruments/{instrument['id']}/prices")).json()
     assert [p["close"] for p in prices] == ["101"]
     assert len((await client.get("/api/jobs/runs")).json()) == 1

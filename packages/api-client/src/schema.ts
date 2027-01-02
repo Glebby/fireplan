@@ -1056,6 +1056,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio/income": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Income
+         * @description Dividends and interest of the selected accounts (all by default) by month: the last 12
+         *     full months and the current month, in the base currency at each payment's date.
+         */
+        get: operations["portfolio_income_api_portfolio_income_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio/returns": {
         parameters: {
             query?: never;
@@ -2286,6 +2307,30 @@ export interface components {
          * @enum {string}
          */
         ImportStatus: "staged" | "committed" | "undone";
+        /** IncomeMonthOut */
+        IncomeMonthOut: {
+            /**
+             * Dividends
+             * @example 1234.56
+             */
+            dividends: string;
+            /**
+             * Interest
+             * @example 1234.56
+             */
+            interest: string;
+            /**
+             * Month
+             * Format: date
+             * @description First day of the month.
+             */
+            month: string;
+            /**
+             * Total
+             * @example 1234.56
+             */
+            total: string;
+        };
         /**
          * IncomeRowOut
          * @description Annual flows of the deterministic projection at the solved plan (today's money).
@@ -2995,6 +3040,42 @@ export interface components {
             total_base: string;
             /** Wrapper */
             wrapper: components["schemas"]["AllocationSliceOut"][];
+        };
+        /** PortfolioIncomeOut */
+        PortfolioIncomeOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Base Currency */
+            base_currency: string;
+            /**
+             * Months
+             * @description The last 12 full months, then the current month to date; oldest first.
+             */
+            months: components["schemas"]["IncomeMonthOut"][];
+            /**
+             * Trailing 12M Dividends
+             * @description Over the 12 full months.
+             * @example 1234.56
+             */
+            trailing_12m_dividends: string;
+            /**
+             * Trailing 12M Interest
+             * @example 1234.56
+             */
+            trailing_12m_interest: string;
+            /**
+             * Trailing 12M Total
+             * @example 1234.56
+             */
+            trailing_12m_total: string;
+            /**
+             * Unconverted
+             * @description Income transactions left out: no exchange rate on or before their date.
+             */
+            unconverted: number;
         };
         /** PortfolioReturnsOut */
         PortfolioReturnsOut: {
@@ -6439,6 +6520,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergedHoldingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_income_api_portfolio_income_get: {
+        parameters: {
+            query?: {
+                account_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioIncomeOut"];
                 };
             };
             /** @description Validation Error */
