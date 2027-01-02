@@ -15,7 +15,8 @@ If there are ambiguities or few variants of a solution, stop and ask the user.
   M2 implementation decisions are in `docs/adr/0006-ledger-conventions.md`; M3 engine conventions in
   `docs/adr/0007-planner-engine.md`; M4 in `docs/adr/0008-broker-imports-and-cash-tracking.md` and
   `docs/adr/0009-instrument-lookup.md` (online instrument lookup). M5 is split into #40–#43;
-  dashboard returns and charts follow `docs/adr/0010-dashboard-returns.md`.
+  dashboard returns and charts follow `docs/adr/0010-dashboard-returns.md`, allocation and
+  merged holdings `docs/adr/0011-allocation-and-merged-holdings.md`.
 - `docs/development.md`: setup, checks, migrations, API client generation.
 - Decisions were made in a design session with the user. Don't relitigate them; raise concerns
   explicitly. v2 features each get their own design ("grill") session before building.

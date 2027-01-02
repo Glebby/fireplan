@@ -59,6 +59,12 @@ export type SeriesPoint = Schemas["SeriesPointOut"];
 export type PortfolioReturns = Schemas["PortfolioReturnsOut"];
 export type PeriodReturn = Schemas["PeriodReturnOut"];
 export type ReturnPeriod = Schemas["Period"];
+export type PortfolioAllocation = Schemas["PortfolioAllocationOut"];
+export type AllocationSlice = Schemas["AllocationSliceOut"];
+export type MergedHoldings = Schemas["MergedHoldingsOut"];
+export type MergedHolding = Schemas["MergedHoldingOut"];
+export type MergedCash = Schemas["MergedCashOut"];
+export type ManualHolding = Schemas["ManualHoldingOut"];
 export type JobRun = Schemas["JobRunOut"];
 
 // Corporate actions

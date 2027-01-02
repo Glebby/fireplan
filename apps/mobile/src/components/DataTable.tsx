@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { useState, type ReactNode } from "react";
+import { ScrollView, Text, View, type LayoutChangeEvent } from "react-native";
 
 import { cn } from "@/lib/cn";
 
@@ -31,11 +31,16 @@ export function DataTable<Row>({
   empty = "Nothing here yet.",
   rowClassName,
 }: DataTableProps<Row>) {
+  // The visible width: inside a horizontal ScrollView nothing constrains the content, so a long
+  // cell would otherwise widen its flexible column instead of wrapping. Pinning the table to
+  // max(visible width, minWidth) makes flexible columns share what's left and wrap.
+  const [visible, setVisible] = useState(0);
+  const onLayout = (e: LayoutChangeEvent) => setVisible(Math.floor(e.nativeEvent.layout.width));
   const cellStyle = (c: Column<Row>) =>
     c.width ? { width: c.width } : { flex: 1, minWidth: 80 };
   return (
-    <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }}>
-      <View style={{ minWidth, flexGrow: 1 }}>
+    <ScrollView horizontal contentContainerStyle={{ flexGrow: 1 }} onLayout={onLayout}>
+      <View style={visible > 0 ? { width: Math.max(visible, minWidth) } : { minWidth, flexGrow: 1 }}>
         <View className="flex-row border-b border-slate-200 pb-2">
           {columns.map((c) => (
             <View key={c.key} style={cellStyle(c)} className="px-2">

@@ -20,8 +20,9 @@ test("the dashboard shows the household's portfolio", async ({ page }) => {
   // The demo's valuations are calculated when it is seeded: a total in pounds, not a placeholder.
   await expect(page.getByText(/^£\d{1,3}(,\d{3})+\.\d{2}$/).first()).toBeVisible();
 
+  // The Accounts table comes first; manual accounts are also linked from Holdings further down.
   for (const name of DEMO_ACCOUNTS) {
-    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name, exact: true }).first()).toBeVisible();
   }
 
   // No worker runs in the e2e tests.
@@ -70,6 +71,42 @@ test("the selection narrows the dashboard to matching accounts", async ({ page }
   await page.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(page.getByText("All 8 accounts.", { exact: false })).toBeVisible();
   await expect(page.getByRole("link", { name: "Alex ISA", exact: true })).toBeVisible();
+});
+
+test("the allocation splits the portfolio different ways", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Allocation", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Allocation chart")).toBeVisible();
+  // Asset classes by default; workplace pensions aren't broken down.
+  await expect(page.getByLabel(/^Global equity \(developed\): \d+\.\d%$/)).toBeVisible();
+  await expect(page.getByLabel(/^Not broken down: \d+\.\d%$/)).toBeVisible();
+  // The home is left out until asked for.
+  await expect(page.getByText(/^Leaves out £[\d,]+ of property\.$/)).toBeVisible();
+  await expect(page.getByLabel(/^Property: /)).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Include property" }).click();
+  await expect(page.getByLabel(/^Property: \d+\.\d%$/)).toBeVisible();
+
+  const splitBy = page.getByRole("radiogroup", { name: "Split by" });
+  await splitBy.getByRole("radio", { name: "Owner" }).click();
+  await expect(page.getByLabel(/^Joint: \d+\.\d%$/)).toBeVisible();
+  await expect(page.getByLabel(/^Sam Example: \d+\.\d%$/)).toBeVisible();
+  await splitBy.getByRole("radio", { name: "Wrapper" }).click();
+  await expect(page.getByLabel(/^SIPP: \d+\.\d%$/)).toBeVisible();
+});
+
+test("holdings are merged across accounts", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Holdings", exact: true })).toBeVisible();
+  await expect(page.getByText("Vanguard FTSE All-World UCITS ETF (USD) Acc", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/^Cash \(GBP\)$/)).toBeVisible();
+  // Manual accounts are listed with their latest valuation and link to the account.
+  await expect(page.getByRole("link", { name: "Alex workplace pension", exact: true })).toHaveCount(2); // also in Accounts
+  await expect(page.getByText("Book cost", { exact: true })).toBeVisible();
+
+  // The selection narrows the holdings too.
+  await page.getByRole("toolbar", { name: "Accounts" }).getByRole("button", { name: "Home", exact: true }).click();
+  await expect(page.getByText(/^Property · valued /)).toBeVisible();
+  await expect(page.getByText(/^Cash \(GBP\)$/)).toBeHidden();
 });
 
 test("an account opens from the dashboard", async ({ page }) => {

@@ -66,6 +66,12 @@ async def test_portfolio_is_isolated_between_households(
         series = await intruder.get("/api/portfolio/series", params={"account_id": account["id"]})
         assert series.json()["points"] == []
         assert (await intruder.get("/api/portfolio/returns")).json()["periods"] == []
+        for params in ({}, {"account_id": [account["id"], manual["id"]]}):
+            alloc = (await intruder.get("/api/portfolio/allocation", params=params)).json()
+            assert alloc["total_base"] == "0" and alloc["asset_class"] == [], params
+            merged = (await intruder.get("/api/portfolio/holdings", params=params)).json()
+            assert merged["holdings"] == [] and merged["manual"] == [], params
+            assert merged["cash"] == [] and merged["total_base"] == "0", params
         returns = await intruder.get("/api/portfolio/returns", params={"account_id": account["id"]})
         assert returns.status_code == 200 and returns.json()["periods"] == []
 

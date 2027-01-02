@@ -1014,6 +1014,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/portfolio/allocation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Allocation
+         * @description Today's value of the selected accounts (all by default) broken down by asset class,
+         *     wrapper, owner, provider and currency (ADR 0011). Property is left out unless asked for.
+         */
+        get: operations["portfolio_allocation_api_portfolio_allocation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/portfolio/holdings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio Holdings
+         * @description Today's holdings of the selected accounts (all by default) merged by instrument, cash by
+         *     currency, and manual accounts' latest valuations (ADR 0011).
+         */
+        get: operations["portfolio_holdings_api_portfolio_holdings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/portfolio/returns": {
         parameters: {
             query?: never;
@@ -1464,6 +1506,24 @@ export interface components {
              */
             weight: string;
         };
+        /** AllocationSliceOut */
+        AllocationSliceOut: {
+            /**
+             * Key
+             * @description asset_class: an AssetClass or 'unclassified'; wrapper: a Wrapper; owner: a person id or 'joint'; provider: a provider id or 'none'; currency: a currency code (GBX counts as GBP).
+             */
+            key: string;
+            /**
+             * Share
+             * @description Fraction of the total; null if it isn't > 0.
+             */
+            share: string | null;
+            /**
+             * Value Base
+             * @example 1234.56
+             */
+            value_base: string;
+        };
         /**
          * AnchorIn
          * @description A point in time: a date, a person's age, retirement, State Pension age or pension access.
@@ -1866,6 +1926,24 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldingAccountOut */
+        HoldingAccountOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Quantity
+             * @example 1234.56
+             */
+            quantity: string;
+            /**
+             * Value Base
+             * @example 1234.56
+             */
+            value_base: string;
         };
         /** HoldingOut */
         HoldingOut: {
@@ -2541,6 +2619,29 @@ export interface components {
             /** Ticker */
             ticker: string;
         };
+        /** ManualHoldingOut */
+        ManualHoldingOut: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Asset Class
+             * @description cash, property or 'unclassified'.
+             */
+            asset_class: string;
+            /**
+             * Valuation Date
+             * Format: date
+             */
+            valuation_date: string;
+            /**
+             * Value Base
+             * @description null without an exchange rate.
+             */
+            value_base: string | null;
+        };
         /**
          * MappedInstrumentOut
          * @description A name, symbol or ISIN in this file that resolved to an instrument.
@@ -2635,6 +2736,94 @@ export interface components {
         /** MergeResultOut */
         MergeResultOut: {
             merged: components["schemas"]["MergePreviewOut"];
+        };
+        /** MergedCashOut */
+        MergedCashOut: {
+            /** Account Ids */
+            account_ids: string[];
+            /**
+             * Amount
+             * @example 1234.56
+             */
+            amount: string;
+            /**
+             * Amount Base
+             * @description null without an exchange rate.
+             */
+            amount_base: string | null;
+            /** Currency */
+            currency: string;
+        };
+        /** MergedHoldingOut */
+        MergedHoldingOut: {
+            /** Accounts */
+            accounts: components["schemas"]["HoldingAccountOut"][];
+            /** Allocation Guessed */
+            allocation_guessed: boolean;
+            /**
+             * Book Cost Base
+             * @description null when a buy's cost couldn't be converted (no exchange rate).
+             */
+            book_cost_base: string | null;
+            /** Currency */
+            currency: string;
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Gain Base
+             * @description null when valued at book cost or the book cost isn't known.
+             */
+            gain_base: string | null;
+            /**
+             * Instrument Id
+             * Format: uuid
+             */
+            instrument_id: string;
+            /** Isin */
+            isin: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Price
+             * @description null when the value fell back to book cost (no price or no exchange rate).
+             */
+            price: string | null;
+            /** Price Date */
+            price_date: string | null;
+            /**
+             * Quantity
+             * @example 1234.56
+             */
+            quantity: string;
+            /**
+             * Value Base
+             * @description Book cost when there's no price or exchange rate (estimated).
+             * @example 1234.56
+             */
+            value_base: string;
+        };
+        /** MergedHoldingsOut */
+        MergedHoldingsOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Base Currency */
+            base_currency: string;
+            /** Cash */
+            cash: components["schemas"]["MergedCashOut"][];
+            /** Estimated */
+            estimated: boolean;
+            /** Holdings */
+            holdings: components["schemas"]["MergedHoldingOut"][];
+            /** Manual */
+            manual: components["schemas"]["ManualHoldingOut"][];
+            /**
+             * Total Base
+             * @example 1234.56
+             */
+            total_base: string;
         };
         /** OidcProvider */
         OidcProvider: {
@@ -2764,6 +2953,48 @@ export interface components {
             /** Name */
             name?: string | null;
             tax_region?: components["schemas"]["TaxRegion"] | null;
+        };
+        /** PortfolioAllocationOut */
+        PortfolioAllocationOut: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Asset Class */
+            asset_class: components["schemas"]["AllocationSliceOut"][];
+            /** Base Currency */
+            base_currency: string;
+            /** Currency */
+            currency: components["schemas"]["AllocationSliceOut"][];
+            /**
+             * Estimated
+             * @description Some value used a trade price, book cost or no FX.
+             */
+            estimated: boolean;
+            /**
+             * Guessed Base
+             * @description Value in instruments whose asset-class split was guessed (ADR 0009).
+             * @example 1234.56
+             */
+            guessed_base: string;
+            /** Owner */
+            owner: components["schemas"]["AllocationSliceOut"][];
+            /**
+             * Property Excluded Base
+             * @description Value of property accounts left out (include_property=false).
+             * @example 1234.56
+             */
+            property_excluded_base: string;
+            /** Provider */
+            provider: components["schemas"]["AllocationSliceOut"][];
+            /**
+             * Total Base
+             * @example 1234.56
+             */
+            total_base: string;
+            /** Wrapper */
+            wrapper: components["schemas"]["AllocationSliceOut"][];
         };
         /** PortfolioReturnsOut */
         PortfolioReturnsOut: {
@@ -6155,6 +6386,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    portfolio_allocation_api_portfolio_allocation_get: {
+        parameters: {
+            query?: {
+                account_id?: string[] | null;
+                include_property?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortfolioAllocationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    portfolio_holdings_api_portfolio_holdings_get: {
+        parameters: {
+            query?: {
+                account_id?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergedHoldingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
