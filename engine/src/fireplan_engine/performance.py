@@ -82,7 +82,8 @@ def time_weighted(
             prev, pending = value, 0.0
             peak = max(peak, value)
             continue
-        if value == 0 and money_out == 0 and gaps is not None and gaps[t]:
+        # value < 0 returned above, so value <= 0 means exactly 0; flow >= 0 means no money out.
+        if value <= 0.0 and flow >= 0.0 and gaps is not None and gaps[t]:
             pending += money_in  # gap: bridge to the next valued day
             continue
         growth *= (value - money_out) / capital
@@ -139,17 +140,13 @@ def xirr(
     a, b = math.log(1e-6), math.log1p(1e6)
     try:
         fa, fb = npv(a), npv(b)
-        if fa == 0:
-            return math.expm1(a)
-        if fb == 0:
-            return math.expm1(b)
-        if (fa > 0) == (fb > 0):
-            return None
+        if fa * fb > 0:
+            return None  # no sign change: no root in range
         for _ in range(max_iter):
             m = (a + b) / 2
-            fm = npv(m)
-            if fm == 0 or (b - a) / 2 < tol:
+            if (b - a) / 2 < tol:
                 return math.expm1(m)
+            fm = npv(m)
             if (fm > 0) == (fa > 0):
                 a, fa = m, fm
             else:
