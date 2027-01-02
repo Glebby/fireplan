@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any, ClassVar
 
 from sqlalchemy import Select, delete, func, insert, or_, select
@@ -587,6 +588,42 @@ class DailyValuationsRepository:
         if end:
             stmt = stmt.where(DailyValuation.valuation_date <= end)
         return (await self.db.scalars(stmt)).all()
+
+    async def daily_totals(
+        self,
+        *,
+        account_ids: Sequence[uuid.UUID] | None = None,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[tuple[date, Decimal, Decimal, bool]]:
+        """(day, value, net_contributions, any estimated) summed over the selected accounts,
+        aggregated in the database (one row per day rather than per account and day)."""
+        stmt = (
+            select(
+                DailyValuation.valuation_date,
+                func.sum(DailyValuation.value),
+                func.sum(DailyValuation.net_contributions),
+                func.bool_or(DailyValuation.estimated),
+            )
+            .where(DailyValuation.household_id == self.household_id)
+            .group_by(DailyValuation.valuation_date)
+            .order_by(DailyValuation.valuation_date)
+        )
+        if account_ids is not None:
+            stmt = stmt.where(DailyValuation.account_id.in_(account_ids))
+        if start:
+            stmt = stmt.where(DailyValuation.valuation_date >= start)
+        if end:
+            stmt = stmt.where(DailyValuation.valuation_date <= end)
+        return [(d, v, c, bool(e)) for d, v, c, e in (await self.db.execute(stmt)).all()]
+
+    async def currency(self) -> str | None:
+        """Currency of the household's materialised rows (its base currency when last built)."""
+        return await self.db.scalar(
+            select(DailyValuation.currency)
+            .where(DailyValuation.household_id == self.household_id)
+            .limit(1)
+        )
 
     async def replace(self, rows: Sequence[dict[str, Any]]) -> None:
         """Replaces all of the household's rows (bulk insert; rows are plain column dicts)."""

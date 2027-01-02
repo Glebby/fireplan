@@ -278,6 +278,17 @@ def test_manual_series_is_stepwise_in_base_currency() -> None:
     assert all(p.net_contributions == D(80) for p in series)
 
 
+def test_manual_series_opens_when_the_first_rate_arrives() -> None:
+    """Before the currency's first exchange rate the value is unknown; the first converted value
+    is the opening contribution, so the rate arriving isn't counted as growth."""
+    series = manual_series([(date(2025, 1, 1), D(100))], "EUR", valuer(), date(2025, 1, 3))
+    assert [(p.value, p.net_contributions, p.estimated) for p in series] == [
+        (D(0), D(0), True),
+        (D(80), D(80), False),
+        (D(80), D(80), False),
+    ]
+
+
 def test_execution_order_sorts_same_day_trades() -> None:
     """A same-day sale imported after a later repurchase: execution_order fixes the replay."""
     rows = [

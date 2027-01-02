@@ -2,5 +2,10 @@ packages:
   - apps/*
   - packages/*
   - e2e
+packageExtensions:
+  # Its compiled output imports tslib's helpers without declaring the dependency.
+  react-native-gifted-charts:
+    dependencies:
+      tslib: ^2.8.1
 allowBuilds:
   '@parcel/watcher': true

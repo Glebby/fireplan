@@ -36,7 +36,9 @@ export const portfolioKeys = {
   holdings: (accountId: string) => ["ledger", "holdings", accountId] as const,
   valuations: (accountId: string) => ["ledger", "valuations", accountId] as const,
   summary: ["ledger", "summary"] as const,
-  series: (accountIds: string[]) => ["ledger", "series", ...accountIds] as const,
+  series: (accountIds: string[], start?: string) =>
+    ["ledger", "series", accountIds.join(","), start ?? ""] as const,
+  returns: (accountIds: string[]) => ["ledger", "returns", accountIds.join(",")] as const,
   jobRuns: ["jobs", "runs"] as const,
   imports: ["imports"] as const,
   importPreview: (id: string) => ["imports", id] as const,
@@ -496,15 +498,36 @@ export function usePortfolioSummary() {
   });
 }
 
-export function usePortfolioSeries(accountIds: string[] = []) {
+/**
+ * Daily value and net contributions. `accountIds` undefined = all accounts; an empty list
+ * matches nothing, so the request is skipped.
+ */
+export function usePortfolioSeries(accountIds?: string[], start?: string) {
   return useQuery({
-    queryKey: portfolioKeys.series(accountIds),
+    queryKey: portfolioKeys.series(accountIds ?? ["all"], start),
     queryFn: () =>
       unwrap(
         api.GET("/api/portfolio/series", {
-          params: { query: accountIds.length ? { account_id: accountIds } : {} },
+          params: { query: { ...(accountIds ? { account_id: accountIds } : {}), ...(start ? { start } : {}) } },
         }),
       ),
+    enabled: accountIds === undefined || accountIds.length > 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Returns over the standard periods; same `accountIds` convention as usePortfolioSeries. */
+export function usePortfolioReturns(accountIds?: string[]) {
+  return useQuery({
+    queryKey: portfolioKeys.returns(accountIds ?? ["all"]),
+    queryFn: () =>
+      unwrap(
+        api.GET("/api/portfolio/returns", {
+          params: { query: accountIds ? { account_id: accountIds } : {} },
+        }),
+      ),
+    enabled: accountIds === undefined || accountIds.length > 0,
+    placeholderData: keepPreviousData,
   });
 }
 

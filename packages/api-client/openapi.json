@@ -3343,6 +3343,128 @@
         "title": "OnlineRef",
         "type": "object"
       },
+      "Period": {
+        "enum": [
+          "ytd",
+          "1y",
+          "3y",
+          "5y",
+          "all"
+        ],
+        "title": "Period",
+        "type": "string"
+      },
+      "PeriodReturnOut": {
+        "properties": {
+          "annualised": {
+            "description": "Rates are per year (periods over a year) or for the whole period.",
+            "title": "Annualised",
+            "type": "boolean"
+          },
+          "end": {
+            "description": "Last day with valuations.",
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "end_value": {
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "End Value",
+            "type": "string"
+          },
+          "estimated": {
+            "description": "Some daily value in the period used a fallback.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "gain": {
+            "description": "end_value - start_value - net_flows.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Gain",
+            "type": "string"
+          },
+          "mwr": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Money-weighted return (XIRR); null if it has no solution.",
+            "title": "Mwr"
+          },
+          "net_flows": {
+            "description": "Money and units in minus out over the period.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Net Flows",
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period"
+          },
+          "start": {
+            "description": "First day of the period.",
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "start_value": {
+            "description": "Value at the end of the day before `start`.",
+            "examples": [
+              "1234.56"
+            ],
+            "pattern": "^-?\\d+(\\.\\d+)?$",
+            "title": "Start Value",
+            "type": "string"
+          },
+          "twr": {
+            "anyOf": [
+              {
+                "examples": [
+                  "1234.56"
+                ],
+                "pattern": "^-?\\d+(\\.\\d+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time-weighted return (0.05 = 5 %); null if nothing was invested.",
+            "title": "Twr"
+          }
+        },
+        "required": [
+          "period",
+          "start",
+          "end",
+          "start_value",
+          "end_value",
+          "net_flows",
+          "gain",
+          "twr",
+          "mwr",
+          "annualised",
+          "estimated"
+        ],
+        "title": "PeriodReturnOut",
+        "type": "object"
+      },
       "PersonCreate": {
         "properties": {
           "date_of_birth": {
@@ -3457,6 +3579,28 @@
           }
         },
         "title": "PersonUpdate",
+        "type": "object"
+      },
+      "PortfolioReturnsOut": {
+        "properties": {
+          "base_currency": {
+            "title": "Base Currency",
+            "type": "string"
+          },
+          "periods": {
+            "description": "Standard periods the history covers, in ytd, 1y, 3y, 5y, all order.",
+            "items": {
+              "$ref": "#/components/schemas/PeriodReturnOut"
+            },
+            "title": "Periods",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base_currency",
+          "periods"
+        ],
+        "title": "PortfolioReturnsOut",
         "type": "object"
       },
       "PortfolioSeriesOut": {
@@ -8623,6 +8767,60 @@
         "summary": "Solve",
         "tags": [
           "planner"
+        ]
+      }
+    },
+    "/api/portfolio/returns": {
+      "get": {
+        "description": "Time- and money-weighted returns of the selected accounts (all by default) over YTD, 1,\n3 and 5 years and since inception, from the materialised daily valuations (ADR 0010).",
+        "operationId": "portfolio_returns_api_portfolio_returns_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Account Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortfolioReturnsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Portfolio Returns",
+        "tags": [
+          "ledger"
         ]
       }
     },

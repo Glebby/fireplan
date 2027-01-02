@@ -330,12 +330,16 @@ def manual_series(
     valuations: Sequence[tuple[date, Decimal]], currency: str, valuer: Valuer, end: date
 ) -> list[DayValue]:
     """Step-wise between dated valuations. Contributions are unknown for manual accounts, so the
-    first valuation counts as the opening contribution and later changes as growth."""
+    first valuation counts as the opening contribution and later changes as growth.
+
+    Until the currency has an exchange rate (rates carry forward, so that's only before its first
+    one), the value is unknown: 0 and estimated, with no contribution. The first value that
+    converts is the opening contribution, so the rate arriving doesn't look like growth."""
     vals = sorted(valuations)
     if not vals or vals[0][0] > end:
         return []
     out: list[DayValue] = []
-    opening = valuer.to_base(vals[0][1], currency, vals[0][0])
+    opening: Decimal | None = None
     i = 0
     current = vals[0][1]
     for day in _days(vals[0][0], end):
@@ -343,6 +347,8 @@ def manual_series(
             current = vals[i][1]
             i += 1
         value = valuer.to_base(current, currency, day)
+        if opening is None and value is not None:
+            opening = value
         out.append(
             DayValue(day, value if value is not None else ZERO, opening or ZERO, value is None)
         )

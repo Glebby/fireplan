@@ -298,6 +298,25 @@ async def test_summary_and_materialised_series(
     ).json()
     assert [p["value"] for p in only_isa["points"]] == ["1010", "1010"]
 
+    returns = (await client.get("/api/portfolio/returns", params={"account_id": isa["id"]})).json()
+    assert returns["base_currency"] == "GBP"
+    # Four days of history, starting on 1 January: year to date and since inception coincide.
+    ytd, since_start = returns["periods"]
+    assert ytd == {**since_start, "period": "ytd"}
+    assert since_start == {
+        "period": "all",
+        "start": "2025-01-01",
+        "end": "2025-01-04",
+        "start_value": "0",
+        "end_value": "1010",
+        "net_flows": "1000",
+        "gain": "10",
+        "twr": "0.01",
+        "mwr": "0.01",
+        "annualised": False,
+        "estimated": False,
+    }
+
     runs = (await client.get("/api/jobs/runs")).json()
     assert [(r["task"], r["status"]) for r in runs] == [("revalue", "succeeded")]
     assert runs[0]["stats"] == {"accounts": 2, "rows": 7, "estimated_accounts": 0}

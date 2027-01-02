@@ -1,5 +1,6 @@
 import type { JobRun } from "@fireplan/api-client";
 import { router } from "expo-router";
+import { useMemo, useState } from "react";
 import { Text, View } from "react-native";
 
 import { useAccounts, useJobRuns, usePortfolioSummary, useRefreshNow } from "@/api/portfolio";
@@ -17,6 +18,10 @@ import {
   Stat,
 } from "@/components";
 import { accountSubtitle } from "@/features/accounts/describe";
+import { ReturnsCard } from "@/features/dashboard/ReturnsCard";
+import { EMPTY_SELECTION, matches, selectionIds, type Selection } from "@/features/dashboard/selection";
+import { SelectionCard } from "@/features/dashboard/SelectionCard";
+import { ValueChart } from "@/features/dashboard/ValueChart";
 import { useCurrentMe } from "@/features/auth/me-context";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { WRAPPER_LABELS, WRAPPER_ORDER } from "@/lib/labels";
@@ -94,6 +99,8 @@ function PortfolioCards({
     (a, b) =>
       WRAPPER_ORDER.indexOf(a.wrapper) - WRAPPER_ORDER.indexOf(b.wrapper) || a.name.localeCompare(b.name),
   );
+  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
+  const accountIds = useMemo(() => selectionIds(accounts, selection), [accounts, selection]);
 
   return (
     <>
@@ -122,9 +129,13 @@ function PortfolioCards({
           </Text>
         </View>
       </Card>
+      <SelectionCard accounts={accounts} people={people} selection={selection} onChange={setSelection} />
+      <ValueChart accountIds={accountIds} />
+      <ReturnsCard accountIds={accountIds} />
       <Card title="Accounts">
         <DataTable
-          rows={sorted}
+          rows={sorted.filter((a) => matches(a, selection))}
+          empty="No accounts match the selection."
           rowKey={(a) => a.id}
           minWidth={520}
           columns={[

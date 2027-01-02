@@ -20,6 +20,7 @@ from fireplan.models import (
     TransactionType,
     Wrapper,
 )
+from fireplan.portfolio.performance import Period
 from fireplan.schemas.types import ApiModel, CurrencyCode, DecimalOut, DecimalStr, Name
 
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
@@ -553,6 +554,33 @@ class SeriesPointOut(ApiModel):
 class PortfolioSeriesOut(ApiModel):
     base_currency: str
     points: list[SeriesPointOut]
+
+
+class PeriodReturnOut(ApiModel):
+    period: Period
+    start: date = Field(description="First day of the period.")
+    end: date = Field(description="Last day with valuations.")
+    start_value: DecimalOut = Field(description="Value at the end of the day before `start`.")
+    end_value: DecimalOut
+    net_flows: DecimalOut = Field(description="Money and units in minus out over the period.")
+    gain: DecimalOut = Field(description="end_value - start_value - net_flows.")
+    twr: DecimalOut | None = Field(
+        description="Time-weighted return (0.05 = 5 %); null if nothing was invested."
+    )
+    mwr: DecimalOut | None = Field(
+        description="Money-weighted return (XIRR); null if it has no solution."
+    )
+    annualised: bool = Field(
+        description="Rates are per year (periods over a year) or for the whole period."
+    )
+    estimated: bool = Field(description="Some daily value in the period used a fallback.")
+
+
+class PortfolioReturnsOut(ApiModel):
+    base_currency: str
+    periods: list[PeriodReturnOut] = Field(
+        description="Standard periods the history covers, in ytd, 1y, 3y, 5y, all order."
+    )
 
 
 class CashBalanceIn(ApiModel):

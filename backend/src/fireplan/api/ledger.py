@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import Annotated
@@ -28,6 +27,7 @@ from fireplan.models import (
 )
 from fireplan.portfolio import ledger as rules
 from fireplan.portfolio.holdings import cash_on, replay
+from fireplan.portfolio.performance import returns_for, totals_by_day
 from fireplan.portfolio.service import account_value, load_ledger
 from fireplan.repositories.portfolio import (
     AccountsRepository,
@@ -44,6 +44,8 @@ from fireplan.schemas import (
     CashBalanceResultOut,
     FxConversionIn,
     HoldingOut,
+    PeriodReturnOut,
+    PortfolioReturnsOut,
     PortfolioSeriesOut,
     PortfolioSummaryOut,
     SeriesPointOut,
@@ -514,22 +516,31 @@ async def portfolio_series(
 ) -> PortfolioSeriesOut:
     """Daily total value and net contributions of the selected accounts (all by default),
     from the materialised daily valuations."""
-    rows = await DailyValuationsRepository(db, user.household_id).series(
-        account_ids=account_id, start=start, end=end
-    )
-    value: dict[date, Decimal] = defaultdict(Decimal)
-    contributions: dict[date, Decimal] = defaultdict(Decimal)
-    currency = None
-    for row in rows:
-        value[row.valuation_date] += row.value
-        contributions[row.valuation_date] += row.net_contributions
-        currency = row.currency
-    if currency is None:
-        currency = (await db.get_one(Household, user.household_id)).base_currency
+    repo = DailyValuationsRepository(db, user.household_id)
+    rows = await repo.daily_totals(account_ids=account_id, start=start, end=end)
     return PortfolioSeriesOut(
-        base_currency=currency,
-        points=[
-            SeriesPointOut(day=d, value=value[d], net_contributions=contributions[d])
-            for d in sorted(value)
-        ],
+        base_currency=await _valuations_currency(db, repo, user.household_id),
+        points=[SeriesPointOut(day=d, value=v, net_contributions=c) for d, v, c, _ in rows],
+    )
+
+
+async def _valuations_currency(
+    db: DbSession, repo: DailyValuationsRepository, household_id: uuid.UUID
+) -> str:
+    return (await repo.currency()) or (await db.get_one(Household, household_id)).base_currency
+
+
+@router.get("/portfolio/returns")
+async def portfolio_returns(
+    user: CurrentUserDep,
+    db: DbSession,
+    account_id: Annotated[list[uuid.UUID] | None, Query()] = None,
+) -> PortfolioReturnsOut:
+    """Time- and money-weighted returns of the selected accounts (all by default) over YTD, 1,
+    3 and 5 years and since inception, from the materialised daily valuations (ADR 0010)."""
+    repo = DailyValuationsRepository(db, user.household_id)
+    totals = totals_by_day(await repo.daily_totals(account_ids=account_id))
+    return PortfolioReturnsOut(
+        base_currency=await _valuations_currency(db, repo, user.household_id),
+        periods=[PeriodReturnOut.model_validate(p) for p in returns_for(totals)],
     )
